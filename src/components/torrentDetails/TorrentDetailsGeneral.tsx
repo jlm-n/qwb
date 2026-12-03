@@ -5,8 +5,10 @@ import type { QBittorrentTorrentProperties } from '@/types/QBittorrentTorrentPro
 import { Divider, Link } from '@heroui/react'
 import prettyBytes from 'pretty-bytes'
 import { memo, useCallback, useEffect, useState } from 'react'
-import { TorrentPiecesProgressBar } from './TorrentPiecesProgressBar'
-import { durationToString } from './durationToString'
+import { TorrentPiecesProgressBar } from './TorrentPiecesProgressBar.tsx'
+import { durationToString } from './durationToString.ts'
+
+const WHITESPACE = /\s+/
 
 export const TorrentDetailsGeneral = memo(
 	({
@@ -31,7 +33,7 @@ export const TorrentDetailsGeneral = memo(
 		}, [refreshTorrentProperties])
 		useInterval(refreshTorrentProperties, torrentPropertiesRefreshRate)
 
-		if (!torrentHash || !torrentProperties) {
+		if (!(torrentHash && torrentProperties)) {
 			return null
 		}
 
@@ -117,7 +119,7 @@ export const TorrentDetailsGeneral = memo(
 						<p className="text-small text-default-400">{`Save Path: ${torrentProperties.save_path}`}</p>
 						<span className="text-small text-default-400 text-wrap">
 							Comment:{' '}
-							{torrentProperties.comment.split(/\s+/).map((e) => {
+							{torrentProperties.comment.split(WHITESPACE).map((e) => {
 								if (e.startsWith('https://')) {
 									return (
 										<Link size="sm" key={e} target="_blank" referrerPolicy="no-referrer" href={e}>

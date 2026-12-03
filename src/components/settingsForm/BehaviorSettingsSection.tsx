@@ -50,7 +50,7 @@ export const BehaviorSettingsSection = memo(
 					Backup log file after
 				</Checkbox>
 				<Input
-					isDisabled={!logEnabledState || !logBackupEnabledState}
+					isDisabled={!(logEnabledState && logBackupEnabledState)}
 					name="file_log_max_size"
 					label="Backup log file after"
 					type="number"
@@ -67,7 +67,7 @@ export const BehaviorSettingsSection = memo(
 				</Checkbox>
 				<div className="flex gap-3">
 					<Input
-						isDisabled={!logEnabledState || !logDeleteOldEnabledState}
+						isDisabled={!(logEnabledState && logDeleteOldEnabledState)}
 						name="file_log_age"
 						label="Delete after"
 						type="number"
@@ -76,7 +76,7 @@ export const BehaviorSettingsSection = memo(
 					<Select
 						name="file_log_age_type"
 						label="File log age type"
-						disallowEmptySelection
+						disallowEmptySelection={true}
 						defaultSelectedKeys={file_log_age_type !== undefined ? new Set([file_log_age_type.toString()]) : new Set()}
 					>
 						<SelectItem key={QBittorrentPreferencesFileLogAgeType.DAYS.toString()}>days</SelectItem>

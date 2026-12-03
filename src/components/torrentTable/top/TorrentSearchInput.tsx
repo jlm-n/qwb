@@ -5,8 +5,8 @@ import { memo } from 'react'
 export const TorrentSearchInput = memo(
 	({ searchFilter, onSearchFilterChange }: { searchFilter: string; onSearchFilterChange: (searchFilter?: string) => void }) => (
 		<Input
-			isClearable
-			className="w-full sm:max-w-[44%]"
+			isClearable={true}
+			className="w-full"
 			placeholder="Search by name..."
 			startContent={<IconSearch className="size-4" />}
 			value={searchFilter}

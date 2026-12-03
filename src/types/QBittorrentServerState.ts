@@ -9,11 +9,16 @@ export interface QBittorrentServerState {
 	dl_rate_limit?: number
 	free_space_on_disk?: number
 	global_ratio?: string
+	last_external_address_v4?: string
+	last_external_address_v6?: string
 	queued_io_jobs?: number
+	queued_tracker_announces?: number
 	queueing?: boolean
 	read_cache_hits?: string
 	read_cache_overload?: string
 	refresh_interval?: number
+	request_latency?: number
+	session_state?: boolean
 	total_buffers_size?: number
 	total_peer_connections?: number
 	total_queued_size?: number

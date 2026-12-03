@@ -4,7 +4,7 @@ function getStorageValue<T>(key: string, defaultValue: T) {
 	const saved = localStorage.getItem(key)
 	try {
 		const parsedValue = JSON.parse(saved || '')
-		return parsedValue || defaultValue
+		return parsedValue ?? defaultValue
 	} catch (_) {
 		return defaultValue
 	}

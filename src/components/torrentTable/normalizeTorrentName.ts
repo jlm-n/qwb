@@ -1,8 +1,10 @@
+const CONSECUTIVE_PLUS_SIGNS = /\++/
+
 export function normalizeForSearch(value: string): string {
 	return value
 		.toLowerCase()
 		.replace(/[\s[\]()+\-.*^$|{}]+/g, '+')
-		.replace(/\++/, '+')
+		.replace(CONSECUTIVE_PLUS_SIGNS, '+')
 }
 
 export function normalizeFileName(value: string): string {

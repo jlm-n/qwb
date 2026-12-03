@@ -1,76 +1,66 @@
-import type { QBittorrentTorrentState } from '@/types/QBittorrentTorrentState'
-import type { TORRENT_TABLE_COLUMNS } from '../TorrentTableColumns'
-import { TorrentBitrateCell } from './TorrentBitrateCell'
-import { TorrentETACell } from './TorrentETACell'
-import { TorrentNameCell } from './TorrentNameCell'
-import { TorrentNumberCell } from './TorrentNumberCell'
-import { TorrentPriorityCell } from './TorrentPriorityCell'
-import { TorrentProgressCell } from './TorrentProgressCell'
-import { TorrentSizeCell } from './TorrentSizeCell'
-import { TorrentStatusCell } from './TorrentStateCell'
-import { TorrentTimestampCell } from './TorrentTimestampCell'
-import { TorrentTrackerNameCell } from './TorrentTrackerNameCell'
+import type { ColumnOption } from '@/types/ColumnOption'
+import type { QBittorrentTorrent } from '@/types/QBittorrentTorrent'
+import { TorrentBitrateCell } from './TorrentBitrateCell.tsx'
+import { TorrentETACell } from './TorrentETACell.tsx'
+import { TorrentNameCell } from './TorrentNameCell.tsx'
+import { TorrentNumberCell } from './TorrentNumberCell.tsx'
+import { TorrentPriorityCell } from './TorrentPriorityCell.tsx'
+import { TorrentProgressCell } from './TorrentProgressCell.tsx'
+import { TorrentSizeCell } from './TorrentSizeCell.tsx'
+import { TorrentStatusCell } from './TorrentStatusCell.tsx'
+import { TorrentTimestampCell } from './TorrentTimestampCell.tsx'
+import { TorrentTrackerNameCell } from './TorrentTrackerNameCell.tsx'
 
-export function renderCell(
-	columnKey: (typeof TORRENT_TABLE_COLUMNS)[number]['uid'],
-	cellValue: any,
-	torrentState: QBittorrentTorrentState,
-	torrentNumComplete: number | undefined,
-	torrentNumIncomplete: number | undefined,
-	torrentIsNew: boolean
-) {
+export function renderCell(columnKey: ColumnOption['uid'], torrent: QBittorrentTorrent) {
 	switch (columnKey) {
 		case 'normalized_priority':
-			return <TorrentPriorityCell priority={cellValue as number} />
+			return <TorrentPriorityCell priority={torrent.normalized_priority} />
 		case 'state':
-			return <TorrentStatusCell isNew={torrentIsNew} state={cellValue as QBittorrentTorrentState} />
+			return (
+				<TorrentStatusCell
+					hasOtherAnnounceError={torrent.has_other_announce_error}
+					hasTrackerError={torrent.has_tracker_error}
+					hasTrackerWarning={torrent.has_tracker_warning}
+					state={torrent.state}
+				/>
+			)
 		case 'name':
-			return <TorrentNameCell name={cellValue as string} />
+			return <TorrentNameCell name={torrent.name} />
 		case 'dlspeed':
-			return <TorrentBitrateCell bitrate={cellValue as number} />
-		case 'downloaded':
-			return <TorrentSizeCell size={cellValue as number} />
-		case 'downloaded_session':
-			return <TorrentSizeCell size={cellValue as number} />
 		case 'upspeed':
-			return <TorrentBitrateCell bitrate={cellValue as number} />
+			return <TorrentBitrateCell bitrate={torrent[columnKey]} />
+		case 'downloaded':
+		case 'downloaded_session':
 		case 'uploaded':
-			return <TorrentSizeCell size={cellValue as number} />
 		case 'uploaded_session':
-			return <TorrentSizeCell size={cellValue as number} />
 		case 'completed':
-			return <TorrentSizeCell size={cellValue as number} />
 		case 'total_size':
-			return <TorrentSizeCell size={cellValue as number} />
+			return <TorrentSizeCell size={torrent[columnKey]} />
 		case 'num_seeds':
-			return <span>{`${cellValue} (${torrentNumComplete})`}</span>
+			return <span>{`${torrent.num_seeds} (${torrent.num_complete})`}</span>
 		case 'num_leechs':
-			return <span>{`${cellValue} (${torrentNumIncomplete})`}</span>
+			return <span>{`${torrent.num_leechs} (${torrent.num_incomplete})`}</span>
 		case 'availability':
-			return <TorrentNumberCell value={cellValue as number} />
 		case 'popularity':
-			return <TorrentNumberCell value={cellValue as number} />
 		case 'ratio':
-			return <TorrentNumberCell value={cellValue as number} />
 		case 'ratio_limit':
-			return <TorrentNumberCell value={cellValue as number} />
 		case 'max_ratio':
-			return <TorrentNumberCell value={cellValue as number} />
+			return <TorrentNumberCell value={torrent[columnKey]} />
 		case 'category':
-			return <span>{cellValue}</span>
 		case 'tags':
-			return <span>{cellValue}</span>
+			return <span>{torrent[columnKey]}</span>
 		case 'eta':
-			return <TorrentETACell value={cellValue as number} />
+			return <TorrentETACell value={torrent.eta} />
 		case 'completion_on':
-			return <TorrentTimestampCell timestamp={cellValue as number} />
 		case 'added_on':
-			return <TorrentTimestampCell timestamp={cellValue as number} />
+			return <TorrentTimestampCell timestamp={torrent[columnKey]} />
 		case 'progress':
-			return <TorrentProgressCell progress={cellValue as number} torrentState={torrentState} />
+			return <TorrentProgressCell progress={torrent.progress} torrentState={torrent.state} />
 		case 'tracker':
-			return <TorrentTrackerNameCell trackerUrl={cellValue as string} />
+			return <TorrentTrackerNameCell trackerUrl={torrent.tracker} />
+		case 'actions':
+			return null
 		default:
-			return cellValue
+			return torrent[columnKey]
 	}
 }

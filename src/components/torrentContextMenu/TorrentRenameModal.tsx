@@ -25,8 +25,8 @@ export const TorrentRenameModal = memo(
 						<>
 							<ModalHeader className="flex flex-col gap-1">Rename torrent</ModalHeader>
 							<ModalBody>
-								<Input isReadOnly className="opacity-50" label="Current name" value={currentName} />
-								<Input isRequired defaultValue={currentName} label="New name" onChange={(e) => setName(e.target.value)} />
+								<Input isReadOnly={true} className="opacity-50" label="Current name" value={currentName} />
+								<Input isRequired={true} defaultValue={currentName} label="New name" onChange={(e) => setName(e.target.value)} />
 							</ModalBody>
 							<ModalFooter>
 								<Button color="danger" variant="light" onPress={onClose}>

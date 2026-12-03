@@ -1,8 +1,9 @@
 import { normalizeForSearch } from '@/components/torrentTable/normalizeTorrentName'
 import { normalizeTorrentPriority } from '@/components/torrentTable/normalizeTorrentPriority'
+import { type TrackerAlertCounts, hasTrackerError } from '@/components/torrentTable/trackerAlerts'
 import type { QBittorrentMaindata } from '@/types/QBittorrentMaindata'
 import type { QBittorrentServerState } from '@/types/QBittorrentServerState'
-import type { QBittorrentTorrent } from '@/types/QBittorrentTorrent'
+import type { QBittorrentTorrent, QBittorrentTorrentData } from '@/types/QBittorrentTorrent'
 import { useCallback, useState } from 'react'
 
 type QBittorrentTorrentMap = Map<string, QBittorrentTorrent>
@@ -14,23 +15,27 @@ interface ProcessedData {
 	serverState: QBittorrentServerState
 	torrents: QBittorrentTorrent[]
 	trackers: QBittorrentTrackers
+	trackerAlertCounts: TrackerAlertCounts
 	categories: QBittorrentCategories
 	tags: QBittorrentTags
 }
 
 function processTorrents(torrents: QBittorrentTorrentMap, maindata: QBittorrentMaindata): void {
+	if (maindata.full_update) {
+		torrents.clear()
+	}
+
 	// Process new and updated torrents
 	for (const hash in maindata.torrents) {
-		const torrent = maindata.torrents[hash]
-		const existing = torrents.get(hash) || { name: '', priority: undefined, tags: '' }
+		// qBittorrent sends a complete entry for new torrents and only changed fields for known torrents.
+		const torrent = { ...torrents.get(hash), ...maindata.torrents[hash] } as QBittorrentTorrentData
 
 		torrents.set(hash, {
-			...existing,
 			...torrent,
 			hash,
-			normalized_name: normalizeForSearch(existing.name || torrent.name || ''),
-			normalized_priority: normalizeTorrentPriority(existing.priority ?? torrent.priority),
-			normalized_tags: (existing.tags || torrent.tags || '')
+			normalized_name: normalizeForSearch(torrent.name ?? ''),
+			normalized_priority: normalizeTorrentPriority(torrent.priority),
+			normalized_tags: (torrent.tags ?? '')
 				.split(',')
 				.map((t) => t.trim())
 				.filter((t) => !!t),
@@ -78,14 +83,22 @@ function initializeTagsAndCategories(tags: QBittorrentTags, categories: QBittorr
 
 function computeStats(torrents: QBittorrentTorrent[]): {
 	trackers: QBittorrentTrackers
+	trackerAlertCounts: TrackerAlertCounts
 	tags: QBittorrentTags
 	categories: QBittorrentCategories
 } {
 	const trackers: QBittorrentTrackers = {}
+	const trackerAlertCounts: TrackerAlertCounts = { any: 0, error: 0, warning: 0 }
 	const tags: QBittorrentTags = {}
 	const categories: QBittorrentCategories = {}
 
 	for (const torrent of torrents) {
+		const hasError = hasTrackerError(torrent)
+		const hasWarning = Boolean(torrent.has_tracker_warning)
+		trackerAlertCounts.error += Number(hasError)
+		trackerAlertCounts.warning += Number(hasWarning)
+		trackerAlertCounts.any += Number(hasError || hasWarning)
+
 		// Process trackers
 		if (torrent.tracker) {
 			trackers[torrent.tracker] = trackers[torrent.tracker] || { total: 0 }
@@ -105,7 +118,7 @@ function computeStats(torrents: QBittorrentTorrent[]): {
 		}
 	}
 
-	return { trackers, tags, categories }
+	return { trackers, trackerAlertCounts, tags, categories }
 }
 
 function mergeMaindata(
@@ -124,12 +137,13 @@ function mergeMaindata(
 
 	// Compute statistics
 	const torrents = Array.from(TORRENTS.values())
-	const { trackers, tags, categories } = computeStats(torrents)
+	const { trackers, trackerAlertCounts, tags, categories } = computeStats(torrents)
 
 	return {
 		serverState: Object.assign(serverState, maindata.server_state || {}),
 		torrents,
 		trackers,
+		trackerAlertCounts,
 		categories: Object.assign(CATEGORIES, categories),
 		tags: Object.assign(TAGS, tags),
 	}

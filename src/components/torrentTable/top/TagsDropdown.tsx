@@ -18,7 +18,7 @@ export const TagsDropdown = memo(
 				<Button endContent={<IconCaretDownFilled width={16} />}>Tags</Button>
 			</DropdownTrigger>
 			<DropdownMenu
-				disallowEmptySelection
+				disallowEmptySelection={true}
 				aria-label="Tags filter"
 				closeOnSelect={false}
 				selectedKeys={tagsFilter}
@@ -26,7 +26,7 @@ export const TagsDropdown = memo(
 				onSelectionChange={onTagsFilterChange}
 			>
 				{[
-					<DropdownItem showDivider key="all">
+					<DropdownItem showDivider={true} key="all">
 						All
 					</DropdownItem>,
 					...Object.keys(tags)

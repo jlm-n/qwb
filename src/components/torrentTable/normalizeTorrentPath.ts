@@ -1,57 +1,46 @@
 import type { QBittorrentTorrentFile } from '@/types/QBittorrentTorrentFile'
-import { normalizeFileName } from './normalizeTorrentName'
+import { normalizeFileName } from './normalizeTorrentName.ts'
 
-function machesTvEpisode(value: string): boolean {
-	const regex = [/[.\s]+S\d+E\d+[.\s]+/gi, /[.\s]+S\d+[.\s]+E\d+[.\s]+/gi]
-	return regex.some((r) => r.test(value))
-}
-
-function machesTvSeason(value: string): boolean {
-	const regex = [/[.\s]+S\d+[.\s]+/gi]
-	return regex.some((r) => r.test(value))
-}
-
-function trimFileExtension(fileName: string): string {
-	return fileName.replace(/\.[^/.]+$/, '')
-}
+const TV_EPISODE = /[.\s]+S\d+[.\s]*E\d+[.\s]+/i
+const TV_SEASON = /[.\s]+S\d+[.\s]+/i
+const TV_SHOW_NAME = /(.+)[.\s]+S\d+/i
+const SEASON_NUMBER = /[.\s]+S(\d+)/i
+const EPISODE_NUMBER = /[.\s\d]+E(\d+)[.\s]+/i
+const FILE_EXTENSION = /\.[^/.]+$/
 
 export function normalizeTorrentPath(torrentName: string, files: QBittorrentTorrentFile[] | undefined): string {
 	const normalizedName = normalizeFileName(torrentName)
+	const isEpisode = TV_EPISODE.test(normalizedName)
 
-	if (machesTvEpisode(normalizedName)) {
-		// eslint-disable-next-line regexp/no-super-linear-backtracking, regexp/no-misleading-capturing-group
-		const tvShowName = normalizedName.match(/(.+)[.\s]+S\d+/i)?.[1]
+	if (isEpisode || TV_SEASON.test(normalizedName)) {
+		const tvShowName = normalizedName.match(TV_SHOW_NAME)?.[1]
 		if (!tvShowName) {
 			throw new Error(`Could not get tv show name for torrent ${torrentName}`)
 		}
 
-		const seasonNumber = normalizedName.match(/[.\s]+S(\d+)/i)?.[1]
+		if (!isEpisode) {
+			return `/tvshows/${tvShowName}`
+		}
+
+		const seasonNumber = normalizedName.match(SEASON_NUMBER)?.[1]
 		if (seasonNumber === undefined) {
 			throw new Error(`Could not get season number for torrent ${torrentName}`)
 		}
 
-		const episodeNumber = normalizedName.match(/[.\s\d]+E(\d+)[.\s]+/i)?.[1]
+		const episodeNumber = normalizedName.match(EPISODE_NUMBER)?.[1]
 		if (episodeNumber === undefined) {
 			throw new Error(`Could not get episode number for torrent ${torrentName}`)
 		}
 
-		if (Number.parseInt(seasonNumber) === 0) {
+		const season = Number.parseInt(seasonNumber)
+		if (season === 0) {
 			return `/tvshows/${tvShowName}/Specials`
 		}
-		return `/tvshows/${tvShowName}/Season.${Number.parseInt(seasonNumber).toString().padStart(2, '0')}`
-	} else if (machesTvSeason(normalizedName)) {
-		// eslint-disable-next-line regexp/no-super-linear-backtracking, regexp/no-misleading-capturing-group
-		const tvShowName = normalizedName.match(/(.+)[.\s]+S\d+/i)?.[1]
-		if (!tvShowName) {
-			throw new Error(`Could not get tv show name for torrent ${torrentName}`)
-		}
-		return `/tvshows/${tvShowName}`
-	} else {
-		if (files && files[0] && files[0].name.includes('/')) {
-			// this is a file in a sub-folder, we save it at the root directory
-			return '/movies'
-		}
-		return `/movies/${trimFileExtension(normalizeFileName(torrentName))}`
+		return `/tvshows/${tvShowName}/Season.${season.toString().padStart(2, '0')}`
 	}
-	throw new Error('Could not compute a save path for the torrent file')
+
+	if (files?.[0]?.name.includes('/')) {
+		return '/movies'
+	}
+	return `/movies/${normalizedName.replace(FILE_EXTENSION, '')}`
 }

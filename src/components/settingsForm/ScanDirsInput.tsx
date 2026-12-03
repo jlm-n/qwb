@@ -25,16 +25,16 @@ export function ScanDirsInput({ scan_dirs }: Pick<QBittorrentPreferences, 'scan_
 
 	return (
 		<>
-			<input name="scan_dirs" value={scanDirsStringState} readOnly hidden />
+			<input name="scan_dirs" value={scanDirsStringState} readOnly={true} hidden={true} />
 			<Table
 				aria-label="Directories to scan"
-				removeWrapper
+				removeWrapper={true}
 				// bottomContent={<Button size="sm" className="w-fit !rounded" variant="light" onPress={addFolderCallback}>Add folder</Button>}
 			>
 				<TableHeader>
 					<TableColumn>Folder</TableColumn>
 					<TableColumn>Save path override</TableColumn>
-					<TableColumn aria-label="actions" children="" />
+					<TableColumn aria-label="actions">{''}</TableColumn>
 				</TableHeader>
 				<TableBody>
 					{scanDirsState.map(([key, value], index) => (
@@ -42,7 +42,7 @@ export function ScanDirsInput({ scan_dirs }: Pick<QBittorrentPreferences, 'scan_
 							<TableCell width="50%">
 								<Input
 									name={`scan_dirs.${index}.location`}
-									isReadOnly
+									isReadOnly={true}
 									aria-label="Folder location"
 									defaultValue={key}
 									variant="bordered"
@@ -50,8 +50,8 @@ export function ScanDirsInput({ scan_dirs }: Pick<QBittorrentPreferences, 'scan_
 							</TableCell>
 							<TableCell>
 								<Autocomplete
-									readOnly
-									allowsCustomValue
+									readOnly={true}
+									allowsCustomValue={true}
 									className="max-w-xs"
 									aria-label="Save location override"
 									variant="bordered"
@@ -80,7 +80,7 @@ export function ScanDirsInput({ scan_dirs }: Pick<QBittorrentPreferences, 'scan_
 								</Autocomplete>
 							</TableCell>
 							<TableCell>
-								<Button size="sm" isIconOnly isDisabled onPress={() => deleteKeyCallback(key)}>
+								<Button size="sm" isIconOnly={true} isDisabled={true} onPress={() => deleteKeyCallback(key)}>
 									<IconTrash width={16} />
 								</Button>
 							</TableCell>

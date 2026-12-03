@@ -28,13 +28,17 @@ import {
 	IconTrashX,
 	IconTruckDelivery,
 } from '@tabler/icons-react'
-import { memo, useMemo, useState } from 'react'
-import { TorrentChangeLocationModal } from './TorrentChangeLocationModal'
-import { TorrentChangeTagsModal } from './TorrentChangeTagsModal'
-import { TorrentRemoveConfirmationModal } from './TorrentRemoveConfirmationModal'
-import { TorrentRenameModal } from './TorrentRenameModal'
+import { type RefObject, memo, useMemo, useState } from 'react'
+import { TorrentChangeLocationModal } from './TorrentChangeLocationModal.tsx'
+import { TorrentChangeTagsModal } from './TorrentChangeTagsModal.tsx'
+import { TorrentRemoveConfirmationModal } from './TorrentRemoveConfirmationModal.tsx'
+import { TorrentRenameModal } from './TorrentRenameModal.tsx'
 
 const DEFAULT_TORRENT_HASHES: string[] = []
+
+function renderLoadingIndicator(isLoading: boolean) {
+	return isLoading ? <Spinner size="sm" /> : undefined
+}
 
 export const TorrentContextMenu = memo(
 	({
@@ -52,7 +56,7 @@ export const TorrentContextMenu = memo(
 		isOpen?: boolean
 		onClose?: () => void
 		position?: { x: number; y: number }
-		triggerRef?: React.RefObject<HTMLElement>
+		triggerRef?: RefObject<HTMLElement>
 	}) => {
 		const [startTorrent, isStartTorrentLoading] = useStartTorrents()
 		const [forceStartTorrent, isForceStartTorrentLoading] = useForceStartTorrents()
@@ -89,16 +93,16 @@ export const TorrentContextMenu = memo(
 						{onClose ? (
 							<></>
 						) : (
-							<Button isDisabled={!torrentHashes || torrentHashes.length < 1} isIconOnly>
+							<Button isDisabled={torrentHashes.length === 0} isIconOnly={true}>
 								<IconDotsVertical />
 							</Button>
 						)}
 					</DropdownTrigger>
 					<DropdownMenu disabledKeys={torrentHashes && torrentHashes.length > 1 ? ['export', 'rename'] : undefined}>
-						<DropdownSection showDivider>
+						<DropdownSection showDivider={true}>
 							<DropdownItem
 								key="start"
-								endContent={isStartTorrentLoading ? <Spinner size="sm" /> : undefined}
+								endContent={renderLoadingIndicator(isStartTorrentLoading)}
 								startContent={<IconPlayerPlay width={16} />}
 								onPress={async () => await startTorrent(torrentHashes)}
 							>
@@ -106,7 +110,7 @@ export const TorrentContextMenu = memo(
 							</DropdownItem>
 							<DropdownItem
 								key="force-start"
-								endContent={isForceStartTorrentLoading ? <Spinner size="sm" /> : undefined}
+								endContent={renderLoadingIndicator(isForceStartTorrentLoading)}
 								startContent={<IconPlayerPlayFilled width={16} />}
 								onPress={async () => await forceStartTorrent(torrentHashes)}
 							>
@@ -114,14 +118,14 @@ export const TorrentContextMenu = memo(
 							</DropdownItem>
 							<DropdownItem
 								key="stop"
-								endContent={isStopTorrentLoading ? <Spinner size="sm" /> : undefined}
+								endContent={renderLoadingIndicator(isStopTorrentLoading)}
 								startContent={<IconPlayerStop width={16} />}
 								onPress={async () => await stopTorrent(torrentHashes)}
 							>
 								Stop
 							</DropdownItem>
 						</DropdownSection>
-						<DropdownSection showDivider>
+						<DropdownSection showDivider={true}>
 							<DropdownItem
 								key="remove"
 								color="danger"
@@ -140,7 +144,7 @@ export const TorrentContextMenu = memo(
 								Remove w. Files
 							</DropdownItem>
 						</DropdownSection>
-						<DropdownSection showDivider>
+						<DropdownSection showDivider={true}>
 							<DropdownItem
 								key="change-location"
 								color="primary"
@@ -164,11 +168,11 @@ export const TorrentContextMenu = memo(
 								Set tags
 							</DropdownItem>
 						</DropdownSection>
-						<DropdownSection showDivider>
+						<DropdownSection showDivider={true}>
 							<DropdownItem
 								key="move-to-top"
 								startContent={<IconArrowBarToUp width={16} />}
-								endContent={isSetTorrentTopPrioLoading ? <Spinner size="sm" /> : undefined}
+								endContent={renderLoadingIndicator(isSetTorrentTopPrioLoading)}
 								onPress={async () => await setTorrentTopPrio(torrentHashes)}
 							>
 								Move to top
@@ -176,7 +180,7 @@ export const TorrentContextMenu = memo(
 							<DropdownItem
 								key="move-up"
 								startContent={<IconArrowUp width={16} />}
-								endContent={isIncreaseTorrentPrioLoading ? <Spinner size="sm" /> : undefined}
+								endContent={renderLoadingIndicator(isIncreaseTorrentPrioLoading)}
 								onPress={async () => await increaseTorrentPrio(torrentHashes)}
 							>
 								Move up
@@ -184,7 +188,7 @@ export const TorrentContextMenu = memo(
 							<DropdownItem
 								key="move-down"
 								startContent={<IconArrowDown width={16} />}
-								endContent={isDecreaseTorrentPrioLoading ? <Spinner size="sm" /> : undefined}
+								endContent={renderLoadingIndicator(isDecreaseTorrentPrioLoading)}
 								onPress={async () => await decreaseTorrentPrio(torrentHashes)}
 							>
 								Move down
@@ -192,16 +196,16 @@ export const TorrentContextMenu = memo(
 							<DropdownItem
 								key="move-to-bottom"
 								startContent={<IconArrowBarToDown width={16} />}
-								endContent={isSetTorrentBottomPrioLoading ? <Spinner size="sm" /> : undefined}
+								endContent={renderLoadingIndicator(isSetTorrentBottomPrioLoading)}
 								onPress={async () => await setTorrentBottomPrio(torrentHashes)}
 							>
 								Move to bottom
 							</DropdownItem>
 						</DropdownSection>
-						<DropdownSection showDivider>
+						<DropdownSection showDivider={true}>
 							<DropdownItem
 								key="recheck"
-								endContent={recheckTorrentsLoading ? <Spinner size="sm" /> : undefined}
+								endContent={renderLoadingIndicator(recheckTorrentsLoading)}
 								startContent={<IconRecycle width={16} />}
 								onPress={async () => await recheckTorrents(torrentHashes)}
 							>
@@ -209,7 +213,7 @@ export const TorrentContextMenu = memo(
 							</DropdownItem>
 							<DropdownItem
 								key="reannounce"
-								endContent={reannounceTorrentsLoading ? <Spinner size="sm" /> : undefined}
+								endContent={renderLoadingIndicator(reannounceTorrentsLoading)}
 								startContent={<IconSpeakerphone width={16} />}
 								onPress={async () => await reannounceTorrents(torrentHashes)}
 							>
@@ -232,7 +236,7 @@ export const TorrentContextMenu = memo(
 					onClose={() => setDeleteTorrentModalIsOpen(false)}
 				/>
 				<TorrentRemoveConfirmationModal
-					withFiles
+					withFiles={true}
 					isOpen={deleteTorrentFilesModalIsOpen}
 					torrentHashes={torrentHashes}
 					onClose={() => setDeleteTorrentFilesModalIsOpen(false)}

@@ -23,6 +23,8 @@ git clone https://github.com/nextui-org/vite-template.git
 
 ### Install dependencies
 
+Use the Node.js version pinned in `.node-version`.
+
 You can use one of them `npm`, `yarn`, `pnpm`, `bun`, Example using `npm`:
 
 ```bash
@@ -35,15 +37,29 @@ npm install
 npm run dev
 ```
 
-### Setup pnpm (optional)
+### Run the dev proxy
 
-If you are using `pnpm`, you need to add the following code to your `.npmrc` file:
+Copy the sample to `tools/.env` and set `QBITTORRENT_INSTANCE_URL` to the qBittorrent WebUI base URL. Set `QBITTORRENT_API_TOKEN` to the API key from qBittorrent's WebUI settings (qBittorrent 5.2.0 or later).
 
 ```bash
-public-hoist-pattern[]=*@nextui-org/*
+cp tools/.env.sample tools/.env
 ```
 
-After modifying the `.npmrc` file, you need to run `pnpm install` again to ensure that the dependencies are installed correctly.
+After editing `tools/.env`, start the proxy.
+
+```bash
+pnpm proxy
+```
+
+Open `http://127.0.0.1:5173` and leave the app's server base URL blank so its API requests go through the proxy.
+
+### Setup pnpm (optional)
+
+Use the pnpm version pinned in `package.json` and run:
+
+```bash
+pnpm install
+```
 
 ## License
 

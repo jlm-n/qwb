@@ -1,9 +1,9 @@
 import { ScrollShadow, Tab, Tabs } from '@heroui/react'
 import { memo } from 'react'
-import { TorrentDetailsFiles } from './TorrentDetailsFiles'
-import { TorrentDetailsGeneral } from './TorrentDetailsGeneral'
-import { TorrentDetailsPeers } from './TorrentDetailsPeers'
-import { TorrentDetailsTracker } from './TorrentDetailsTracker'
+import { TorrentDetailsFiles } from './TorrentDetailsFiles.tsx'
+import { TorrentDetailsGeneral } from './TorrentDetailsGeneral.tsx'
+import { TorrentDetailsPeers } from './TorrentDetailsPeers.tsx'
+import { TorrentDetailsTracker } from './TorrentDetailsTracker.tsx'
 
 export const TorrentDetails = memo(({ torrentHash }: { torrentHash?: string }) => (
 	<Tabs
@@ -15,7 +15,7 @@ export const TorrentDetails = memo(({ torrentHash }: { torrentHash?: string }) =
 		}}
 		radius="full"
 		placement="bottom"
-		destroyInactiveTabPanel
+		destroyInactiveTabPanel={true}
 	>
 		<Tab key="general" title="General" className="h-full">
 			<ScrollShadow className="w-full h-full">

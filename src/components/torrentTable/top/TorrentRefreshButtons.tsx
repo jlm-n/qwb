@@ -21,7 +21,7 @@ export const TorrentRefreshButtons = memo(
 				</Button>
 			)}
 			<Button
-				isIconOnly
+				isIconOnly={true}
 				aria-label="Refresh"
 				isLoading={!autoRefreshEnabled && isRefreshing}
 				color={autoRefreshEnabled ? 'primary' : 'default'}

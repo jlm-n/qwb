@@ -15,8 +15,9 @@ import {
 	IconRun,
 	IconTag,
 } from '@tabler/icons-react'
+import type { ReactNode } from 'react'
 
-export const QBITTORRENT_STATE_TO_ICON: Record<QBittorrentTorrentState, React.ReactNode> = {
+export const QBITTORRENT_STATE_TO_ICON: Record<QBittorrentTorrentState, ReactNode> = {
 	allocating: <IconRun className="text-gray-500" />,
 	checkingDL: <IconCircleDashed className="text-green-500" />,
 	checkingResumeData: <IconCircleDashed className="text-gray-500" />,

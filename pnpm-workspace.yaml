@@ -1,0 +1,8 @@
+publicHoistPattern:
+  - '*@heroui/*'
+allowBuilds:
+  '@biomejs/biome': true
+  '@heroui/shared-utils': true
+  esbuild: true
+# Preserve the release-age behavior of this project's pnpm 10 pin.
+minimumReleaseAge: 0

@@ -3,7 +3,7 @@ import { useSendTestEmail } from '@/api/useSendTestEmail'
 import { Input, Textarea } from '@heroui/input'
 import { Alert, Button, Checkbox, Divider, Select, SelectItem } from '@heroui/react'
 import { memo, useState } from 'react'
-import { ScanDirsInput } from './ScanDirsInput'
+import { ScanDirsInput } from './ScanDirsInput.tsx'
 
 export const DownloadSettingsSection = memo(
 	({
@@ -94,7 +94,7 @@ export const DownloadSettingsSection = memo(
 				<Select
 					name="torrent_content_layout"
 					label="Torrent content layout"
-					disallowEmptySelection
+					disallowEmptySelection={true}
 					defaultSelectedKeys={torrent_content_layout ? new Set([torrent_content_layout]) : new Set()}
 				>
 					<SelectItem key="Original">Original</SelectItem>
@@ -110,7 +110,7 @@ export const DownloadSettingsSection = memo(
 				<Select
 					name="torrent_stop_condition"
 					label="Torrent stop condition"
-					disallowEmptySelection
+					disallowEmptySelection={true}
 					defaultSelectedKeys={torrent_stop_condition ? new Set([torrent_stop_condition]) : new Set()}
 				>
 					<SelectItem key="None">None</SelectItem>
@@ -222,13 +222,13 @@ export const DownloadSettingsSection = memo(
 				</Checkbox>
 				<Input
 					name="mail_notification_username"
-					isDisabled={!mailNotificationEnabledState || !mailNotificationAuthEnabledState}
+					isDisabled={!(mailNotificationEnabledState && mailNotificationAuthEnabledState)}
 					defaultValue={mail_notification_username}
 					label="Username"
 				/>
 				<Input
 					name="mail_notification_password"
-					isDisabled={!mailNotificationEnabledState || !mailNotificationAuthEnabledState}
+					isDisabled={!(mailNotificationEnabledState && mailNotificationAuthEnabledState)}
 					defaultValue={mail_notification_password}
 					type="password"
 					label="Password"
@@ -267,7 +267,7 @@ export const DownloadSettingsSection = memo(
 					label="Command line to run on torrent finished"
 				/>
 				<Alert
-					hideIcon
+					hideIcon={true}
 					title="Supported parameters"
 					description={`Case sensitive: %N: Torrent name, %L: Category, %G: Tags (separated by comma), %F: Content path (same as root path for multifile torrent), %R: Root path (first torrent subdirectory path), %D: Save path, %C: Number of files, %Z: Torrent size (bytes), %T: Current tracker, %I: Info hash v1, %J: Info hash v2, %K: Torrent ID. Tip: Encapsulate parameter with quotation marks to avoid text being cut off at whitespace (e.g., "%N").`}
 					variant="flat"

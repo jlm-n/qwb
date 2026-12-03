@@ -29,8 +29,8 @@ import {
 import { IconDeviceFloppy, IconWand } from '@tabler/icons-react'
 import prettyBytes from 'pretty-bytes'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { TorrentProgressCell } from '../torrentTable/cells/TorrentProgressCell'
-import { normalizeFileName } from '../torrentTable/normalizeTorrentName'
+import { TorrentProgressCell } from '../torrentTable/cells/TorrentProgressCell.tsx'
+import { normalizeFileName } from '../torrentTable/normalizeTorrentName.ts'
 
 const PRIORITY_TO_STRING: Record<QBittorrentFilePriority, string> = {
 	[QBittorrentFilePriority.DO_NOT_DOWNLOAD]: 'Do not download',
@@ -72,7 +72,7 @@ const TorrentPriorityCell = memo(
 					<Button
 						title="Save new priority"
 						isDisabled={!torrentHash}
-						isIconOnly
+						isIconOnly={true}
 						radius="sm"
 						isLoading={isLoading}
 						onPress={onPressCallback}
@@ -141,29 +141,35 @@ export function TorrentDetailsFiles({
 		direction: 'ascending',
 	})
 	const [files, setFiles] = useState<QBittorrentTorrentFile[] | undefined>()
+	const refreshTorrentFiles = useRef<() => Promise<void>>()
 
-	const refreshFiles = useCallback(
-		async (torrentHash: string) => {
-			const files = await getTorrentFiles(torrentHash)
-			setFiles(files)
-		},
-		[getTorrentFiles, setFiles]
-	)
-
-	const [requestCounter, setRequestCounter] = useState(0)
-	const refreshTorrentFiles = useCallback(async () => {
-		if (torrentHash) {
-			await refreshFiles(torrentHash)
+	useEffect(() => {
+		if (!torrentHash) {
+			return
 		}
-		setRequestCounter((prev) => prev + 1)
-	}, [torrentHash, refreshFiles, setRequestCounter])
-	useEffect(() => {
-		refreshTorrentFiles()
-	}, [refreshTorrentFiles])
-	useEffect(() => {
-		const timeout = setTimeout(refreshTorrentFiles, torrentFilesRefreshRate)
-		return () => clearTimeout(timeout)
-	}, [refreshFiles, requestCounter, refreshTorrentFiles, torrentFilesRefreshRate])
+
+		let timeout: ReturnType<typeof setTimeout> | undefined
+		let isActive = true
+		let latestRequestId = 0
+
+		const refresh = async () => {
+			clearTimeout(timeout)
+			const requestId = ++latestRequestId
+			const nextFiles = await getTorrentFiles(torrentHash)
+			if (isActive && requestId === latestRequestId) {
+				setFiles(nextFiles)
+				timeout = setTimeout(refresh, torrentFilesRefreshRate)
+			}
+		}
+
+		refreshTorrentFiles.current = refresh
+		refresh()
+		return () => {
+			isActive = false
+			clearTimeout(timeout)
+			refreshTorrentFiles.current = undefined
+		}
+	}, [getTorrentFiles, torrentHash, torrentFilesRefreshRate])
 
 	const [inputElement, setInputElement] = useState<HTMLInputElement | null>(null)
 	const [popoverTarget, setPopoverTarget] = useState<HTMLElement | null>(null)
@@ -185,7 +191,7 @@ export function TorrentDetailsFiles({
 			setOldPath(path)
 			setIsRenamePopoverOpen(true)
 		},
-		[setIsRenamePopoverOpen]
+		[]
 	)
 
 	useEffect(() => {
@@ -205,10 +211,10 @@ export function TorrentDetailsFiles({
 			} else {
 				await renameFolder(torrentHash, oldPath, p.join('/'))
 			}
-			await refreshTorrentFiles()
+			await refreshTorrentFiles.current?.()
 			setIsRenamePopoverOpen(false)
 		}
-	}, [torrentHash, oldPath, renameFile, renameFolder, refreshTorrentFiles, setIsRenamePopoverOpen, newName, fullPath])
+	}, [torrentHash, oldPath, renameFile, renameFolder, newName, fullPath])
 
 	const sortedFiles = useMemo(() => {
 		return files?.sort((a, b) => {
@@ -225,8 +231,8 @@ export function TorrentDetailsFiles({
 		<>
 			<Table
 				aria-label="Files information"
-				isHeaderSticky
-				isStriped
+				isHeaderSticky={true}
+				isStriped={true}
 				classNames={{
 					base: 'h-full overflow-auto px-4',
 					table: 'mb-14',
@@ -237,25 +243,25 @@ export function TorrentDetailsFiles({
 				onSelectionChange={setSelectedKeys}
 				sortDescriptor={sortDescriptor}
 				onSortChange={setSortDescriptor}
-				removeWrapper
+				removeWrapper={true}
 			>
 				<TableHeader>
-					<TableColumn width={50} allowsSorting key="index">
+					<TableColumn width={50} allowsSorting={true} key="index">
 						INDEX
 					</TableColumn>
-					<TableColumn minWidth="100%" allowsSorting key="name">
+					<TableColumn minWidth="100%" allowsSorting={true} key="name">
 						NAME
 					</TableColumn>
-					<TableColumn width={100} allowsSorting key="size">
+					<TableColumn width={100} allowsSorting={true} key="size">
 						SIZE
 					</TableColumn>
-					<TableColumn width={100} allowsSorting key="progress">
+					<TableColumn width={100} allowsSorting={true} key="progress">
 						PROGRESS
 					</TableColumn>
-					<TableColumn width={50} allowsSorting key="availability">
+					<TableColumn width={50} allowsSorting={true} key="availability">
 						AVAIL.
 					</TableColumn>
-					<TableColumn width={150} allowsSorting key="priority">
+					<TableColumn width={150} allowsSorting={true} key="priority">
 						PRIORITY
 					</TableColumn>
 				</TableHeader>
@@ -284,9 +290,8 @@ export function TorrentDetailsFiles({
 				onClose={() => setIsRenamePopoverOpen(false)}
 				triggerRef={popoverTargetRef}
 			>
-				<PopoverTrigger>
-					<></>
-				</PopoverTrigger>
+				{/* HeroUI expects a first child for the trigger, and triggerRef points to the clicked file name. */}
+				<span hidden={true} />
 				<PopoverContent className="p-3 w-full flex flex-row gap-3 items-center">
 					<Input
 						ref={(node) => setInputElement(node)}
@@ -297,7 +302,7 @@ export function TorrentDetailsFiles({
 						endContent={
 							<Button
 								variant="light"
-								isIconOnly
+								isIconOnly={true}
 								size="sm"
 								title="Normalize name"
 								radius="sm"
@@ -312,7 +317,7 @@ export function TorrentDetailsFiles({
 					<Button
 						isLoading={renameFolderLoading || renameFileLoading}
 						title="Save changes"
-						isIconOnly
+						isIconOnly={true}
 						radius="sm"
 						onPress={onSaveButtonPressed}
 					>

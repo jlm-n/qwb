@@ -1,7 +1,7 @@
 import { useSetPreferences } from '@/api/useSetPreferences'
 import { ApplicationSettingsForm } from '@/components/settingsForm/ApplicationSettingsForm'
-import { QBittorrentPreferencesAssembler } from '@/components/settingsForm/QBittorrentPreferencesAssembler'
-import { ServerSettingsForm } from '@/components/settingsForm/ServerPreferencesForm'
+import { ServerSettingsForm } from '@/components/settingsForm/ServerSettingsForm'
+import { assembleQBittorrentPreferences } from '@/components/settingsForm/assembleQBittorrentPreferences'
 import { Button, Drawer, DrawerBody, DrawerContent, DrawerFooter, DrawerHeader, Tab, Tabs, useDisclosure } from '@heroui/react'
 import { IconSettings } from '@tabler/icons-react'
 import { memo, useCallback, useRef, useState } from 'react'
@@ -15,14 +15,14 @@ export const AppAndServerSettingsButton = memo(
 		const [setServerPreferences, isSetPreferencesLoading] = useSetPreferences()
 		const handleSubmit = useCallback(async () => {
 			if (serverSettingsFormRef.current) {
-				const payload = QBittorrentPreferencesAssembler.fromFormElement(serverSettingsFormRef.current)
+				const payload = assembleQBittorrentPreferences(serverSettingsFormRef.current)
 				await setServerPreferences(payload)
 			}
-		}, [setServerPreferences, serverSettingsFormRef])
+		}, [setServerPreferences])
 
 		return (
 			<>
-				<Button isIconOnly className={className} onPress={open}>
+				<Button isIconOnly={true} className={className} onPress={open}>
 					<IconSettings />
 				</Button>
 				<Drawer

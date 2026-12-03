@@ -22,7 +22,7 @@ export function TorrentDetailsTracker({
 		if (trackers) {
 			setTrackers(trackers)
 		}
-	}, [torrentHash, getTorrentTrackers, setTrackers])
+	}, [torrentHash, getTorrentTrackers])
 
 	useEffect(() => {
 		refreshTrackers()
@@ -32,13 +32,13 @@ export function TorrentDetailsTracker({
 	return (
 		<Table
 			aria-label="Trackers information"
-			isHeaderSticky
-			isStriped
+			isHeaderSticky={true}
+			isStriped={true}
 			classNames={{
 				base: 'h-full overflow-auto px-4',
 				table: 'mb-14',
 			}}
-			removeWrapper
+			removeWrapper={true}
 		>
 			<TableHeader>
 				<TableColumn>TIER</TableColumn>

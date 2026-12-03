@@ -2,6 +2,7 @@ import type { QBittorrentTorrent } from '@/types/QBittorrentTorrent'
 import type { Selection, SortDescriptor } from '@heroui/table'
 import type { Key } from 'react'
 import { normalizeForSearch } from './normalizeTorrentName.ts'
+import { type TrackerAlertFilter, hasTrackerError } from './trackerAlerts.ts'
 
 function torrentMatchesName(torrent: QBittorrentTorrent, nameFilter: string[] | null) {
 	if (!nameFilter || nameFilter.length === 0) {
@@ -56,23 +57,30 @@ function torrentMatchesTracker(torrent: QBittorrentTorrent, trackerFilter: Key[]
 	return !trackerFilter || trackerFilter.some((tracker) => torrent.tracker.includes(tracker as string))
 }
 
+function torrentMatchesTrackerAlert(torrent: QBittorrentTorrent, filter: TrackerAlertFilter): boolean {
+	switch (filter) {
+		case 'any':
+			return hasTrackerError(torrent) || Boolean(torrent.has_tracker_warning)
+		case 'error':
+			return hasTrackerError(torrent)
+		case 'warning':
+			return Boolean(torrent.has_tracker_warning)
+		default:
+			return true
+	}
+}
+
 function compareTorrents(sortDescriptor: SortDescriptor, a: QBittorrentTorrent, b: QBittorrentTorrent): number {
 	let cmp = 0
 
 	if (sortDescriptor.column === 'name') {
 		// when sorting by name, we sort secondary by tracker
-		if (!a.normalized_name || !b.normalized_name) {
-			cmp = 0
-		} else {
+		if (a.normalized_name && b.normalized_name) {
 			cmp = a.normalized_name.localeCompare(b.normalized_name)
 		}
 
-		if (cmp === 0) {
-			if (!a.tracker || !b.tracker) {
-				cmp = 0
-			} else {
-				cmp = a.tracker.localeCompare(b.tracker)
-			}
+		if (cmp === 0 && a.tracker && b.tracker) {
+			cmp = a.tracker.localeCompare(b.tracker)
 		}
 	} else {
 		const first = a[sortDescriptor.column as keyof QBittorrentTorrent] as number
@@ -97,9 +105,9 @@ export function sortAndFilterTorrents(
 	categoryFilterValue: Selection,
 	sortDescriptor: SortDescriptor,
 	rowsPerPage: number,
-	page: number
+	page: number,
+	trackerAlertFilter: TrackerAlertFilter = 'all'
 ): FilteredTorrentsResult {
-	const output: QBittorrentTorrent[] = []
 	const searchFilter = normalizeForSearch(searchFilterValue)
 		.split('+')
 		.filter((v) => !!v)
@@ -108,25 +116,15 @@ export function sortAndFilterTorrents(
 	const tagFilter = tagFilterValue === 'all' ? null : Array.from(tagFilterValue)
 	const categoryFilter = categoryFilterValue === 'all' ? null : Array.from(categoryFilterValue)
 
-	// first we filter on the crieria
-	for (const torrent of torrents) {
-		if (!torrentMatchesName(torrent, searchFilter)) {
-			continue
-		}
-		if (!torrentMatchesTags(torrent, tagFilter)) {
-			continue
-		}
-		if (!torrentMatchesCategory(torrent, categoryFilter)) {
-			continue
-		}
-		if (!torrentMatchesStatus(torrent, statusFilter)) {
-			continue
-		}
-		if (!torrentMatchesTracker(torrent, trackerFilter)) {
-			continue
-		}
-		output.push(torrent)
-	}
+	const output = torrents.filter(
+		(torrent) =>
+			torrentMatchesName(torrent, searchFilter) &&
+			torrentMatchesTags(torrent, tagFilter) &&
+			torrentMatchesCategory(torrent, categoryFilter) &&
+			torrentMatchesStatus(torrent, statusFilter) &&
+			torrentMatchesTracker(torrent, trackerFilter) &&
+			torrentMatchesTrackerAlert(torrent, trackerAlertFilter)
+	)
 	const filteredTorrentLength = output.length
 
 	// then we sort

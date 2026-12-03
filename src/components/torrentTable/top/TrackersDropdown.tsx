@@ -2,7 +2,7 @@ import type { Selection } from '@heroui/react'
 import { Button, Dropdown, DropdownItem, DropdownMenu, DropdownTrigger } from '@heroui/react'
 import { IconCaretDownFilled } from '@tabler/icons-react'
 import { memo } from 'react'
-import { TorrentTrackerNameCell } from '../cells/TorrentTrackerNameCell'
+import { TorrentTrackerNameCell } from '../cells/TorrentTrackerNameCell.tsx'
 
 export const TrackersDropdown = memo(
 	({
@@ -19,7 +19,7 @@ export const TrackersDropdown = memo(
 				<Button endContent={<IconCaretDownFilled width={16} />}>Trackers</Button>
 			</DropdownTrigger>
 			<DropdownMenu
-				disallowEmptySelection
+				disallowEmptySelection={true}
 				aria-label="Trackers filter"
 				closeOnSelect={false}
 				selectedKeys={trackerFilter}

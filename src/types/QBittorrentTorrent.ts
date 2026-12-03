@@ -1,6 +1,7 @@
-import type { QBittorrentTorrentState } from './QBittorrentTorrentState.tsx'
+import type { QBittorrentTorrentState } from './QBittorrentTorrentState.ts'
+import type { QBittorrentShareLimitAction, QBittorrentShareLimitsMode } from './qBittorrentShareLimits.ts'
 
-export interface QBittorrentTorrent {
+export interface QBittorrentTorrentData {
 	added_on: number
 	amount_left: number
 	auto_tmm: boolean
@@ -9,7 +10,11 @@ export interface QBittorrentTorrent {
 	comment: string
 	completed: number
 	completion_on: number
+	connections_count?: number
+	connections_limit?: number
 	content_path: string
+	created_by?: string
+	creation_date?: number
 	dl_limit: number
 	dlspeed: number
 	download_path: string
@@ -19,7 +24,9 @@ export interface QBittorrentTorrent {
 	f_l_piece_prio: boolean
 	force_start: boolean
 	has_metadata: boolean
-	hash: string
+	has_other_announce_error?: boolean
+	has_tracker_error?: boolean
+	has_tracker_warning?: boolean
 	inactive_seeding_time_limit: number
 	infohash_v1: string
 	infohash_v2: string
@@ -33,9 +40,12 @@ export interface QBittorrentTorrent {
 	num_incomplete: number
 	num_leechs: number
 	num_seeds: number
+	piece_size?: number
+	pieces_have?: number
+	pieces_num?: number
 	popularity: number
 	priority: number
-	private: boolean
+	private: boolean | null
 	progress: number
 	ratio: number
 	ratio_limit: number
@@ -46,20 +56,25 @@ export interface QBittorrentTorrent {
 	seeding_time_limit: number
 	seen_complete: number
 	seq_dl: boolean
+	share_limit_action?: QBittorrentShareLimitAction
+	share_limits_mode?: QBittorrentShareLimitsMode
 	size: number
 	state: QBittorrentTorrentState
 	super_seeding: boolean
 	tags: string
 	time_active: number
 	total_size: number
+	total_wasted?: number
 	tracker: string
 	trackers_count: number
 	up_limit: number
 	uploaded: number
 	uploaded_session: number
 	upspeed: number
+}
 
-	// extra props:
+export interface QBittorrentTorrent extends QBittorrentTorrentData {
+	hash: string
 	normalized_name: string
 	normalized_priority: number
 	normalized_tags: string[]

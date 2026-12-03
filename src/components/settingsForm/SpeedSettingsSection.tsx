@@ -85,16 +85,16 @@ export const SpeedSettingsSection = memo(
 					Schedule the use of alternative rate limits
 				</Checkbox>
 				<div className="flex gap-3">
-					<input name="schedule_from_hour" hidden readOnly value={scheduleFromHourState} />
-					<input name="schedule_from_min" hidden readOnly value={scheduleFromMinState} />
+					<input name="schedule_from_hour" hidden={true} readOnly={true} value={scheduleFromHourState} />
+					<input name="schedule_from_min" hidden={true} readOnly={true} value={scheduleFromMinState} />
 					<TimeInput
 						isDisabled={!schedulerEnabledState}
 						value={new Time(scheduleFromHourState, scheduleFromMinState)}
 						label="From (in the setup timezone)"
 						onChange={onScheduleFromChangedCallback}
 					/>
-					<input name="schedule_to_hour" hidden readOnly value={scheduleToHourState} />
-					<input name="schedule_to_min" hidden readOnly value={scheduleToMinState} />
+					<input name="schedule_to_hour" hidden={true} readOnly={true} value={scheduleToHourState} />
+					<input name="schedule_to_min" hidden={true} readOnly={true} value={scheduleToMinState} />
 					<TimeInput
 						isDisabled={!schedulerEnabledState}
 						value={new Time(scheduleToHourState, scheduleToMinState)}

@@ -3,7 +3,7 @@ import { Input } from '@heroui/input'
 import type { Selection } from '@heroui/react'
 import { Chip, Select, SelectItem } from '@heroui/react'
 import { type ChangeEvent, useCallback } from 'react'
-import { TORRENT_TABLE_COLUMNS } from '../torrentTable/TorrentTableColumns'
+import { TORRENT_TABLE_COLUMNS } from '../torrentTable/torrentColumns.ts'
 
 export function ApplicationSettingsForm() {
 	const {
@@ -49,7 +49,7 @@ export function ApplicationSettingsForm() {
 				]}
 				selectedKeys={new Set([theme])}
 				onSelectionChange={onThemeChanged}
-				disallowEmptySelection
+				disallowEmptySelection={true}
 			>
 				{({ name, uid }) => (
 					<SelectItem key={uid} textValue={name}>
@@ -69,9 +69,9 @@ export function ApplicationSettingsForm() {
 				items={TORRENT_TABLE_COLUMNS}
 				selectedKeys={visibleColumns}
 				onSelectionChange={setVisibleColumns}
-				isMultiline
+				isMultiline={true}
 				selectionMode="multiple"
-				disallowEmptySelection
+				disallowEmptySelection={true}
 				renderValue={(items) => (
 					<div className="flex flex-wrap gap-2">
 						{items

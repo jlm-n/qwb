@@ -102,7 +102,7 @@ export const ConnectionSettingsSection = memo(
 					value={listenPortState}
 					onValueChange={setListenPortState}
 					endContent={
-						<Button size="sm" variant="light" title="Use random port" onPress={shuffleListenPort} isIconOnly>
+						<Button size="sm" variant="light" title="Use random port" onPress={shuffleListenPort} isIconOnly={true}>
 							<IconArrowsShuffle width={20} />
 						</Button>
 					}

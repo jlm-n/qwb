@@ -11,7 +11,7 @@ export const ShowBottomPanelButton = memo(
 		onShowBottomPanelChange: (showBottomPanel: boolean) => void
 	}) => (
 		<Button
-			isIconOnly
+			isIconOnly={true}
 			aria-label="Show bottom panel"
 			color={showBottomPanel ? 'primary' : 'default'}
 			onPress={() => onShowBottomPanelChange(!showBottomPanel)}

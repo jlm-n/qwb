@@ -130,7 +130,7 @@ export const AdvancedSettingsSection = memo(
 			current_network_interface ? [{ name: current_network_interface, value: current_network_interface }] : []
 		)
 		const [getNetowkAddresses, isNetworkAddressesLoading] = useGetNetworkAddresses()
-		const [networkAddressesList, setNetworkAddressesList] = useState<Array<string>>([])
+		const [networkAddressesList, setNetworkAddressesList] = useState<string[]>([])
 		const [selectedNetworkInterface, setSelectedNetworkInterface] = useState<Selection>(
 			current_network_interface !== undefined ? new Set([current_network_interface]) : new Set()
 		)
@@ -188,7 +188,7 @@ export const AdvancedSettingsSection = memo(
 					name="current_network_interface"
 					label="Network interface"
 					isLoading={isNetworkInterfacesLoading}
-					disallowEmptySelection
+					disallowEmptySelection={true}
 					items={networkInterfacesList}
 					selectedKeys={selectedNetworkInterface}
 					onSelectionChange={setSelectedNetworkInterface}
@@ -199,7 +199,7 @@ export const AdvancedSettingsSection = memo(
 					name="current_interface_address"
 					label="Optional IP address to bind to"
 					isLoading={isNetworkAddressesLoading}
-					disallowEmptySelection
+					disallowEmptySelection={true}
 					defaultSelectedKeys={current_interface_address !== undefined ? new Set([current_interface_address]) : new Set()}
 				>
 					{[

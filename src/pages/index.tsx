@@ -2,18 +2,19 @@ import type { ColumnOption } from '@/types/ColumnOption'
 import type { QBittorrentServerState } from '@/types/QBittorrentServerState'
 import type { QBittorrentTorrent } from '@/types/QBittorrentTorrent'
 
-import type { Selection, SelectionMode, SortDescriptor } from '@heroui/react'
+import type { Selection, SortDescriptor } from '@heroui/react'
 
 import { useGetIncrementalMaindata } from '@/api/useGetMaindata'
 
 import { PanelResizeHandle } from '@/components/PanelResizeHandle'
 import { TorrentContextMenu } from '@/components/torrentContextMenu/TorrentContextMenu'
 import { TorrentDetails } from '@/components/torrentDetails/TorrentDetails'
-import { TORRENT_TABLE_COLUMNS } from '@/components/torrentTable/TorrentTableColumns'
 import { TorrentTableBottom } from '@/components/torrentTable/bottom/TorrentTableBottom'
 import { renderCell } from '@/components/torrentTable/cells/renderCells'
 import { sortAndFilterTorrents } from '@/components/torrentTable/sortAndFilterTorrents'
 import { TorrentTableTop } from '@/components/torrentTable/top/TorrentTableTop'
+import { TORRENT_TABLE_COLUMNS } from '@/components/torrentTable/torrentColumns'
+import type { TrackerAlertCounts, TrackerAlertFilter } from '@/components/torrentTable/trackerAlerts'
 
 import { usePersistentState } from '@/hooks/usePersistentState'
 import { useQBittorrentMaindata } from '@/hooks/useQBittorrentMaindata'
@@ -30,6 +31,11 @@ export function IndexPage() {
 
 	const [trackers, setTrackers] = useState<Record<string, { total: number }>>({})
 	const [trackerFilter, setTrackerFilter] = useState<Selection>('all')
+	const [trackerAlertFilter, setTrackerAlertFilter] = useState<TrackerAlertFilter>('all')
+	const [{ torrents, trackerAlertCounts }, setTorrentSnapshot] = useState<{
+		torrents: QBittorrentTorrent[]
+		trackerAlertCounts: TrackerAlertCounts
+	}>({ torrents: [], trackerAlertCounts: { any: 0, error: 0, warning: 0 } })
 	const [categories, setCategories] = useState<Record<string, { total: number }>>({})
 	const [categoryFilter, setCategoryFilter] = useState<Selection>(new Set(['all']))
 	const [tags, setTags] = useState<Record<string, { total: number }>>({})
@@ -47,7 +53,7 @@ export function IndexPage() {
 	const [showBottomPanel, setShowBottomPanel] = usePersistentState('showBottomPanel', false)
 	const [pages, setPages] = useState(1)
 	const [page, setPage] = useState(1)
-	const [selectionMode, setSelectionMode] = usePersistentState<SelectionMode>('selectionMode', 'multiple')
+	// const [selectionMode, setSelectionMode] = usePersistentState<SelectionMode>('selectionMode', 'multiple')
 	const torrentTableRef = useRef<HTMLTableElement>(null)
 
 	const headerColumns = useMemo(() => {
@@ -59,8 +65,7 @@ export function IndexPage() {
 
 	const onRowsPerPageChange = useCallback(
 		(value: Selection) => {
-			if (value === 'all') {
-				// we don't support this value.
+			if (value === 'all' || value.size === 0) {
 				return
 			}
 			setRowsPerPage(String(value.values().next().value))
@@ -78,14 +83,19 @@ export function IndexPage() {
 		setPage(1)
 	}, [])
 
+	const onTrackerAlertFilterChange = useCallback((filter: TrackerAlertFilter) => {
+		setTrackerAlertFilter(filter)
+		setPage(1)
+	}, [])
+
 	const [items, setItems] = useState<QBittorrentTorrent[]>([])
 	const [filteredItemsLength, setFilteredItemsLength] = useState(0)
 
 	const sortAndFilterTorrentsCallback = useCallback(
-		(torrents: QBittorrentTorrent[] = Array.from(TORRENTS.values())) => {
+		(torrents: QBittorrentTorrent[]) => {
 			startTransition(() => {
-				const tableContainerHeight = (torrentTableRef.current?.parentNode as HTMLDivElement)?.clientHeight
-				const autoRowsPerPage = Math.floor((tableContainerHeight - 72) / 40)
+				const tableContainerHeight = torrentTableRef.current?.parentElement?.clientHeight ?? 0
+				const autoRowsPerPage = Math.max(1, Math.floor((tableContainerHeight - 72) / 40))
 				const {
 					pagedTorrents,
 					totalTorrentsCount: filteredTorrentLength,
@@ -99,26 +109,32 @@ export function IndexPage() {
 					categoryFilter,
 					sortDescriptor,
 					rowsPerPage === 'auto' ? autoRowsPerPage : +rowsPerPage, //  remove the header size and divide by the average row height
-					page
+					page,
+					trackerAlertFilter
 				)
+				const lastPage = Math.max(1, pages)
+				if (page > lastPage) {
+					setPage(lastPage)
+					return
+				}
 				setFilteredItemsLength(filteredTorrentLength)
-				setPages(pages)
+				setPages(lastPage)
 				setItems(pagedTorrents)
 			})
 		},
-		[searchFilter, statusFilter, trackerFilter, tagFilter, categoryFilter, sortDescriptor, rowsPerPage, page, TORRENTS]
+		[searchFilter, statusFilter, trackerFilter, tagFilter, categoryFilter, sortDescriptor, rowsPerPage, page, trackerAlertFilter]
 	)
 
 	const [getIncrementalMaindata, isLoading, getIncrementalMaindataError] = useGetIncrementalMaindata()
 	const getIncrementalMaindataCallback = useCallback(async () => {
 		const updatedMaindata = await getIncrementalMaindata()
-		const { torrents, trackers, categories, tags, serverState } = mergeMaindata(updatedMaindata)
+		const { torrents, trackerAlertCounts, trackers, categories, tags, serverState } = mergeMaindata(updatedMaindata)
+		setTorrentSnapshot({ torrents, trackerAlertCounts })
 		setCategories(categories)
 		setTags(tags)
 		setTrackers(trackers)
 		setServerState((oldServerState) => ({ ...oldServerState, ...serverState }))
-		sortAndFilterTorrentsCallback(torrents)
-	}, [getIncrementalMaindata, sortAndFilterTorrentsCallback, mergeMaindata])
+	}, [getIncrementalMaindata, mergeMaindata])
 	useEffect(() => {
 		if (autoRefreshEnabled) {
 			const interval = setTimeout(getIncrementalMaindataCallback, torrentListRefreshRate)
@@ -133,8 +149,8 @@ export function IndexPage() {
 	}, [getIncrementalMaindataError, navigate])
 
 	useEffect(() => {
-		sortAndFilterTorrentsCallback()
-	}, [sortAndFilterTorrentsCallback])
+		sortAndFilterTorrentsCallback(torrents)
+	}, [sortAndFilterTorrentsCallback, torrents])
 
 	const selectedTorrentHash = useMemo(() => {
 		if (selectedTorrents === 'all' || selectedTorrents.size !== 1) {
@@ -162,18 +178,17 @@ export function IndexPage() {
 	return (
 		<>
 			<PanelGroup direction="vertical" className="!min-h-screen !h-screen w-screen">
-				<Panel id="main-panel" order={1} className={`flex flex-col p-3 ${showBottomPanel ? '' : 'h-full'}`} minSize={30}>
+				<Panel id="main-panel" order={1} className={`flex flex-col ${showBottomPanel ? '' : 'h-full'}`} minSize={30}>
 					<TorrentTableTop
 						autoRefreshEnabled={autoRefreshEnabled}
 						isRefreshing={isLoading}
 						onAutoRefreshChange={setAutoRefreshEnabled}
 						onIncrementalTorrentRefresh={getIncrementalMaindataCallback}
-						onRowsPerPageChange={onRowsPerPageChange}
 						onSearchFilterChange={onSearchChange}
 						onShowBottomPanelChange={setShowBottomPanel}
 						onStatusFilterChange={setStatusFilter}
+						onTrackerAlertFilterChange={onTrackerAlertFilterChange}
 						onTrackerFilterChange={setTrackerFilter}
-						rowsPerPage={rowsPerPage}
 						searchFilter={searchFilter}
 						selectedTorrentHashes={selectedTorrentHashes}
 						serverDownloadSessionTotal={serverState.dl_info_data || 0}
@@ -182,6 +197,8 @@ export function IndexPage() {
 						serverUploadSpeed={serverState.up_info_speed || 0}
 						showBottomPanel={showBottomPanel}
 						statusFilter={statusFilter}
+						trackerAlertCounts={trackerAlertCounts}
+						trackerAlertFilter={trackerAlertFilter}
 						trackers={trackers}
 						trackerFilter={trackerFilter}
 						categories={categories}
@@ -191,23 +208,21 @@ export function IndexPage() {
 						tagFilter={tagFilter}
 						onTagFilterChange={setTagFilter}
 						torrents={TORRENTS}
-						selectionMode={selectionMode}
-						onSelectionModeChange={setSelectionMode}
 					/>
 					<Table
 						isHeaderSticky={true}
 						ref={torrentTableRef}
 						aria-label="Torrent list"
 						classNames={{
-							base: 'flex-1 min-h-0 p-3',
-							wrapper: '!h-full',
+							base: 'flex-1 min-h-0',
+							wrapper: '!h-full rounded-none',
 						}}
 						isStriped={true}
 						isVirtualized={true}
 						color="primary"
 						selectedKeys={selectedTorrents}
-						selectionMode={selectionMode}
-						selectionBehavior="toggle"
+						selectionMode="multiple"
+						selectionBehavior="replace"
 						sortDescriptor={sortDescriptor}
 						onSelectionChange={setSelectedTorrents}
 						onSortChange={setSortDescriptor}
@@ -239,14 +254,7 @@ export function IndexPage() {
 								>
 									{(columnKey) => (
 										<TableCell data-role="torrent-table-cell" className="text-nowrap">
-											{renderCell(
-												columnKey as (typeof TORRENT_TABLE_COLUMNS)[number]['uid'],
-												item[columnKey as keyof QBittorrentTorrent],
-												item.state,
-												item.num_complete,
-												item.num_incomplete,
-												!(item.tags || '').includes('seed')
-											)}
+											{renderCell(columnKey as ColumnOption['uid'], item)}
 										</TableCell>
 									)}
 								</TableRow>
@@ -257,8 +265,10 @@ export function IndexPage() {
 						selectedTorrents={selectedTorrents}
 						filteredItemsLength={filteredItemsLength}
 						onPageChange={setPage}
+						onRowsPerPageChange={onRowsPerPageChange}
 						page={page}
 						pages={pages}
+						rowsPerPage={rowsPerPage}
 					/>
 				</Panel>
 				{showBottomPanel && (

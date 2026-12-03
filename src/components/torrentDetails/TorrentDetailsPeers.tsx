@@ -20,27 +20,27 @@ export function TorrentDetailsPeers({ torrentHash }: { torrentHash?: string }) {
 		}
 		const peers = await getTorrentPeers(torrentHash)
 		setPeers(peers)
-	}, [torrentHash, getTorrentPeers, setPeers])
+	}, [torrentHash, getTorrentPeers])
 
 	useEffect(() => {
 		refreshPeers()
 	}, [refreshPeers])
 	useInterval(refreshPeers, torrentPeersRefreshRate)
 
-	if (!peers || !peers.peers) {
+	if (!peers?.peers) {
 		return null
 	}
 
 	return (
 		<Table
 			aria-label="Peers information"
-			isHeaderSticky
-			isStriped
+			isHeaderSticky={true}
+			isStriped={true}
 			classNames={{
 				base: 'h-full overflow-auto px-4',
 				table: 'mb-14',
 			}}
-			removeWrapper
+			removeWrapper={true}
 		>
 			<TableHeader>
 				<TableColumn>CN</TableColumn>

@@ -4,7 +4,7 @@ import { Button, Input, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader
 
 import { IconWand } from '@tabler/icons-react'
 import { memo, useCallback, useEffect, useState } from 'react'
-import { normalizeTorrentPath } from '../torrentTable/normalizeTorrentPath'
+import { normalizeTorrentPath } from '../torrentTable/normalizeTorrentPath.ts'
 
 export const TorrentChangeLocationModal = memo(
 	({
@@ -25,7 +25,7 @@ export const TorrentChangeLocationModal = memo(
 
 		useEffect(() => {
 			setLocation(currentLocation)
-		}, [currentLocation, setLocation])
+		}, [currentLocation])
 
 		const [getTorrentFiles, getTorrentFilesLoading] = useGetTorrentFiles()
 		const onNormalizeTorrentPathPressed = useCallback(async () => {
@@ -44,17 +44,17 @@ export const TorrentChangeLocationModal = memo(
 						<>
 							<ModalHeader className="flex flex-col gap-1">Move torrent and files</ModalHeader>
 							<ModalBody>
-								<Input isReadOnly className="opacity-50" label="Current name" value={currentName} />
-								<Input isReadOnly className="opacity-50" label="Current location" value={currentLocation} />
+								<Input isReadOnly={true} className="opacity-50" label="Current name" value={currentName} />
+								<Input isReadOnly={true} className="opacity-50" label="Current location" value={currentLocation} />
 								<Input
-									isRequired
+									isRequired={true}
 									label="New location"
 									value={location}
 									endContent={
 										<Button
 											isLoading={getTorrentFilesLoading}
 											variant="light"
-											isIconOnly
+											isIconOnly={true}
 											size="sm"
 											title="Normalize location"
 											radius="sm"

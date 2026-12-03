@@ -1,9 +1,10 @@
 import { SettingsProvider } from '@/contexts/SettingsProvider'
 import { useSettings } from '@/hooks/useSettings'
 import { HeroUIProvider } from '@heroui/system'
+import type { ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 
-function AppContent({ children }: { children: React.ReactNode }) {
+function AppContent({ children }: { children: ReactNode }) {
 	const navigate = useNavigate()
 	const { theme } = useSettings()
 
@@ -14,7 +15,7 @@ function AppContent({ children }: { children: React.ReactNode }) {
 	)
 }
 
-export function Provider({ children }: { children: React.ReactNode }) {
+export function Provider({ children }: { children: ReactNode }) {
 	return (
 		<SettingsProvider>
 			<AppContent>{children}</AppContent>

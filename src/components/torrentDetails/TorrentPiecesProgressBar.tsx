@@ -27,7 +27,7 @@ export function TorrentPiecesProgressBar({ torrentHash }: { torrentHash?: string
 	useMemo(() => {
 		const canvas = canvasRef.current
 		const context = canvas?.getContext('2d')
-		if (!canvas || !context || !pieceStates || pieceStates.length === 0) {
+		if (!(canvas && context && pieceStates) || pieceStates.length === 0) {
 			return
 		}
 

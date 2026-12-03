@@ -4,35 +4,35 @@ function durationToString(duration: number): string {
 	if (duration === 8640000) {
 		return '∞'
 	}
-	const res = []
+	const res: string[] = []
+	let remaining = duration
 
-	const weeks = Math.floor(duration / 604_800)
+	const weeks = Math.floor(remaining / 604_800)
 	if (weeks) {
 		res.push(`${weeks}w`)
 	}
-	duration -= weeks * 604_800
+	remaining -= weeks * 604_800
 
-	const days = Math.floor(duration / 86_400)
+	const days = Math.floor(remaining / 86_400)
 	if (days) {
 		res.push(`${days}d`)
 	}
-	duration -= days * 86400
+	remaining -= days * 86_400
 
-	const hours = Math.floor(duration / 3600)
+	const hours = Math.floor(remaining / 3600)
 	if (hours) {
 		res.push(`${hours}h`)
 	}
-	duration -= hours * 3600
+	remaining -= hours * 3600
 
-	const minutes = Math.floor(duration / 60)
+	const minutes = Math.floor(remaining / 60)
 	if (minutes) {
 		res.push(`${minutes}m`)
 	}
-	duration -= minutes * 60
+	remaining -= minutes * 60
 
-	const seconds = duration
-	if (seconds) {
-		res.push(`${seconds}s`)
+	if (remaining) {
+		res.push(`${remaining}s`)
 	}
 	return res.join(' ')
 }
