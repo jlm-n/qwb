@@ -1,0 +1,32 @@
+services:
+  qwb:
+    image: ${QWB_IMAGE:-ghcr.io/jlm-n/qwb:latest}
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 30s
+    env_file: ${QWB_ENV_FILE:-./tools/.env}
+    environment:
+      QWB_BIND_HOST: "0.0.0.0"
+      QWB_PORT: "5173"
+      QWB_LIBRARY_DATABASE: /data/inventory.sqlite
+      QWB_LIBRARY_TVSHOWS_DIR: /tvshows
+      QWB_LIBRARY_MOVIES_DIR: /movies
+    ports:
+      - "${QWB_HOST_BIND:-127.0.0.1}:${QWB_HOST_PORT:-5173}:5173"
+    volumes:
+      - qwb-data:/data
+      - type: bind
+        source: ${QWB_TVSHOWS_HOST_PATH:-/tvshows}
+        target: /tvshows
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${QWB_MOVIES_HOST_PATH:-/movies}
+        target: /movies
+        read_only: true
+        bind:
+          create_host_path: false
+
+volumes:
+  qwb-data:

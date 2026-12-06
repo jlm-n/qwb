@@ -6,16 +6,18 @@ import { memo } from 'react'
 export const TorrentRemoveConfirmationModal = memo(
 	({
 		torrentHashes,
+		torrentNames,
 		isOpen,
 		onClose,
 		withFiles = false,
 	}: {
 		torrentHashes: string[]
+		torrentNames: string[]
 		isOpen: boolean
 		withFiles?: boolean
 		onClose: () => void
 	}) => {
-		const [deleteTorrent, isDeleteTorrentLoading] = useDeleteTorrents()
+		const [deleteTorrent, isDeleteTorrentLoading, error] = useDeleteTorrents()
 
 		return (
 			<Modal isOpen={isOpen} onOpenChange={(isOpen) => !isOpen && onClose()}>
@@ -23,16 +25,20 @@ export const TorrentRemoveConfirmationModal = memo(
 					{(onClose) => (
 						<>
 							<ModalHeader className="flex flex-col gap-1">
-								{withFiles ? 'Remove torrent and files' : 'Remove torrent'}
+								Remove {torrentHashes.length} {torrentHashes.length === 1 ? 'torrent' : 'torrents'}
+								{withFiles ? ' and files' : ''}
 							</ModalHeader>
 							<ModalBody>
-								{withFiles ? (
-									<p>
-										Are you sure you want to remove this torrent and all its associated files? This action is not
-										reversible.
+								<ul className="max-h-44 list-inside list-disc overflow-auto break-all">
+									{torrentNames.map((name, index) => (
+										<li key={torrentHashes[index]}>{name}</li>
+									))}
+								</ul>
+								{withFiles && <p>qBittorrent will also delete the associated files from disk.</p>}
+								{error && (
+									<p role="alert" className="text-danger">
+										{error.message}
 									</p>
-								) : (
-									<p>Are you sure you want to remove this torrent? This action is not reversible.</p>
 								)}
 							</ModalBody>
 							<ModalFooter>
@@ -43,8 +49,9 @@ export const TorrentRemoveConfirmationModal = memo(
 									color="primary"
 									isLoading={isDeleteTorrentLoading}
 									onPress={async () => {
-										await deleteTorrent(torrentHashes, withFiles)
-										onClose()
+										if (await deleteTorrent(torrentHashes, withFiles)) {
+											onClose()
+										}
 									}}
 								>
 									{withFiles ? 'Remove torrent & files' : 'Remove torrent'}

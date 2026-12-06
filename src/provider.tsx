@@ -1,16 +1,37 @@
 import { SettingsProvider } from '@/contexts/SettingsProvider'
 import { useSettings } from '@/hooks/useSettings'
 import { HeroUIProvider } from '@heroui/system'
-import type { ReactNode } from 'react'
+import { type ReactNode, useLayoutEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 function AppContent({ children }: { children: ReactNode }) {
 	const navigate = useNavigate()
 	const { theme } = useSettings()
 
+	useLayoutEffect(() => {
+		const root = document.documentElement
+		const systemTheme = window.matchMedia('(prefers-color-scheme: dark)')
+		const applyTheme = () => {
+			const dark = theme === 'dark' || (theme === 'system' && systemTheme.matches)
+			root.classList.toggle('dark', dark)
+			root.classList.toggle('light', !dark)
+		}
+
+		applyTheme()
+		if (theme === 'system') {
+			systemTheme.addEventListener('change', applyTheme)
+		}
+		return () => {
+			systemTheme.removeEventListener('change', applyTheme)
+			root.classList.remove('dark', 'light')
+		}
+	}, [theme])
+
 	return (
 		<HeroUIProvider navigate={navigate}>
-			<main className={`${theme} text-foreground bg-background relative flex flex-col h-screen`}>{children}</main>
+			<div data-app-shell="" className="text-foreground bg-background relative flex flex-col h-screen">
+				{children}
+			</div>
 		</HeroUIProvider>
 	)
 }

@@ -10,7 +10,9 @@ lerna-debug.log*
 node_modules
 dist
 dist-ssr
+.qwb-library/
 *.local
+.env
 */.env
 
 # Editor directories and files

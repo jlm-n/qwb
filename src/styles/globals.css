@@ -1,3 +1,7 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+[data-app-shell]:has(> [data-library-root-table]) {
+	height: 100dvh;
+}

@@ -15,10 +15,10 @@ QWB is a browser-based frontend for qBittorrent's Web API. It uses React 18, str
 
 | Area | Entry points and responsibilities |
 | --- | --- |
-| App shell | `src/main.tsx` mounts the app under `HashRouter`. `src/App.tsx` defines `/` and `/login`. `src/provider.tsx` wraps the routes with settings, HeroUI, and the theme class. |
+| App shell | `src/main.tsx` mounts the app under `HashRouter`. `src/App.tsx` defines the Torrents and Library routes. `src/provider.tsx` wraps the routes with settings, HeroUI, and the theme class. |
 | Main screen | `src/pages/index.tsx` owns the live torrent table, selection, refresh, and resizable details panel. The files under `src/components/torrentTable/` supply the toolbar, pagination, column definitions, and cell renderers. |
 | Torrent actions and details | `src/components/torrentContextMenu/` holds row and bulk actions and their dialogs. `src/components/torrentDetails/` holds the General, Trackers, Peers, and Content tabs. `src/components/TorrentAddModal.tsx` handles adding files and magnet links. |
-| API and models | `src/api/` holds endpoint-specific React hooks. `src/types/` holds shared qBittorrent payloads and UI types. `src/pages/login.tsx` handles sign-in. |
+| API and models | `src/api/` holds endpoint-specific React hooks. `src/types/` holds shared qBittorrent payloads and UI types. |
 | Settings | `src/contexts/SettingsProvider.tsx` exposes browser preferences via `useSettings()`. `src/components/settingsForm/` contains the app settings and qBittorrent preferences forms. |
 
 ## Coding conventions

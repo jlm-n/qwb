@@ -9,6 +9,9 @@ import { useSetTorrentBottomPrio } from '@/api/useSetTorrentBottomPrio'
 import { useSetTorrentTopPrio } from '@/api/useSetTorrentTopPrio'
 import { useStartTorrents } from '@/api/useStartTorrent'
 import { useStopTorrents } from '@/api/useStopTorrent'
+import { useLibraryCrossSeedAvailability } from '@/components/library/LibraryLayout'
+import { TrackerSearchDialog } from '@/components/library/TrackerSearchButton'
+import { useServerBaseUrl } from '@/hooks/useServerBaseUrl'
 import { Button, Dropdown, DropdownItem, DropdownMenu, DropdownSection, DropdownTrigger, Spinner } from '@heroui/react'
 import {
 	IconArrowBarToDown,
@@ -22,17 +25,78 @@ import {
 	IconPlayerPlayFilled,
 	IconPlayerStop,
 	IconRecycle,
+	IconSearch,
 	IconSpeakerphone,
 	IconTags,
 	IconTrash,
 	IconTrashX,
 	IconTruckDelivery,
 } from '@tabler/icons-react'
-import { type RefObject, memo, useMemo, useState } from 'react'
+import { type RefObject, memo, useState } from 'react'
 import { TorrentChangeLocationModal } from './TorrentChangeLocationModal.tsx'
 import { TorrentChangeTagsModal } from './TorrentChangeTagsModal.tsx'
 import { TorrentRemoveConfirmationModal } from './TorrentRemoveConfirmationModal.tsx'
 import { TorrentRenameModal } from './TorrentRenameModal.tsx'
+
+type ConfirmAction = 'remove' | 'remove-files' | 'location' | 'rename' | 'tags'
+
+interface TorrentConfirmation {
+	kind: ConfirmAction
+	client: string
+	hashes: string[]
+	names: string[]
+	location: string
+	tags?: string
+}
+
+function TorrentConfirmationDialog({
+	confirmation,
+	tags,
+	onClose,
+}: {
+	confirmation: TorrentConfirmation
+	tags: string[]
+	onClose: () => void
+}) {
+	const { kind, hashes, names, location } = confirmation
+	switch (kind) {
+		case 'remove':
+		case 'remove-files':
+			return (
+				<TorrentRemoveConfirmationModal
+					isOpen={true}
+					withFiles={kind === 'remove-files'}
+					torrentHashes={hashes}
+					torrentNames={names}
+					onClose={onClose}
+				/>
+			)
+		case 'location':
+			return (
+				<TorrentChangeLocationModal
+					isOpen={true}
+					currentLocation={location}
+					currentName={names.length > 1 ? `${names.length} torrents` : names[0]}
+					torrentHashes={hashes}
+					onClose={onClose}
+				/>
+			)
+		case 'rename':
+			return <TorrentRenameModal isOpen={true} currentName={names[0]} torrentHash={hashes[0]} onClose={onClose} />
+		case 'tags':
+			return (
+				<TorrentChangeTagsModal
+					isOpen={true}
+					tags={tags}
+					currentTags={confirmation.tags}
+					torrentHashes={hashes}
+					onClose={onClose}
+				/>
+			)
+		default:
+			return null
+	}
+}
 
 const DEFAULT_TORRENT_HASHES: string[] = []
 
@@ -47,7 +111,7 @@ export const TorrentContextMenu = memo(
 		tags,
 		isOpen,
 		onClose,
-		position,
+		crossOffset,
 		triggerRef,
 	}: {
 		torrentHashes?: string[]
@@ -55,7 +119,7 @@ export const TorrentContextMenu = memo(
 		tags: string[]
 		isOpen?: boolean
 		onClose?: () => void
-		position?: { x: number; y: number }
+		crossOffset?: number
 		triggerRef?: RefObject<HTMLElement>
 	}) => {
 		const [startTorrent, isStartTorrentLoading] = useStartTorrents()
@@ -68,14 +132,33 @@ export const TorrentContextMenu = memo(
 		const [increaseTorrentPrio, isIncreaseTorrentPrioLoading] = useIncreaseTorrentPrio()
 		const [decreaseTorrentPrio, isDecreaseTorrentPrioLoading] = useDecreaseTorrentPrio()
 
-		const [deleteTorrentModalIsOpen, setDeleteTorrentModalIsOpen] = useState(false)
-		const [deleteTorrentFilesModalIsOpen, setDeleteTorrentFilesModalIsOpen] = useState(false)
-		const [changeTorrentLocationModalIsOpen, setChangeTorrentLocationModalIsOpen] = useState(false)
-		const [renameTorrentModalIsOpen, setRenameTorrentModalIsOpen] = useState(false)
-		const [changeTagsModalIsOpen, setChangeTagsModalIsOpen] = useState(false)
+		const [pending, setPending] = useState<TorrentConfirmation>()
+		const [crossSeedSearch, setCrossSeedSearch] = useState<{ target: { kind: 'cross-seed'; hash: string }; label: string }>()
+		const [client] = useServerBaseUrl()
+		const selectedTorrent = torrents?.get(torrentHashes[0])
+		const confirmed = pending?.client === client ? pending : undefined
+		const crossSeedAvailable = useLibraryCrossSeedAvailability() && !client
 
-		const selectedTorrents = useMemo(() => torrentHashes.map((hash) => torrents?.get(hash)), [torrentHashes, torrents])
-		const selectedTorrent = useMemo(() => selectedTorrents.at(0), [selectedTorrents])
+		function prepare(kind: ConfirmAction) {
+			if (torrentHashes.length === 0) {
+				return
+			}
+			setPending({
+				kind,
+				client,
+				hashes: [...torrentHashes],
+				names: torrentHashes.map((hash) => torrents?.get(hash)?.name ?? hash),
+				location: selectedTorrent?.save_path ?? '',
+				tags: selectedTorrent?.tags,
+			})
+			onClose?.()
+		}
+
+		function closeConfirmation() {
+			setPending(undefined)
+		}
+
+		const crossSeedSource = crossSeedAvailable && torrentHashes.length === 1 && selectedTorrent?.progress === 1 ? selectedTorrent : null
 
 		return (
 			<>
@@ -83,22 +166,21 @@ export const TorrentContextMenu = memo(
 					isOpen={isOpen}
 					closeOnSelect={false}
 					onClose={onClose}
-					style={{
-						zIndex: '21',
-						translate: (position?.x || 0) - (triggerRef?.current?.getBoundingClientRect().width || 0) / 2,
-					}}
+					crossOffset={crossOffset}
+					// Layer above the page header (30) and below modal dialogs (50).
+					style={{ zIndex: 40 }}
 					triggerRef={triggerRef}
 				>
 					<DropdownTrigger>
 						{onClose ? (
 							<></>
 						) : (
-							<Button isDisabled={torrentHashes.length === 0} isIconOnly={true}>
-								<IconDotsVertical />
+							<Button aria-label="Torrent actions" isDisabled={torrentHashes.length === 0} isIconOnly={true}>
+								<IconDotsVertical aria-hidden={true} />
 							</Button>
 						)}
 					</DropdownTrigger>
-					<DropdownMenu disabledKeys={torrentHashes && torrentHashes.length > 1 ? ['export', 'rename'] : undefined}>
+					<DropdownMenu aria-label="Torrent actions" disabledKeys={torrentHashes.length > 1 ? ['export', 'rename'] : undefined}>
 						<DropdownSection showDivider={true}>
 							<DropdownItem
 								key="start"
@@ -128,18 +210,20 @@ export const TorrentContextMenu = memo(
 						<DropdownSection showDivider={true}>
 							<DropdownItem
 								key="remove"
+								closeOnSelect={true}
 								color="danger"
 								startContent={<IconTrash width={16} />}
-								onPress={() => setDeleteTorrentModalIsOpen(true)}
+								onPress={() => prepare('remove')}
 							>
 								Remove
 							</DropdownItem>
 
 							<DropdownItem
 								key="remove-files"
+								closeOnSelect={true}
 								color="danger"
 								startContent={<IconTrashX width={16} />}
-								onPress={() => setDeleteTorrentFilesModalIsOpen(true)}
+								onPress={() => prepare('remove-files')}
 							>
 								Remove w. Files
 							</DropdownItem>
@@ -147,23 +231,26 @@ export const TorrentContextMenu = memo(
 						<DropdownSection showDivider={true}>
 							<DropdownItem
 								key="change-location"
+								closeOnSelect={true}
 								color="primary"
 								startContent={<IconTruckDelivery width={16} />}
-								onPress={() => setChangeTorrentLocationModalIsOpen(true)}
+								onPress={() => prepare('location')}
 							>
 								Set location
 							</DropdownItem>
 							<DropdownItem
 								key="rename"
+								closeOnSelect={true}
 								startContent={<IconPencil width={16} />}
-								onPress={() => setRenameTorrentModalIsOpen(true)}
+								onPress={() => prepare('rename')}
 							>
 								Rename
 							</DropdownItem>
 							<DropdownItem
 								key="set-tags"
+								closeOnSelect={true}
 								startContent={<IconTags width={16} />}
-								onPress={() => setChangeTagsModalIsOpen(true)}
+								onPress={() => prepare('tags')}
 							>
 								Set tags
 							</DropdownItem>
@@ -219,48 +306,36 @@ export const TorrentContextMenu = memo(
 							>
 								Re-announce
 							</DropdownItem>
+							{crossSeedSource && (
+								<DropdownItem
+									key="cross-seed"
+									closeOnSelect={true}
+									startContent={<IconSearch aria-hidden={true} width={16} />}
+									onPress={() =>
+										setCrossSeedSearch({
+											target: { kind: 'cross-seed', hash: crossSeedSource.hash },
+											label: crossSeedSource.name,
+										})
+									}
+								>
+									Cross-seed search
+								</DropdownItem>
+							)}
 						</DropdownSection>
 						<DropdownItem
 							key="export"
 							download={`${selectedTorrent?.name}.torrent`}
-							href={`/api/v2/torrents/export?hash=${torrentHashes[0]}`}
+							href={`${client}/api/v2/torrents/export?${new URLSearchParams({ hash: torrentHashes[0] ?? '' })}`}
 							startContent={<IconFileDownload width={16} />}
 						>
 							Export
 						</DropdownItem>
 					</DropdownMenu>
 				</Dropdown>
-				<TorrentRemoveConfirmationModal
-					isOpen={deleteTorrentModalIsOpen}
-					torrentHashes={torrentHashes}
-					onClose={() => setDeleteTorrentModalIsOpen(false)}
-				/>
-				<TorrentRemoveConfirmationModal
-					withFiles={true}
-					isOpen={deleteTorrentFilesModalIsOpen}
-					torrentHashes={torrentHashes}
-					onClose={() => setDeleteTorrentFilesModalIsOpen(false)}
-				/>
-				<TorrentChangeLocationModal
-					currentLocation={selectedTorrent?.save_path ?? ''}
-					currentName={selectedTorrent?.name ?? ''}
-					isOpen={changeTorrentLocationModalIsOpen}
-					torrentHashes={torrentHashes}
-					onClose={() => setChangeTorrentLocationModalIsOpen(false)}
-				/>
-				<TorrentRenameModal
-					currentName={selectedTorrent?.name ?? ''}
-					isOpen={renameTorrentModalIsOpen}
-					torrentHash={torrentHashes[0]}
-					onClose={() => setRenameTorrentModalIsOpen(false)}
-				/>
-				<TorrentChangeTagsModal
-					tags={tags}
-					currentTags={selectedTorrent?.tags}
-					isOpen={changeTagsModalIsOpen}
-					torrentHashes={torrentHashes}
-					onClose={() => setChangeTagsModalIsOpen(false)}
-				/>
+				{confirmed && <TorrentConfirmationDialog confirmation={confirmed} tags={tags} onClose={closeConfirmation} />}
+				{crossSeedAvailable && crossSeedSearch && (
+					<TrackerSearchDialog {...crossSeedSearch} onClose={() => setCrossSeedSearch(undefined)} />
+				)}
 			</>
 		)
 	}

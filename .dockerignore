@@ -1,0 +1,24 @@
+# Include only the source and build inputs used by the image.
+**
+!package.json
+!LICENSE
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!index.html
+!postcss.config.js
+!tailwind.config.js
+!tsconfig.json
+!tsconfig.node.json
+!vite.config.ts
+!public/
+!public/**
+!server/
+!server/**
+!src/
+!src/**
+!tools/
+tools/**
+!tools/dev-proxy.js
+
+**/.env*
+**/*.test.*

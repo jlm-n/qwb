@@ -2,7 +2,7 @@ import type { ColumnOption } from '@/types/ColumnOption'
 import type { QBittorrentTorrent } from '@/types/QBittorrentTorrent'
 import { TorrentBitrateCell } from './TorrentBitrateCell.tsx'
 import { TorrentETACell } from './TorrentETACell.tsx'
-import { TorrentNameCell } from './TorrentNameCell.tsx'
+import { TorrentNameCell, type TorrentNameGroup } from './TorrentNameCell.tsx'
 import { TorrentNumberCell } from './TorrentNumberCell.tsx'
 import { TorrentPriorityCell } from './TorrentPriorityCell.tsx'
 import { TorrentProgressCell } from './TorrentProgressCell.tsx'
@@ -11,7 +11,7 @@ import { TorrentStatusCell } from './TorrentStatusCell.tsx'
 import { TorrentTimestampCell } from './TorrentTimestampCell.tsx'
 import { TorrentTrackerNameCell } from './TorrentTrackerNameCell.tsx'
 
-export function renderCell(columnKey: ColumnOption['uid'], torrent: QBittorrentTorrent) {
+export function renderCell(columnKey: ColumnOption['uid'], torrent: QBittorrentTorrent, group?: TorrentNameGroup, copy?: boolean) {
 	switch (columnKey) {
 		case 'normalized_priority':
 			return <TorrentPriorityCell priority={torrent.normalized_priority} />
@@ -25,7 +25,7 @@ export function renderCell(columnKey: ColumnOption['uid'], torrent: QBittorrentT
 				/>
 			)
 		case 'name':
-			return <TorrentNameCell name={torrent.name} />
+			return <TorrentNameCell name={torrent.name} group={group} copy={copy} />
 		case 'dlspeed':
 		case 'upspeed':
 			return <TorrentBitrateCell bitrate={torrent[columnKey]} />

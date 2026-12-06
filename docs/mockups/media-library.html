@@ -1,0 +1,619 @@
+<div id="qwb-media-mockup" aria-label="QWB media library preview">
+  <header class="app-header">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">q</span> QWB</div>
+    <nav class="app-nav" aria-label="QWB navigation">
+      <button type="button" class="nav-button" data-action="open" data-page="torrents"><i data-lucide="arrow-down-to-line" aria-hidden="true"></i>Torrents</button>
+      <button type="button" class="nav-button" data-action="open" data-page="library" aria-current="page"><i data-lucide="library" aria-hidden="true"></i>Library</button>
+      <button type="button" class="nav-button" data-action="open" data-page="calendar"><i data-lucide="calendar-days" aria-hidden="true"></i>Calendar</button>
+      <button type="button" class="nav-button" data-action="open" data-page="watchlist"><i data-lucide="bookmark" aria-hidden="true"></i>Watchlist</button>
+    </nav>
+  </header>
+
+  <main class="workspace">
+    <nav class="library-nav" aria-label="Library views" data-library-nav>
+      <button type="button" class="tab-button" data-action="open" data-page="library" aria-current="page">TV Shows</button>
+      <button type="button" class="tab-button" data-action="open" data-page="movies">Movies</button>
+      <button type="button" class="tab-button" data-action="open" data-page="files">Files</button>
+      <button type="button" class="tab-button" data-action="open" data-page="review">Match Review <span class="tab-count" data-review-count>1</span></button>
+    </nav>
+
+    <section data-view="library" aria-labelledby="qwb-mock-show-heading">
+      <div class="view-heading">
+        <div>
+          <div class="eyebrow">TVDB Series <span aria-hidden="true">·</span> 2025</div>
+          <h1 id="qwb-mock-show-heading">Harbor Lights</h1>
+          <p class="muted path"><i data-lucide="folder" aria-hidden="true"></i> /tvshows/Harbor Lights</p>
+        </div>
+        <label class="field season-field"><span>Season</span><select data-season><option value="2">Season 2</option><option value="1">Season 1</option></select></label>
+      </div>
+      <div class="view-controls">
+        <p class="muted" data-season-summary>2 of 6 episodes on disk</p>
+        <label class="check-label"><input type="checkbox" data-missing> Missing only</label>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table episode-table">
+          <thead><tr><th scope="col">Episode</th><th scope="col">Air date</th><th scope="col">Local file</th><th scope="col">Torrents</th><th scope="col"><span class="sr-only">Action</span></th></tr></thead>
+          <tbody data-episodes></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section data-view="movies" aria-labelledby="qwb-mock-movie-heading" hidden>
+      <div class="view-heading"><div><h1 id="qwb-mock-movie-heading">Movies</h1><p class="muted">Matched to TMDB</p></div></div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th scope="col">Movie</th><th scope="col">Local file</th><th scope="col">Torrents</th><th scope="col">Folder</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">The Long Crossing<span class="subline">2024</span></th><td><span class="chip good">On disk</span></td><td>None</td><td><code>/movies/The Long Crossing (2024)</code></td></tr>
+            <tr data-new-match hidden><th scope="row">The Glass Coast<span class="subline">2023</span></th><td><span class="chip good">On disk</span></td><td>None</td><td><code>/movies/The Glass Coast</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section data-view="files" aria-labelledby="qwb-mock-files-heading" hidden>
+      <div class="view-heading">
+        <div><h1 id="qwb-mock-files-heading">Files</h1><p class="muted">/tvshows and /movies</p></div>
+        <button type="button" class="button" data-action="scan"><i data-lucide="refresh-cw" aria-hidden="true"></i>Scan now</button>
+      </div>
+      <div class="view-controls">
+        <label class="field inline-field"><span>Torrent association</span><select data-file-filter><option value="all">All files</option><option value="unassociated">Unassociated</option></select></label>
+        <p class="muted" data-scan-status role="status">Last scan today at 09:42</p>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table file-table">
+          <thead><tr><th scope="col">File</th><th scope="col">Size</th><th scope="col">Torrent association</th><th scope="col">Media match</th></tr></thead>
+          <tbody>
+            <tr data-file-state="linked"><th scope="row">Harbor.Lights.S02E01.mkv<span class="subline">/tvshows/Harbor Lights/Season.02</span></th><td>1.8 GB</td><td><button type="button" class="button ghost" data-action="open" data-page="torrents">2 linked</button></td><td>Harbor Lights · S02E01</td></tr>
+            <tr data-file-state="unassociated"><th scope="row">Harbor.Lights.S02E02.mkv<span class="subline">/tvshows/Harbor Lights/Season.02</span></th><td>1.9 GB</td><td><span class="chip quiet">Unassociated</span></td><td>Harbor Lights · S02E02</td></tr>
+            <tr data-file-state="unassociated"><th scope="row">The.Glass.Coast.mkv<span class="subline">/movies/The Glass Coast</span></th><td>4.6 GB</td><td><span class="chip quiet">Unassociated</span></td><td><button type="button" class="button ghost" data-action="open" data-page="review" data-review-link>Review match</button><span data-reviewed-title hidden>The Glass Coast (2023)</span></td></tr>
+            <tr data-file-state="unknown"><th scope="row">The.Grey.Room.S01E01.mkv<span class="subline">/tvshows/The Grey Room/Season.01</span></th><td>1.5 GB</td><td><span class="chip warn">Unknown</span><span class="subline">Torrent file list unavailable</span></td><td>The Grey Room · S01E01</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section data-view="review" aria-labelledby="qwb-mock-review-heading" hidden>
+      <div class="view-heading"><div><h1 id="qwb-mock-review-heading">Match review</h1><p class="muted" data-match-count>1 file to review</p></div></div>
+      <div class="detail-panel" data-match-editor>
+        <div><h2>The.Glass.Coast.mkv</h2><p class="muted path">/movies/The Glass Coast</p></div>
+        <fieldset class="choice-list"><legend>Choose a TMDB movie</legend>
+          <label><input type="radio" name="qwb-mock-match" value="2023" checked><span>The Glass Coast <span class="muted">(2023)</span><span class="subline">Drama · 104 min</span></span></label>
+          <label><input type="radio" name="qwb-mock-match" value="1996"><span>The Glass Coast <span class="muted">(1996)</span><span class="subline">Documentary · 82 min</span></span></label>
+        </fieldset>
+        <div class="actions"><button type="button" class="button" data-action="open" data-page="files">Back to files</button><button type="button" class="button primary" data-action="match">Confirm match</button></div>
+      </div>
+      <p class="feedback" data-match-feedback role="status" hidden></p>
+    </section>
+
+    <section data-view="calendar" aria-labelledby="qwb-mock-calendar-heading" hidden>
+      <div class="view-heading">
+        <div>
+          <h1 id="qwb-mock-calendar-heading">Episode calendar</h1>
+          <p class="muted subline">TVDB air dates for shows in your library</p>
+        </div>
+        <div class="view-controls" role="group" aria-label="Episode date range">
+          <button class="button" type="button" data-action="calendar-range" data-range="past" aria-pressed="false">Past</button>
+          <button class="button" type="button" data-action="calendar-range" data-range="upcoming" aria-pressed="true">Upcoming</button>
+        </div>
+      </div>
+      <div data-range-panel="upcoming">
+        <div class="table-wrap">
+          <table class="data-table" aria-label="Upcoming episodes">
+            <thead><tr><th scope="col">Air date</th><th scope="col">Episode</th><th scope="col">Local file</th><th scope="col">Torrent</th></tr></thead>
+            <tbody>
+              <tr>
+                <td><time datetime="2026-12-10">Thu, Dec 10</time></td>
+                <td><strong>Harbor Lights</strong><div class="muted subline">S02E06 · The Breakwater</div></td>
+                <td><span class="chip quiet">No file</span></td>
+                <td><span class="muted">None</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div data-range-panel="past" hidden>
+        <div class="table-wrap">
+          <table class="data-table" aria-label="Past episodes">
+            <thead><tr><th scope="col">Air date</th><th scope="col">Episode</th><th scope="col">Local file</th><th scope="col">Torrent</th><th scope="col">Action</th></tr></thead>
+            <tbody>
+              <tr>
+                <td><time datetime="2026-11-26">Thu, Nov 26</time></td>
+                <td><strong>Harbor Lights</strong><div class="muted subline">S02E05 · Low Tide</div></td>
+                <td><span class="chip warn" data-calendar-file="episode">Missing</span></td>
+                <td><span class="muted" data-calendar-torrent="episode">None</span></td>
+                <td><button class="button" type="button" data-action="search" data-target="episode">Find torrent</button></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section data-view="watchlist" aria-labelledby="qwb-mock-watchlist-heading" hidden>
+      <div class="view-heading">
+        <div>
+          <h1 id="qwb-mock-watchlist-heading">Movie watchlist</h1>
+          <p class="muted subline">Release dates from TMDB · France</p>
+        </div>
+        <button class="button primary" type="button" data-action="watchlist-add">Add movie</button>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table" aria-label="Watchlisted movies">
+          <thead><tr><th scope="col">Movie</th><th scope="col">Release</th><th scope="col">Local file</th><th scope="col">Torrent</th><th scope="col">Action</th></tr></thead>
+          <tbody data-watchlist-rows>
+            <tr>
+              <td><strong>North of Dawn</strong><div class="muted subline">2027</div></td>
+              <td><time datetime="2027-02-12">Feb 12, 2027</time><div class="muted subline">Digital · FR</div></td>
+              <td><span class="chip quiet">No file</span></td>
+              <td><span class="muted" data-watchlist-torrent="movie">None</span></td>
+              <td><button class="button" type="button" data-action="search" data-target="movie">Find torrent</button></td>
+            </tr>
+            <tr>
+              <td><strong>Window Weather</strong></td>
+              <td><span class="chip quiet">Date TBD</span></td>
+              <td><span class="chip quiet">No file</span></td>
+              <td><span class="muted">None</span></td>
+              <td></td>
+            </tr>
+            <tr>
+            <td><strong>The Long Crossing</strong><div class="muted subline">2024</div></td>
+              <td><time datetime="2024-11-06">Nov 6, 2024</time><div class="muted subline">Digital · FR</div></td>
+              <td><span class="chip good">On disk</span></td>
+            <td><span class="muted">None</span></td>
+              <td></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section data-view="movie-lookup" aria-labelledby="qwb-mock-lookup-heading" hidden>
+      <button type="button" class="button ghost back" data-action="open" data-page="watchlist"><i data-lucide="arrow-left" aria-hidden="true"></i>Watchlist</button>
+      <div class="view-heading"><div><h1 id="qwb-mock-lookup-heading">Add a movie</h1><p class="muted">Search TMDB</p></div></div>
+      <label class="field movie-query"><span>Movie title</span><input type="search" value="Far Shore" data-movie-query></label>
+      <div class="lookup-result" data-lookup-result><div><strong>Far Shore</strong><p class="muted">2027 · Release date TBD</p></div><button type="button" class="button primary" data-action="watchlist-save">Add to watchlist</button></div>
+      <p class="muted lookup-result" data-lookup-empty role="status" hidden>No matching movies in this preview.</p>
+    </section>
+
+    <section data-view="search" aria-labelledby="qwb-mock-search-heading" hidden>
+      <button type="button" class="button ghost back" data-action="return"><i data-lucide="arrow-left" aria-hidden="true"></i><span data-back-label>Back to series</span></button>
+      <div class="view-heading"><div><h1 id="qwb-mock-search-heading">Find a torrent</h1><p class="muted" data-search-target>Harbor Lights · S02E05 · Low Tide</p></div></div>
+      <div class="view-controls"><p data-result-count></p><p class="warning-note" role="status"><i data-lucide="triangle-alert" aria-hidden="true"></i> Blue Harbor timed out</p></div>
+      <div class="table-wrap">
+        <table class="data-table results-table">
+          <thead><tr><th scope="col">Release</th><th scope="col">Tracker</th><th scope="col">Size</th><th scope="col">Seeders</th><th scope="col"><span class="sr-only">Action</span></th></tr></thead>
+          <tbody data-results></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section data-view="preview" aria-labelledby="qwb-mock-preview-heading" hidden>
+      <button type="button" class="button ghost back" data-action="open" data-page="search"><i data-lucide="arrow-left" aria-hidden="true"></i>Search results</button>
+      <div class="view-heading"><div><h1 id="qwb-mock-preview-heading">Add to qBittorrent</h1><p class="muted path" data-release-name></p></div></div>
+      <div class="detail-panel preview-panel">
+        <dl class="preview-facts">
+          <div><dt>Client</dt><dd>Home qBittorrent</dd></div>
+          <div><dt>Save path</dt><dd><code data-save-path></code><span class="subline" data-folder-note hidden>New folder</span></dd></div>
+          <div><dt>Coverage</dt><dd data-release-coverage></dd></div>
+        </dl>
+        <div><h2>Files at destination</h2><ul class="payload-list" data-payload></ul></div>
+        <p class="feedback error" data-conflict role="status" hidden><i data-lucide="triangle-alert" aria-hidden="true"></i> A different file already occupies the highlighted path. Choose another release.</p>
+        <p class="feedback success" data-add-status role="status" hidden></p>
+        <div class="actions"><button type="button" class="button" data-action="open" data-page="search">Back</button><button type="button" class="button primary" data-action="queue"><i data-lucide="arrow-down-to-line" aria-hidden="true"></i>Add torrent</button><button type="button" class="button primary" data-action="open" data-page="torrents" data-add-client-link hidden>View torrents</button></div>
+      </div>
+    </section>
+
+    <section data-view="torrents" aria-labelledby="qwb-mock-torrents-heading" hidden>
+      <div class="view-heading"><div><h1 id="qwb-mock-torrents-heading">Torrents</h1><p class="muted">Home qBittorrent</p></div></div>
+      <div class="table-wrap">
+        <table class="data-table"><thead><tr><th scope="col">Name</th><th scope="col">Status</th><th scope="col">Save path</th></tr></thead><tbody data-torrent-rows>
+          <tr><th scope="row">Harbor.Lights.S02E01.1080p</th><td><span class="chip good">Seeding</span></td><td><code>/tvshows/Harbor Lights/Season.02</code></td></tr>
+          <tr><th scope="row">Harbor.Lights.S02.1080p</th><td><span class="chip good">Seeding</span></td><td><code>/tvshows/Harbor Lights</code></td></tr>
+        </tbody></table>
+      </div>
+    </section>
+  </main>
+</div>
+
+<style>
+  #qwb-media-mockup {
+    --qwb-bg: light-dark(#fff, #101114);
+    --qwb-strip: light-dark(#f7f8fb, #16181d);
+    --qwb-table: light-dark(#f4f5f8, #1d2027);
+    --qwb-surface: light-dark(#fff, #1a1d23);
+    --qwb-text: light-dark(#181b27, #f1f3f8);
+    --qwb-muted: light-dark(#586074, #a9b0c1);
+    --qwb-line: light-dark(#e2e5ed, #343946);
+    --qwb-blue: light-dark(#0758bd, #8cbcff);
+    --qwb-primary: light-dark(#0964d7, #8cbcff);
+    --qwb-on-primary: light-dark(#fff, #122038);
+    --qwb-selected: light-dark(#e8f1ff, #202f49);
+    --qwb-green: light-dark(#186043, #94dfb6);
+    --qwb-green-bg: light-dark(#e3f5ea, #1a3429);
+    --qwb-amber: light-dark(#745001, #ffd483);
+    --qwb-amber-bg: light-dark(#fff4d8, #3a2c15);
+    --qwb-red: light-dark(#a22938, #ffabb7);
+    --qwb-red-bg: light-dark(#fde9ee, #42242e);
+    --qwb-row-y: 10px;
+    width: 100%;
+    font: 14px/1.45 system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    color: var(--qwb-text);
+    background: var(--qwb-bg);
+    border: 1px solid var(--qwb-line);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  #qwb-media-mockup *, #qwb-media-mockup *::before, #qwb-media-mockup *::after { box-sizing: border-box; }
+  #qwb-media-mockup [hidden] { display: none !important; }
+  #qwb-media-mockup h1, #qwb-media-mockup h2, #qwb-media-mockup p, #qwb-media-mockup dl, #qwb-media-mockup dd { margin: 0; }
+  #qwb-media-mockup h1 { font-size: 30px; line-height: 1.15; font-weight: 650; letter-spacing: -.045em; }
+  #qwb-media-mockup h2 { font-size: 16px; line-height: 1.35; font-weight: 650; }
+  #qwb-media-mockup strong { font-weight: 620; }
+  #qwb-media-mockup i, #qwb-media-mockup svg { display: inline-block; vertical-align: middle; width: 15px; height: 15px; flex: 0 0 15px; }
+  #qwb-media-mockup i:empty { display: none; }
+  #qwb-media-mockup .app-header { display: flex; align-items: center; flex-wrap: wrap; gap: 20px; padding: 10px 24px; background: var(--qwb-strip); border-bottom: 1px solid var(--qwb-line); }
+  #qwb-media-mockup .brand { display: inline-flex; gap: 8px; align-items: center; font-weight: 750; letter-spacing: -.02em; }
+  #qwb-media-mockup .brand-mark { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: var(--qwb-primary); color: var(--qwb-on-primary); line-height: 1; font-size: 19px; font-weight: 700; }
+  #qwb-media-mockup .app-nav, #qwb-media-mockup .library-nav { display: flex; flex-wrap: wrap; gap: 4px; }
+  #qwb-media-mockup button, #qwb-media-mockup select, #qwb-media-mockup input { font: inherit; color: inherit; }
+  #qwb-media-mockup button { cursor: pointer; }
+  #qwb-media-mockup :is(button, input, select):focus-visible { outline: 2px solid var(--qwb-blue); outline-offset: 3px; }
+  #qwb-media-mockup .nav-button, #qwb-media-mockup .tab-button { display: inline-flex; gap: 7px; align-items: center; border: 0; background: transparent; padding: 7px 10px; white-space: nowrap; color: var(--qwb-muted); font-weight: 560; }
+  #qwb-media-mockup .nav-button { border-radius: 7px; }
+  #qwb-media-mockup .nav-button[aria-current] { background: var(--qwb-selected); color: var(--qwb-blue); }
+  #qwb-media-mockup .workspace { padding: 0 24px 24px; }
+  #qwb-media-mockup .library-nav { border-bottom: 1px solid var(--qwb-line); margin-bottom: 24px; }
+  #qwb-media-mockup .tab-button { position: relative; padding: 11px 9px; }
+  #qwb-media-mockup .tab-button[aria-current] { color: var(--qwb-blue); }
+  #qwb-media-mockup .tab-button[aria-current]::after { position: absolute; content: ''; height: 2px; left: 9px; right: 9px; bottom: -1px; border-radius: 2px; background: currentColor; }
+  #qwb-media-mockup .tab-count { min-width: 17px; padding: 0 4px; border-radius: 6px; background: var(--qwb-amber-bg); color: var(--qwb-amber); font-size: 11px; text-align: center; }
+  #qwb-media-mockup .workspace:has(.library-nav[hidden]) { padding-top: 23px; }
+  #qwb-media-mockup .view-heading { display: flex; justify-content: space-between; align-items: end; flex-wrap: wrap; gap: 14px; margin-bottom: 16px; }
+  #qwb-media-mockup .view-heading h1 + p { margin-top: 5px; }
+  #qwb-media-mockup .view-heading .view-controls { margin: 0; }
+  #qwb-media-mockup .eyebrow { color: var(--qwb-muted); font-size: 12px; margin-bottom: 4px; }
+  #qwb-media-mockup .path { overflow-wrap: anywhere; }
+  #qwb-media-mockup .path svg { margin-right: 3px; }
+  #qwb-media-mockup .view-controls { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin-bottom: 10px; }
+  #qwb-media-mockup .muted, #qwb-media-mockup .subline { color: var(--qwb-muted); }
+  #qwb-media-mockup .subline { display: block; font-size: 12px; font-weight: 450; margin-top: 2px; overflow-wrap: anywhere; }
+  #qwb-media-mockup .field { display: grid; gap: 4px; color: var(--qwb-muted); font-size: 12px; font-weight: 550; }
+  #qwb-media-mockup .inline-field { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+  #qwb-media-mockup .check-label { display: flex; align-items: center; gap: 6px; }
+  #qwb-media-mockup input[type="checkbox"], #qwb-media-mockup input[type="radio"] { margin: 0; accent-color: var(--qwb-primary); }
+  #qwb-media-mockup :is(select, input[type="search"]) { min-height: 33px; border: 1px solid var(--qwb-line); background: var(--qwb-surface); border-radius: 7px; padding: 5px 8px; color: var(--qwb-text); }
+  #qwb-media-mockup .button { display: inline-flex; justify-content: center; align-items: center; gap: 6px; padding: 5px 10px; min-height: 32px; border-radius: 7px; border: 1px solid var(--qwb-line); background: var(--qwb-surface); color: var(--qwb-text); font-size: 13px; font-weight: 560; }
+  #qwb-media-mockup .button:is(:hover, [aria-pressed="true"]), #qwb-media-mockup .nav-button:hover, #qwb-media-mockup .tab-button:hover { background: var(--qwb-selected); color: var(--qwb-blue); }
+  #qwb-media-mockup .button.primary { border-color: var(--qwb-primary); background: var(--qwb-primary); color: var(--qwb-on-primary); }
+  #qwb-media-mockup .button.primary:hover { opacity: .88; }
+  #qwb-media-mockup .button:disabled { border-color: var(--qwb-line); background: var(--qwb-table); color: var(--qwb-muted); cursor: not-allowed; opacity: .8; }
+  #qwb-media-mockup .button.ghost { border-color: transparent; background: transparent; color: var(--qwb-blue); padding-inline: 5px; }
+  #qwb-media-mockup .button.back { margin: 0 0 12px -5px; }
+  #qwb-media-mockup .table-wrap { width: 100%; overflow-x: auto; border: 1px solid var(--qwb-line); border-radius: 8px; }
+  #qwb-media-mockup .data-table { width: 100%; min-width: 490px; border-collapse: collapse; font-size: 13px; }
+  #qwb-media-mockup .data-table thead { background: var(--qwb-table); }
+  #qwb-media-mockup .data-table th, #qwb-media-mockup .data-table td { text-align: left; vertical-align: middle; padding: var(--qwb-row-y) 12px; border-bottom: 1px solid var(--qwb-line); }
+  #qwb-media-mockup .data-table thead th { color: var(--qwb-muted); font-size: 12px; font-weight: 600; }
+  #qwb-media-mockup .data-table tbody th { font-weight: 620; }
+  #qwb-media-mockup .data-table tbody tr:last-child > * { border-bottom: 0; }
+  #qwb-media-mockup .data-table tbody tr:hover { background: var(--qwb-strip); }
+  #qwb-media-mockup .episode-table td:last-child, #qwb-media-mockup .results-table td:last-child { text-align: right; white-space: nowrap; }
+  #qwb-media-mockup .episode-table :is(td, th):nth-child(2) { white-space: nowrap; }
+  #qwb-media-mockup .episode-code { font-size: 11px; font-variant-numeric: tabular-nums; color: var(--qwb-muted); margin-right: 7px; }
+  #qwb-media-mockup .chip { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 12px; font-weight: 560; background: var(--qwb-table); color: var(--qwb-muted); white-space: nowrap; }
+  #qwb-media-mockup .chip.good { color: var(--qwb-green); background: var(--qwb-green-bg); }
+  #qwb-media-mockup .chip.warn { color: var(--qwb-amber); background: var(--qwb-amber-bg); }
+  #qwb-media-mockup .chip.bad { color: var(--qwb-red); background: var(--qwb-red-bg); }
+  #qwb-media-mockup .chip.info { color: var(--qwb-blue); background: var(--qwb-selected); }
+  #qwb-media-mockup .warning-note { color: var(--qwb-amber); }
+  #qwb-media-mockup .detail-panel { display: grid; gap: 16px; padding: 16px; border: 1px solid var(--qwb-line); border-radius: 8px; background: var(--qwb-strip); }
+  #qwb-media-mockup .choice-list { display: grid; gap: 8px; padding: 0; border: 0; margin: 0; }
+  #qwb-media-mockup .choice-list legend { padding: 0; margin-bottom: 6px; color: var(--qwb-muted); }
+  #qwb-media-mockup .choice-list label { display: flex; align-items: flex-start; gap: 8px; padding: 7px 0; }
+  #qwb-media-mockup .choice-list input { margin-top: 4px; }
+  #qwb-media-mockup .preview-facts { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.6fr) minmax(0, 1fr); gap: 12px; }
+  #qwb-media-mockup .preview-facts dt { color: var(--qwb-muted); margin-bottom: 4px; }
+  #qwb-media-mockup .preview-facts dd { font-weight: 570; overflow-wrap: anywhere; }
+  #qwb-media-mockup .payload-list { padding: 0; margin: 6px 0 0; list-style: none; }
+  #qwb-media-mockup .payload-list li { padding: 7px 0; border-top: 1px solid var(--qwb-line); overflow-wrap: anywhere; }
+  #qwb-media-mockup .payload-list .conflict-line { color: var(--qwb-red); }
+  #qwb-media-mockup .actions, #qwb-media-mockup .lookup-result { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+  #qwb-media-mockup .actions { justify-content: flex-end; }
+  #qwb-media-mockup .lookup-result { justify-content: space-between; margin-top: 16px; border-top: 1px solid var(--qwb-line); padding-top: 14px; }
+  #qwb-media-mockup .movie-query { max-width: 300px; }
+  #qwb-media-mockup .feedback { margin-top: 12px; padding: 8px 10px; border-radius: 6px; background: var(--qwb-selected); color: var(--qwb-blue); }
+  #qwb-media-mockup .feedback.error { margin: 0; color: var(--qwb-red); background: var(--qwb-red-bg); }
+  #qwb-media-mockup .feedback.success { margin: 0; color: var(--qwb-green); background: var(--qwb-green-bg); }
+  #qwb-media-mockup code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+  #qwb-media-mockup .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+  @media (max-width: 640px) {
+    #qwb-media-mockup .app-header { padding-inline: 12px; gap: 8px; }
+    #qwb-media-mockup .workspace { padding-inline: 12px; }
+    #qwb-media-mockup .app-nav { gap: 1px; }
+    #qwb-media-mockup .nav-button, #qwb-media-mockup .tab-button { padding-inline: 7px; }
+    #qwb-media-mockup .view-heading h1 { font-size: 26px; }
+    #qwb-media-mockup .preview-facts { grid-template-columns: 1fr; }
+    #qwb-media-mockup .data-table :is(td, th) { padding-inline: 8px; }
+  }
+  @media (max-width: 480px) {
+    #qwb-media-mockup .episode-table, #qwb-media-mockup .episode-table tbody { display: block; min-width: 0; }
+    #qwb-media-mockup .episode-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); }
+    #qwb-media-mockup .episode-table tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 5px 8px; padding: 10px; border-bottom: 1px solid var(--qwb-line); }
+    #qwb-media-mockup .episode-table tbody tr:last-child { border-bottom: 0; }
+    #qwb-media-mockup .episode-table :is(td, th) { padding: 0; border: 0; }
+    #qwb-media-mockup .episode-table th, #qwb-media-mockup .episode-table td[colspan] { grid-column: 1 / -1; }
+    #qwb-media-mockup .episode-table td:nth-child(2) { grid-column: 1 / -1; color: var(--qwb-muted); }
+    #qwb-media-mockup .episode-table td[data-label]::before { content: attr(data-label); display: block; font-size: 11px; color: var(--qwb-muted); margin-bottom: 2px; }
+    #qwb-media-mockup .episode-table td:last-child { grid-column: 1 / -1; }
+    #qwb-media-mockup .episode-table td:last-child:empty { display: none; }
+  }
+  @media (pointer: coarse) {
+    #qwb-media-mockup :is(button, select, input[type="search"]) { min-height: 44px; }
+    #qwb-media-mockup .check-label { min-height: 44px; }
+  }
+</style>
+
+<script>
+(() => {
+  const root = document.getElementById('qwb-media-mockup');
+  const find = (selector) => root.querySelector(selector);
+  const all = (selector) => [...root.querySelectorAll(selector)];
+  const show = (selector, visible) => { find(selector).hidden = !visible; };
+  const write = (selector, value) => { find(selector).textContent = value; };
+  const seasonPath = '/tvshows/Harbor Lights/Season.02';
+  const showPath = '/tvshows/Harbor Lights';
+  const moviePath = '/movies/North of Dawn (2027)';
+
+  const episodes = {
+    '2': [
+      { code: 'S02E01', title: 'First Light', date: 'Oct 29', file: 'On disk', tone: 'good', torrent: '2 linked', action: 'torrents' },
+      { code: 'S02E02', title: 'Signal Fire', date: 'Nov 5', file: 'On disk', tone: 'good', torrent: 'None' },
+      { code: 'S02E03', title: 'Fog Line', date: 'Nov 12', file: 'Partial', tone: 'warn', torrent: 'Downloading · 63%', torrentTone: 'info', missing: true },
+      { code: 'S02E04', title: 'Night Shift', date: 'Nov 19', file: 'No file', tone: 'quiet', torrent: 'Queued', torrentTone: 'info', missing: true },
+      { code: 'S02E05', title: 'Low Tide', date: 'Nov 26', file: 'Missing', tone: 'bad', torrent: 'None', action: 'search', missing: true },
+      { code: 'S02E06', title: 'The Breakwater', date: 'Dec 10', file: 'No file', tone: 'quiet', torrent: 'None', upcoming: true },
+    ],
+    '1': [
+      { code: 'S01E01', title: 'Safe Passage', date: 'Oct 23, 2025', file: 'On disk', tone: 'good', torrent: '1 linked' },
+      { code: 'S01E02', title: 'The Channel', date: 'Oct 30, 2025', file: 'On disk', tone: 'good', torrent: '1 linked' },
+    ],
+  };
+
+  const targets = {
+    episode: {
+      title: 'Harbor Lights · S02E05 · Low Tide',
+      releases: [
+        { name: 'Harbor.Lights.S02E05.1080p.WEB-DL', quality: '1080p · WEB-DL · EN', tracker: 'Northstar', size: '2.1 GB', seeders: 42, folder: seasonPath, coverage: 'S02E05 · Low Tide', files: ['Harbor.Lights.S02E05.1080p.WEB-DL.mkv'] },
+        { name: 'Harbor.Lights.S02E05.720p.WEB-DL', quality: '720p · WEB-DL · EN', tracker: 'Relay', size: '980 MB', seeders: 19, folder: seasonPath, coverage: 'S02E05 · Low Tide', files: ['Harbor.Lights.S02E05.720p.WEB-DL.mkv'] },
+        { name: 'Harbor.Lights.S02E01-E05.1080p.Pack', quality: '1080p · Season pack · EN', tracker: 'Northstar', size: '9.4 GB', seeders: 15, folder: showPath, coverage: 'S02E01–E05 · 4 additional episodes', files: ['Season.02/Harbor.Lights.S02E01.Pack.mkv', 'Season.02/Harbor.Lights.S02E02.mkv', 'Season.02/Harbor.Lights.S02E03.Pack.mkv', 'Season.02/Harbor.Lights.S02E04.Pack.mkv', 'Season.02/Harbor.Lights.S02E05.Pack.mkv'], conflict: 1 },
+      ],
+    },
+    movie: {
+      title: 'North of Dawn (2027)',
+      releases: [
+        { name: 'North.of.Dawn.2027.1080p.WEB-DL', quality: '1080p · WEB-DL · EN', tracker: 'Relay', size: '4.3 GB', seeders: 21, folder: moviePath, coverage: 'Movie · 1 video file', files: ['North.of.Dawn.2027.1080p.WEB-DL.mkv'], newFolder: true },
+      ],
+    },
+  };
+
+  const libraryPages = ['library', 'movies', 'files', 'review'];
+  const primaryPages = ['torrents', ...libraryPages, 'calendar', 'watchlist'];
+  const state = { page: 'library', season: '2', missing: false, fileFilter: 'all', range: 'upcoming', match: '', movieSaved: false, queued: {} };
+  let sourcePage = 'library';
+  let target = 'episode';
+  let selection = 0;
+  let scanTimer;
+
+  function remember() {
+    if (!window.openai?.setWidgetState) return;
+    window.openai.setWidgetState({
+      modelContent: { screen: state.page, selectedMedia: ['search', 'preview'].includes(state.page) ? targets[target].title : null },
+      privateContent: { ...state, sourcePage, target, selection },
+    }).catch(() => {});
+  }
+
+  function restore(saved) {
+    const snapshot = saved?.privateContent;
+    if (!snapshot) return;
+    if ([...primaryPages, 'movie-lookup'].includes(snapshot.page)) state.page = snapshot.page;
+    if (['library', 'calendar', 'watchlist'].includes(snapshot.sourcePage) && Object.hasOwn(targets, snapshot.target)) {
+      sourcePage = snapshot.sourcePage;
+      target = snapshot.target;
+      const release = targets[target].releases[snapshot.selection];
+      if (snapshot.page === 'search' || (snapshot.page === 'preview' && release)) {
+        state.page = snapshot.page;
+        selection = release ? Number(snapshot.selection) : 0;
+      }
+    }
+    if (Object.hasOwn(episodes, snapshot.season)) state.season = snapshot.season;
+    if (typeof snapshot.missing === 'boolean') state.missing = snapshot.missing;
+    if (['all', 'unassociated'].includes(snapshot.fileFilter)) state.fileFilter = snapshot.fileFilter;
+    if (['past', 'upcoming'].includes(snapshot.range)) state.range = snapshot.range;
+    if (['2023', '1996'].includes(snapshot.match)) state.match = snapshot.match;
+    state.movieSaved = snapshot.movieSaved === true;
+    state.queued = {};
+    for (const [key, index] of Object.entries(snapshot.queued ?? {})) {
+      if (Object.hasOwn(targets, key) && Number.isInteger(index) && targets[key].releases[index]) state.queued[key] = index;
+    }
+  }
+
+  function renderEpisodes() {
+    const season = episodes[state.season];
+    const count = season.filter((episode) => episode.file === 'On disk').length;
+    find('[data-season]').value = state.season;
+    find('[data-missing]').checked = state.missing;
+    write('[data-season-summary]', `${count} of ${season.length} episodes on disk`);
+    const visible = state.missing ? season.filter((episode) => episode.missing) : season;
+    find('[data-episodes]').innerHTML = visible.map((episode) => {
+      const queued = episode.action === 'search' && Object.hasOwn(state.queued, 'episode');
+      const torrentTone = queued ? 'info' : episode.torrentTone;
+      let action = '';
+      if (episode.action === 'torrents' || queued) action = '<button type="button" class="button ghost" data-action="open" data-page="torrents">View torrents</button>';
+      if (episode.action === 'search' && !queued) action = '<button type="button" class="button" data-action="search" data-target="episode">Find torrent</button>';
+      return `<tr><th scope="row"><span class="episode-code">${episode.code}</span>${episode.title}</th>
+        <td>${episode.date}${episode.upcoming ? '<span class="subline">Upcoming</span>' : ''}</td>
+        <td data-label="Local file"><span class="chip ${episode.tone}">${episode.file}</span></td>
+        <td data-label="Torrents"><span class="${torrentTone ? `chip ${torrentTone}` : 'muted'}">${queued ? 'Queued' : episode.torrent}</span></td><td>${action}</td></tr>`;
+    }).join('') || '<tr><td colspan="5" class="muted">No missing episodes this season.</td></tr>';
+  }
+
+  function renderAssets() {
+    find('[data-file-filter]').value = state.fileFilter;
+    all('[data-file-state]').forEach((row) => {
+      row.hidden = state.fileFilter !== 'all' && row.dataset.fileState !== state.fileFilter;
+    });
+    show('[data-review-count]', !state.match);
+    show('[data-match-editor]', !state.match);
+    show('[data-match-feedback]', Boolean(state.match));
+    show('[data-new-match]', Boolean(state.match));
+    show('[data-reviewed-title]', Boolean(state.match));
+    show('[data-review-link]', !state.match);
+    write('[data-match-count]', state.match ? 'No pending matches' : '1 file to review');
+    if (state.match) {
+      const title = `The Glass Coast (${state.match})`;
+      write('[data-match-feedback]', `Matched The.Glass.Coast.mkv to ${title}.`);
+      write('[data-reviewed-title]', title);
+      write('[data-new-match] .subline', state.match);
+    }
+  }
+
+  function renderCalendarAndWatchlist() {
+    all('[data-range-panel]').forEach((panel) => { panel.hidden = panel.dataset.rangePanel !== state.range; });
+    all('[data-action="calendar-range"]').forEach((button) => {
+      button.setAttribute('aria-pressed', String(button.dataset.range === state.range));
+    });
+    for (const key of Object.keys(targets)) {
+      const scoped = find(`[data-calendar-torrent="${key}"], [data-watchlist-torrent="${key}"]`);
+      const queued = Object.hasOwn(state.queued, key);
+      scoped.textContent = queued ? 'Queued' : 'None';
+      scoped.className = queued ? 'chip info' : 'muted';
+    }
+    if (state.movieSaved && !find('[data-added-movie]')) {
+      find('[data-watchlist-rows]').insertAdjacentHTML('beforeend', '<tr data-added-movie><td><strong>Far Shore</strong><span class="subline">2027</span></td><td><span class="chip quiet">Date TBD</span></td><td><span class="chip quiet">No file</span></td><td class="muted">None</td><td></td></tr>');
+    }
+    if (!state.movieSaved) find('[data-added-movie]')?.remove();
+    const saveButton = find('[data-action="watchlist-save"]');
+    saveButton.disabled = state.movieSaved;
+    saveButton.textContent = state.movieSaved ? 'On watchlist' : 'Add to watchlist';
+  }
+
+  function renderSearch() {
+    const { title, releases } = targets[target];
+    write('[data-search-target]', title);
+    write('[data-result-count]', `${releases.length} ${releases.length === 1 ? 'release' : 'releases'}`);
+    write('[data-back-label]', { library: 'Back to series', watchlist: 'Back to watchlist', calendar: 'Back to calendar' }[sourcePage]);
+    find('[data-results]').innerHTML = releases.map((release, index) => `<tr><th scope="row">${release.name}<span class="subline">${release.quality}</span></th><td>${release.tracker}</td><td>${release.size}</td><td>${release.seeders}</td><td><button type="button" class="button" data-action="preview" data-index="${index}" aria-label="Preview ${release.name}">Preview</button></td></tr>`).join('');
+  }
+
+  function renderPreview() {
+    const release = targets[target].releases[selection];
+    const alreadyQueued = Object.hasOwn(state.queued, target);
+    const conflict = release.conflict !== undefined;
+    write('[data-release-name]', release.name);
+    write('[data-save-path]', release.folder);
+    write('[data-release-coverage]', release.coverage);
+    show('[data-folder-note]', Boolean(release.newFolder));
+    find('[data-payload]').innerHTML = release.files.map((file, index) => `<li${index === release.conflict ? ' class="conflict-line"' : ''}><code>${release.folder}/${file}</code>${index === release.conflict ? ' <span class="chip bad">Path occupied</span>' : ''}</li>`).join('');
+    show('[data-conflict]', conflict);
+    show('[data-add-status]', alreadyQueued);
+    if (alreadyQueued) write('[data-add-status]', state.queued[target] === selection ? 'Queued in Home qBittorrent. Save path verified.' : 'A release for this title is already queued.');
+    find('[data-action="queue"]').disabled = conflict;
+    show('[data-action="queue"]', !alreadyQueued);
+    show('[data-add-client-link]', alreadyQueued);
+  }
+
+  function renderTorrents() {
+    all('[data-queued-row]').forEach((row) => row.remove());
+    for (const [key, index] of Object.entries(state.queued)) {
+      const release = targets[key].releases[index];
+      find('[data-torrent-rows]').insertAdjacentHTML('afterbegin', `<tr data-queued-row><th scope="row">${release.name}</th><td><span class="chip info">Queued</span></td><td><code>${release.folder}</code></td></tr>`);
+    }
+  }
+
+  function renderNavigation() {
+    const navPage = ['search', 'preview'].includes(state.page) ? sourcePage : state.page;
+    const section = navPage === 'movie-lookup' ? 'watchlist' : navPage;
+    const mainPage = libraryPages.includes(section) ? 'library' : section;
+    show('[data-library-nav]', libraryPages.includes(state.page));
+    for (const button of all('.nav-button, .tab-button')) {
+      const current = button.dataset.page === (button.classList.contains('nav-button') ? mainPage : section);
+      if (current) button.setAttribute('aria-current', 'page');
+      else button.removeAttribute('aria-current');
+    }
+    all('[data-view]').forEach((panel) => { panel.hidden = panel.dataset.view !== state.page; });
+  }
+
+  function render() {
+    renderNavigation();
+    renderEpisodes();
+    renderAssets();
+    renderCalendarAndWatchlist();
+    if (state.page === 'search') renderSearch();
+    if (state.page === 'preview') renderPreview();
+    if (state.page === 'torrents') renderTorrents();
+  }
+
+  root.addEventListener('click', (event) => {
+    const button = event.target.closest('button[data-action]');
+    if (!button || button.disabled) return;
+    const { action, page, range, index, target: requestedTarget } = button.dataset;
+    switch (action) {
+      case 'open': state.page = page; break;
+      case 'calendar-range': state.range = range; break;
+      case 'search': sourcePage = state.page; target = requestedTarget; state.page = 'search'; break;
+      case 'return': state.page = sourcePage; break;
+      case 'preview': selection = Number(index); state.page = 'preview'; break;
+      case 'queue': state.queued[target] = selection; break;
+      case 'scan':
+        clearTimeout(scanTimer);
+        write('[data-scan-status]', 'Scanning library…');
+        button.disabled = true;
+        scanTimer = setTimeout(() => {
+          write('[data-scan-status]', 'Scan complete · just now');
+          button.disabled = false;
+        }, 650);
+        return;
+      case 'match': state.match = find('input[name="qwb-mock-match"]:checked').value; break;
+      case 'watchlist-add': state.page = 'movie-lookup'; break;
+      case 'watchlist-save': state.movieSaved = true; state.page = 'watchlist'; break;
+    }
+    render();
+    remember();
+    if (action === 'watchlist-add') find('[data-movie-query]').focus();
+  });
+
+  root.addEventListener('change', (event) => {
+    const input = event.target;
+    if (input.matches('[data-season]')) state.season = input.value;
+    else if (input.matches('[data-missing]')) state.missing = input.checked;
+    else if (input.matches('[data-file-filter]')) state.fileFilter = input.value;
+    else return;
+    render();
+    remember();
+  });
+
+  find('[data-movie-query]').addEventListener('input', (event) => {
+    const query = event.target.value.trim().toLowerCase();
+    const found = query.length > 0 && 'far shore'.includes(query);
+    show('[data-lookup-result]', found);
+    show('[data-lookup-empty]', !found);
+  });
+
+  window.addEventListener('openai:set_globals', (event) => {
+    restore(event.detail?.globals?.widgetState);
+    render();
+  });
+
+  restore(window.openai?.widgetState);
+  render();
+
+  if (globalThis.Tweak) {
+    const appearance = { density: 'Comfortable' };
+    const tweak = new Tweak({ container: root, onChange: () => {
+      root.style.setProperty('--qwb-row-y', appearance.density === 'Compact' ? '6px' : '10px');
+    } });
+    tweak.addSelect(appearance, 'density', { label: 'Table density', options: ['Comfortable', 'Compact'] });
+  }
+})();
+</script>

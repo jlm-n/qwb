@@ -2,7 +2,7 @@ import { useGetTorrentPieceStates } from '@/api/useGetTorrentPieceStates'
 import { useInterval } from '@/hooks/useInterval'
 import { useSettings } from '@/hooks/useSettings'
 import type { QBittorrentTorrentPieceState, QBittorrentTorrentPieceStates } from '@/types/QBittorrentTorrentPieceState'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 export function TorrentPiecesProgressBar({ torrentHash }: { torrentHash?: string }) {
 	const [pieceStates, setPieceStates] = useState<QBittorrentTorrentPieceStates | undefined>()
@@ -24,7 +24,7 @@ export function TorrentPiecesProgressBar({ torrentHash }: { torrentHash?: string
 	}, [refreshPieceStates])
 	useInterval(refreshPieceStates, torrentPiecesRefreshRate)
 
-	useMemo(() => {
+	useEffect(() => {
 		const canvas = canvasRef.current
 		const context = canvas?.getContext('2d')
 		if (!(canvas && context && pieceStates) || pieceStates.length === 0) {
@@ -42,7 +42,7 @@ export function TorrentPiecesProgressBar({ torrentHash }: { torrentHash?: string
 		const pieceStateColor: Record<QBittorrentTorrentPieceState, string> = {
 			0: '#ffffff00',
 			1: '#ff0000',
-			2: '#006fee',
+			2: getComputedStyle(canvas).color,
 		}
 
 		for (let i = 0; i < pieceStates.length; ) {
@@ -60,13 +60,13 @@ export function TorrentPiecesProgressBar({ torrentHash }: { torrentHash?: string
 		}
 
 		context.stroke()
-	}, [pieceStates])
+	})
 
 	return (
 		<div ref={divRef} className="w-full rounded border-divider border-2 h-4 overflow-hidden">
 			<canvas
 				ref={canvasRef}
-				className="w-full h-4"
+				className="w-full h-4 text-primary"
 				height={divRef.current?.getBoundingClientRect()?.height}
 				width={divRef.current?.getBoundingClientRect()?.width}
 				style={{ width: '100%', imageRendering: 'pixelated' }}

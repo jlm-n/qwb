@@ -1,0 +1,46 @@
+server:
+  address: 'tcp://0.0.0.0:9091/'
+
+authentication_backend:
+  password_reset:
+    disable: true
+  file:
+    path: '/config/users_database.yml'
+
+access_control:
+  default_policy: 'deny'
+  rules:
+    - domain: '{{ env "QWB_DOMAIN" }}'
+      subject:
+        - 'group:qwb-admins'
+      policy: 'two_factor'
+
+webauthn:
+  enable_passkey_login: true
+  # With user verification, Authelia 4.39 can count the passkey as two factors.
+  # Switching this experimental option off keeps two_factor and requires a password as well.
+  experimental_enable_passkey_uv_two_factors: true
+  selection_criteria:
+    discoverability: 'required'
+    user_verification: 'required'
+
+session:
+  name: 'qwb_authelia_session'
+  same_site: 'lax'
+  inactivity: '15m'
+  expiration: '8h'
+  # Authelia's passkey login flow uses remembered sessions.
+  remember_me: '8h'
+  cookies:
+    - domain: '{{ env "QWB_AUTH_SESSION_DOMAIN" }}'
+      authelia_url: 'https://{{ env "QWB_AUTH_DOMAIN" }}'
+      default_redirection_url: 'https://{{ env "QWB_DOMAIN" }}'
+
+storage:
+  local:
+    path: '/config/db.sqlite3'
+
+# Local enrollment for an administrator with access to the private config directory.
+notifier:
+  filesystem:
+    filename: '/config/notification.txt'

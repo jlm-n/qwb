@@ -41,12 +41,20 @@ test('advances the sync cursor and updates searchable torrents from a sparse res
 	})
 
 	await act(async () => {
-		result.current.mergeMaindata(await result.current.getMaindata())
+		const data = await result.current.getMaindata()
+		if (!data) {
+			throw new Error('Missing fixture maindata')
+		}
+		result.current.mergeMaindata(data)
 	})
 	expect(result.current.torrents.get('removed')?.name).toBe('Removed torrent')
 
 	await act(async () => {
-		result.current.mergeMaindata(await result.current.getMaindata())
+		const data = await result.current.getMaindata()
+		if (!data) {
+			throw new Error('Missing fixture maindata')
+		}
+		result.current.mergeMaindata(data)
 	})
 	expect(fetchMaindata.mock.calls.map(([url]) => url)).toEqual(['/api/v2/sync/maindata?rid=0', '/api/v2/sync/maindata?rid=42'])
 	expect(result.current.rid).toBe(43)

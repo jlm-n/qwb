@@ -1,0 +1,38 @@
+import { useState } from 'react'
+
+const tmdbLogo =
+	'https://www.themoviedb.org/assets/v4/logos/v2/blue_short-8e7b30f73a4020692ccca9c88bafe5dcb6f8a62a4c6bc55cd9ba82bb2cd95f6c.svg'
+
+export function MediaCredits() {
+	const [logoUnavailable, setLogoUnavailable] = useState(false)
+	return (
+		<section
+			aria-labelledby="metadata-credits"
+			className="space-y-4 rounded-medium border border-divider bg-content1 p-4 text-small sm:p-5"
+		>
+			<h2 id="metadata-credits" className="text-medium font-semibold">
+				Metadata credits
+			</h2>
+			<div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-default-700">
+				<a className="text-primary underline" href="https://www.themoviedb.org" target="_blank" rel="noreferrer">
+					{logoUnavailable ? (
+						'TMDB'
+					) : (
+						<img
+							alt="TMDB"
+							src={tmdbLogo}
+							width={56}
+							className="h-auto"
+							referrerPolicy="no-referrer"
+							onError={() => setLogoUnavailable(true)}
+						/>
+					)}
+				</a>
+				<p>This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
+			</div>
+			<a className="text-primary underline" href="https://www.thetvdb.com" target="_blank" rel="noreferrer">
+				TV metadata from TheTVDB
+			</a>
+		</section>
+	)
+}

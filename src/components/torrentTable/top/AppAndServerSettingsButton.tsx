@@ -22,7 +22,7 @@ export const AppAndServerSettingsButton = memo(
 
 		return (
 			<>
-				<Button isIconOnly={true} className={className} onPress={open}>
+				<Button aria-label="Settings" isIconOnly={true} className={className} onPress={open}>
 					<IconSettings />
 				</Button>
 				<Drawer

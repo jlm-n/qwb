@@ -1,4 +1,5 @@
 import { useGetTorrentTrackers } from '@/api/useGetTorrentTrackers'
+import { TrackerChip } from '@/components/trackerChips/TrackerChip'
 import { useInterval } from '@/hooks/useInterval'
 import { useSettings } from '@/hooks/useSettings'
 import type { QBittorrentTorrentTrackers } from '@/types/QBittorrentTorrentTrackers'
@@ -54,7 +55,12 @@ export function TorrentDetailsTracker({
 				{trackers.map((tracker) => (
 					<TableRow key={tracker.url}>
 						<TableCell>{tracker.tier}</TableCell>
-						<TableCell>{tracker.url}</TableCell>
+						<TableCell>
+							<div className="flex flex-wrap items-center gap-2">
+								<TrackerChip tracker={tracker.url} />
+								{tracker.url.includes('://') && <span className="break-all">{tracker.url}</span>}
+							</div>
+						</TableCell>
 						<TableCell>{tracker.status}</TableCell>
 						<TableCell>{tracker.num_peers}</TableCell>
 						<TableCell>{tracker.num_seeds}</TableCell>

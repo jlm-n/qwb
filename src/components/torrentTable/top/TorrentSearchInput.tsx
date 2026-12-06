@@ -1,17 +1,15 @@
-import { Input } from '@heroui/input'
-import { IconSearch } from '@tabler/icons-react'
+import { SearchInput } from '@/components/layout/SearchInput'
+import { compileSearchPattern } from '@/lib/search'
 import { memo } from 'react'
 
 export const TorrentSearchInput = memo(
 	({ searchFilter, onSearchFilterChange }: { searchFilter: string; onSearchFilterChange: (searchFilter?: string) => void }) => (
-		<Input
-			isClearable={true}
-			className="w-full"
-			placeholder="Search by name..."
-			startContent={<IconSearch className="size-4" />}
+		<SearchInput
+			label="Search torrents"
+			placeholder="Search by name or hash"
 			value={searchFilter}
-			onClear={onSearchFilterChange}
-			onValueChange={onSearchFilterChange}
+			onChange={onSearchFilterChange}
+			error={compileSearchPattern(searchFilter)?.error}
 		/>
 	)
 )

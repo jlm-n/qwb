@@ -1,19 +1,19 @@
+import { compileSearchPattern } from '@/lib/search'
 import type { QBittorrentTorrent } from '@/types/QBittorrentTorrent'
 import type { Selection, SortDescriptor } from '@heroui/table'
 import type { Key } from 'react'
+import { type TorrentTableGroup, groupCrossSeeds } from './groupCrossSeeds.ts'
 import { normalizeForSearch } from './normalizeTorrentName.ts'
 import { type TrackerAlertFilter, hasTrackerError } from './trackerAlerts.ts'
 
-function torrentMatchesName(torrent: QBittorrentTorrent, nameFilter: string[] | null) {
-	if (!nameFilter || nameFilter.length === 0) {
-		return true
+function torrentNameSearch(query: string) {
+	const regex = compileSearchPattern(query)
+	if (regex) {
+		return (torrent: QBittorrentTorrent) => regex.matches(torrent.name) || regex.matches(torrent.hash)
 	}
-	for (const f of nameFilter) {
-		if (!torrent.normalized_name.includes(f)) {
-			return false
-		}
-	}
-	return true
+	const terms = normalizeForSearch(query).split('+').filter(Boolean)
+	return (torrent: QBittorrentTorrent) =>
+		terms.every((term) => torrent.normalized_name.includes(term) || torrent.hash.toLowerCase() === term)
 }
 
 function torrentMatchesTags(torrent: QBittorrentTorrent, tagFilter: Key[] | null) {
@@ -93,6 +93,7 @@ function compareTorrents(sortDescriptor: SortDescriptor, a: QBittorrentTorrent, 
 
 interface FilteredTorrentsResult {
 	pagedTorrents: QBittorrentTorrent[]
+	pagedGroups: TorrentTableGroup[]
 	totalTorrentsCount: number
 	pagesCount: number
 }
@@ -106,11 +107,10 @@ export function sortAndFilterTorrents(
 	sortDescriptor: SortDescriptor,
 	rowsPerPage: number,
 	page: number,
-	trackerAlertFilter: TrackerAlertFilter = 'all'
+	trackerAlertFilter: TrackerAlertFilter = 'all',
+	groupCopies = false
 ): FilteredTorrentsResult {
-	const searchFilter = normalizeForSearch(searchFilterValue)
-		.split('+')
-		.filter((v) => !!v)
+	const matchesSearch = torrentNameSearch(searchFilterValue)
 	const statusFilter = statusFilterValue === 'all' ? null : Array.from(statusFilterValue)
 	const trackerFilter = trackerFilterValue === 'all' ? null : Array.from(trackerFilterValue)
 	const tagFilter = tagFilterValue === 'all' ? null : Array.from(tagFilterValue)
@@ -118,7 +118,7 @@ export function sortAndFilterTorrents(
 
 	const output = torrents.filter(
 		(torrent) =>
-			torrentMatchesName(torrent, searchFilter) &&
+			matchesSearch(torrent) &&
 			torrentMatchesTags(torrent, tagFilter) &&
 			torrentMatchesCategory(torrent, categoryFilter) &&
 			torrentMatchesStatus(torrent, statusFilter) &&
@@ -129,11 +129,13 @@ export function sortAndFilterTorrents(
 
 	// then we sort
 	output.sort((a, b) => compareTorrents(sortDescriptor, a, b))
+	const groups = groupCopies ? groupCrossSeeds(output) : output.map((torrent) => ({ key: torrent.hash, torrents: [torrent] }))
+	const pagedGroups = groups.slice((page - 1) * rowsPerPage, page * rowsPerPage)
 
 	return {
-		// then we paginate
-		pagedTorrents: output.slice((page - 1) * rowsPerPage, page * rowsPerPage),
+		pagedTorrents: pagedGroups.flatMap(({ torrents }) => torrents),
+		pagedGroups,
 		totalTorrentsCount: filteredTorrentLength,
-		pagesCount: Math.ceil(filteredTorrentLength / rowsPerPage),
+		pagesCount: Math.ceil(groups.length / rowsPerPage),
 	}
 }

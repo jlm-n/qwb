@@ -1,0 +1,170 @@
+import { AboutPage } from '@/pages/about'
+import type { LibraryRefreshSource, LibraryStatus } from '@/types/library-inventory'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { afterEach, expect, test, vi } from 'vitest'
+import { LibraryLayout, PageSearch, useLibraryRefreshes } from './LibraryLayout.tsx'
+
+const previousTime = '2026-12-03T10:00:00.000Z'
+const nextTime = '2026-12-03T11:00:00.000Z'
+const tmdbNotice = 'This product uses the TMDB API but is not endorsed or certified by TMDB.'
+
+function fixtureStatus(): LibraryStatus {
+	return {
+		scanning: false,
+		lastScanAt: previousTime,
+		roots: [],
+		torrentInventory: 'ready',
+		providers: { tmdb: true, tvdb: true },
+		refreshes: {
+			filesystem: { lastRefreshedAt: previousTime, running: false, stale: false, error: null },
+			movies: { lastRefreshedAt: previousTime, running: false, stale: false, error: null },
+			tvshows: { lastRefreshedAt: previousTime, running: false, stale: true, error: null },
+			torrents: { lastRefreshedAt: previousTime, running: false, stale: true, error: 'qBittorrent was unreachable.' },
+			metadata: { lastRefreshedAt: null, running: false, stale: true, error: null },
+		},
+	}
+}
+
+function FixturePage({ title }: { title?: string }) {
+	const { revision } = useLibraryRefreshes()
+	return (
+		<>
+			<PageSearch>
+				<input aria-label={title ? 'Search movie files' : 'Search files'} />
+			</PageSearch>
+			{title && <h1>{title}</h1>}
+			<p>Data revision {revision}</p>
+		</>
+	)
+}
+
+function showLayout(url = '/library/files') {
+	return render(
+		<MemoryRouter initialEntries={[url]}>
+			<Routes>
+				<Route element={<LibraryLayout />}>
+					<Route index={true} element={<FixturePage />} />
+					<Route path="about" element={<AboutPage />} />
+					<Route path="library/files" element={<FixturePage />} />
+					<Route path="library/movies/:key" element={<FixturePage title="Fixture Film (2026)" />} />
+				</Route>
+			</Routes>
+		</MemoryRouter>
+	)
+}
+
+afterEach(() => {
+	cleanup()
+	vi.unstubAllGlobals()
+})
+
+test('puts the logo menu and page search in the header and updates them across routes', async () => {
+	vi.stubGlobal(
+		'fetch',
+		vi.fn<typeof fetch>().mockImplementation(() => Promise.resolve(Response.json(fixtureStatus())))
+	)
+	showLayout('/library/movies/tmdb_42')
+	const header = within(screen.getByRole('banner'))
+	const logo = header.getByRole('button', { name: 'QWB navigation' })
+	expect(logo.getAttribute('aria-expanded')).toBe('false')
+	const detailSearch = await header.findByRole('textbox', { name: 'Search movie files' })
+	const refresh = header.getByRole('button', { name: 'Library refresh' })
+	expect(logo.compareDocumentPosition(detailSearch) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+	expect(detailSearch.compareDocumentPosition(refresh) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+	expect(screen.queryByRole('region', { name: 'Library refresh actions' })).toBeNull()
+	fireEvent.click(logo)
+	const navigation = header.getByRole('navigation', { name: 'QWB views' })
+	const files = await within(navigation).findByRole('link', { name: 'Files' })
+	expect(await screen.findAllByRole('heading', { level: 1 })).toHaveLength(1)
+	expect(within(screen.getByRole('main')).getByRole('heading', { name: 'Fixture Film (2026)', level: 1 })).toBeTruthy()
+	expect(header.queryByRole('heading', { level: 1 })).toBeNull()
+	fireEvent.click(files)
+	expect(await screen.findByRole('heading', { name: 'Files' })).toBeTruthy()
+	expect(header.getByRole('textbox', { name: 'Search files' })).toBeTruthy()
+	expect(screen.queryByRole('textbox', { name: 'Search movie files' })).toBeNull()
+	expect(logo.getAttribute('aria-expanded')).toBe('false')
+})
+
+test('shows provider credits only on the About page linked from the logo menu', async () => {
+	vi.stubGlobal(
+		'fetch',
+		vi.fn<typeof fetch>().mockImplementation(() => Promise.resolve(Response.json(fixtureStatus())))
+	)
+	showLayout()
+	await screen.findByRole('textbox', { name: 'Search files' })
+	expect(screen.queryByText(tmdbNotice)).toBeNull()
+	expect(screen.queryByRole('link', { name: 'TV metadata from TheTVDB' })).toBeNull()
+
+	const logo = screen.getByRole('button', { name: 'QWB navigation' })
+	fireEvent.click(logo)
+	fireEvent.click(screen.getByRole('link', { name: 'About' }))
+	expect(await screen.findAllByRole('heading', { level: 1 })).toHaveLength(1)
+	expect(screen.getByRole('heading', { name: 'About QWB', level: 1 })).toBeTruthy()
+	const credits = within(screen.getByRole('region', { name: 'Metadata credits' }))
+	expect(credits.getByText(tmdbNotice)).toBeTruthy()
+	expect(credits.getByRole('link', { name: 'TMDB' }).getAttribute('href')).toBe('https://www.themoviedb.org')
+	expect(credits.getByRole('link', { name: 'TV metadata from TheTVDB' }).getAttribute('href')).toBe('https://www.thetvdb.com')
+
+	fireEvent.click(logo)
+	fireEvent.click(screen.getByRole('link', { name: 'Files' }))
+	await screen.findByRole('textbox', { name: 'Search files' })
+	expect(screen.queryByText(tmdbNotice)).toBeNull()
+})
+
+test('opens About from the logo menu when the library API is unavailable', async () => {
+	vi.stubGlobal(
+		'fetch',
+		vi.fn<typeof fetch>().mockImplementation(() => Promise.resolve(new Response(null, { status: 503 })))
+	)
+	showLayout()
+	await screen.findByText('The library API is unavailable. The Torrents view can still connect to qBittorrent.')
+	fireEvent.click(screen.getByRole('button', { name: 'QWB navigation' }))
+	fireEvent.click(screen.getByRole('link', { name: 'About' }))
+	expect(await screen.findByText(tmdbNotice)).toBeTruthy()
+})
+
+test.each([
+	{ source: 'movies', label: 'Refresh movie files', path: 'filesystem/movies' },
+	{ source: 'tvshows', label: 'Refresh TV show files', path: 'filesystem/tvshows' },
+	{ source: 'torrents', label: 'Refresh torrent state', path: 'torrents' },
+	{ source: 'metadata', label: 'Refresh metadata', path: 'metadata' },
+] satisfies { source: LibraryRefreshSource; label: string; path: string }[])(
+	'refreshes only $source and updates its persisted timestamp',
+	async ({ source, label, path }) => {
+		const initial = fixtureStatus()
+		const finished = fixtureStatus()
+		const records = finished.refreshes
+		if (!records) {
+			throw new Error('Missing fixture refresh state')
+		}
+		records[source] = { running: false, lastRefreshedAt: nextTime, stale: false, error: null }
+		let current = initial
+		const requests = vi.fn<typeof fetch>().mockImplementation((_input, request) => {
+			if (request?.method === 'POST') {
+				current = finished
+			}
+			return Promise.resolve(Response.json(current))
+		})
+		vi.stubGlobal('fetch', requests)
+		showLayout()
+		const header = within(screen.getByRole('banner'))
+		fireEvent.click(await header.findByRole('button', { name: 'Library refresh' }))
+		const controls = await screen.findByRole('region', { name: 'Library refresh actions' })
+		expect(within(controls).queryByRole('button', { name: 'Refresh filesystem' })).toBeNull()
+		const torrentStatus = within(controls).getByRole('status', { name: 'Refresh torrent state status' })
+		expect(within(torrentStatus).getByText('Stale data')).toBeTruthy()
+		expect(torrentStatus.querySelector('time')?.dateTime).toBe(previousTime)
+		expect(within(controls).getByText('qBittorrent was unreachable.')).toBeTruthy()
+		expect(screen.getByText('Data revision 1')).toBeTruthy()
+		fireEvent.click(within(controls).getByRole('button', { name: label }))
+		const sourceStatus = within(controls).getByRole('status', { name: `${label} status` })
+		await waitFor(() => expect(sourceStatus.querySelector('time')?.dateTime).toBe(nextTime))
+		const otherFiles = source === 'movies' ? 'Refresh TV show files status' : 'Refresh movie files status'
+		expect(within(controls).getByRole('status', { name: otherFiles }).querySelector('time')?.dateTime).toBe(previousTime)
+		expect(screen.getByRole('region', { name: 'Library refresh actions' })).toBe(controls)
+		expect(screen.getByText('Data revision 2')).toBeTruthy()
+		const posts = requests.mock.calls.filter(([, request]) => request?.method === 'POST')
+		expect(posts.map(([url]) => new URL(String(url)).pathname)).toEqual([`/api/library/v1/refresh/${path}`])
+	}
+)

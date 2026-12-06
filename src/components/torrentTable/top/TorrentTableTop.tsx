@@ -1,5 +1,6 @@
 import { TorrentAddButton } from '@/components/TorrentAddButton'
 import { TorrentStatusDropdown } from '@/components/TorrentStatusDropdown'
+import { PageSearch } from '@/components/library/LibraryLayout'
 import { TorrentContextMenu } from '@/components/torrentContextMenu/TorrentContextMenu'
 import type { TrackerAlertCounts, TrackerAlertFilter } from '@/components/torrentTable/trackerAlerts'
 import type { QBittorrentTorrent } from '@/types/QBittorrentTorrent'
@@ -84,23 +85,27 @@ export function TorrentTableTop({
 }) {
 	return (
 		<div className="flex flex-col gap-4 p-3">
-			<div className="flex justify-between gap-3 items-end">
-				<TorrentSearchInput searchFilter={searchFilter} onSearchFilterChange={onSearchFilterChange} />
-				<div className="flex gap-3">
-					<AppAndServerSettingsButton />
-					<ButtonGroup>
-						<ShowBottomPanelButton showBottomPanel={showBottomPanel} onShowBottomPanelChange={onShowBottomPanelChange} />
-						<TorrentRefreshButtons
-							isRefreshing={isRefreshing}
-							autoRefreshEnabled={autoRefreshEnabled}
-							onIncrementalTorrentRefresh={onIncrementalTorrentRefresh}
-							onAutoRefreshChange={onAutoRefreshChange}
-						/>
-					</ButtonGroup>
-					<TorrentAddButton />
+			<PageSearch>
+				<div className="flex min-w-0 w-full flex-wrap items-center gap-2">
+					<div className="min-w-0 flex-1 basis-40">
+						<TorrentSearchInput searchFilter={searchFilter} onSearchFilterChange={onSearchFilterChange} />
+					</div>
+					<div className="flex max-w-full flex-wrap items-center gap-2">
+						<AppAndServerSettingsButton />
+						<ButtonGroup>
+							<ShowBottomPanelButton showBottomPanel={showBottomPanel} onShowBottomPanelChange={onShowBottomPanelChange} />
+							<TorrentRefreshButtons
+								isRefreshing={isRefreshing}
+								autoRefreshEnabled={autoRefreshEnabled}
+								onIncrementalTorrentRefresh={onIncrementalTorrentRefresh}
+								onAutoRefreshChange={onAutoRefreshChange}
+							/>
+						</ButtonGroup>
+						<TorrentAddButton />
+					</div>
 				</div>
-			</div>
-			<div className="flex justify-between items-center">
+			</PageSearch>
+			<div className="flex flex-wrap items-center justify-between gap-2">
 				<span className="flex gap-2">
 					<SpeedDisplay speed={serverDownloadSpeed} total={serverDownloadSessionTotal} type="download" />
 					<SpeedDisplay speed={serverUploadSpeed} total={serverUploadSessionTotal} type="upload" />

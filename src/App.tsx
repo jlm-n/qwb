@@ -1,13 +1,32 @@
+import { LibraryLayout } from '@/components/library/LibraryLayout'
+import { AboutPage } from '@/pages/about'
 import { IndexPage } from '@/pages/index'
-
-import { LoginPage } from '@/pages/login'
-import { Route, Routes } from 'react-router-dom'
+import { LibraryAddHistoryPage } from '@/pages/library-add-history'
+import { LibraryCalendarPage } from '@/pages/library-calendar'
+import { LibraryCrossSeedPage } from '@/pages/library-cross-seed'
+import { LibraryFilesPage } from '@/pages/library-files'
+import { LibraryMediaPage, LibraryMediaTitlePage } from '@/pages/library-media'
+import { LibraryWatchlistPage } from '@/pages/library-watchlist'
+import { Navigate, Route, Routes } from 'react-router-dom'
 
 function App() {
 	return (
 		<Routes>
-			<Route element={<IndexPage />} path="/" />
-			<Route element={<LoginPage />} path="/login" />
+			<Route element={<LibraryLayout />}>
+				<Route element={<IndexPage />} path="/" />
+				<Route element={<AboutPage />} path="/about" />
+				<Route element={<Navigate to="/library/files" replace={true} />} path="/library" />
+				<Route element={<LibraryFilesPage />} path="/library/files" />
+				<Route element={<LibraryMediaPage key="movies" kind="movie" />} path="/library/movies" />
+				<Route element={<LibraryMediaTitlePage />} path="/library/movies/:key" />
+				<Route element={<LibraryMediaPage key="shows" kind="show" />} path="/library/tv" />
+				<Route element={<LibraryMediaTitlePage />} path="/library/tv/:key" />
+				<Route element={<LibraryCalendarPage />} path="/library/calendar" />
+				<Route element={<LibraryWatchlistPage />} path="/library/watchlist" />
+				<Route element={<LibraryAddHistoryPage />} path="/library/add-history" />
+				<Route element={<LibraryCrossSeedPage />} path="/library/cross-seed" />
+			</Route>
+			<Route element={<Navigate to="/" replace={true} />} path="*" />
 		</Routes>
 	)
 }
