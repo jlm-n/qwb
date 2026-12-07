@@ -6,9 +6,9 @@ QWB is a browser-based frontend for qBittorrent's Web API. It uses React 18, str
 
 - Use the pnpm version declared in `package.json` and the Node version in `.node-version`, which the GitHub workflows also use.
 - `pnpm install` installs dependencies. `pnpm dev` starts Vite, and `pnpm preview` serves a production build locally.
-- `pnpm build` runs TypeScript and generates the static site in `dist/`. Keep Vite's relative asset base and hash routes compatible with hosting under a subpath. The Pages and release workflows both package `dist/`.
+- `pnpm build` runs TypeScript and generates the frontend assets in `dist/`. Use `pnpm serve` to serve the build and its APIs through the authenticated QWB server. The release workflow packages `dist/`.
 - `pnpm lint` runs Biome with warnings treated as errors. For a scoped check, use `pnpm exec biome lint --error-on-warnings <files>`. Format edited files with `pnpm exec biome format --write <files>`.
-- `pnpm proxy` starts the optional development proxy in `tools/dev-proxy.js`. Check its hard-coded upstream before running it. An empty Server URL in App Settings sends API requests to the frontend's origin.
+- `pnpm proxy` starts the authenticated QWB server and Vite frontend. Configure the qBittorrent URL, API token, and Better Auth settings in `tools/.env` before running it.
 - `pnpm test` runs the colocated Vitest tests in jsdom. For UI or API changes, also verify the affected flow in the browser with a configured qBittorrent instance.
 
 ## Where changes belong
@@ -30,7 +30,7 @@ QWB is a browser-based frontend for qBittorrent's Web API. It uses React 18, str
 
 ## Data flow and change patterns
 
-- **Web API.** Follow the neighboring hook's typed `[request, isLoading, error]` pattern and clear the loading state in `finally`. Build URLs with `useServerBaseUrl()` and `/api/v2`, include session cookies with `credentials: 'include'`, and match the endpoint's HTTP method and payload. Most form requests use `URLSearchParams`, while `useAddTorrents` uses `FormData`. Bulk torrent endpoints that accept `hashes` use pipe-delimited torrent hashes. Preserve qBittorrent's field names and units in API payloads.
+- **Web API.** Follow the neighboring hook's typed `[request, isLoading, error]` pattern and clear the loading state in `finally`. Use same-origin paths under `/api/v2` and send QWB's session cookie via `qwbFetch`. Match the endpoint's HTTP method and payload. Most form requests use `URLSearchParams`, while `useAddTorrents` uses `FormData`. Bulk torrent endpoints that accept `hashes` use pipe-delimited torrent hashes. Preserve qBittorrent's field names and units in API payloads.
 - **Incremental sync.** `useGetIncrementalMaindata()` starts with `rid = 0` and uses the returned `rid` for the next request. `useQBittorrentMaindata()` merges partial updates into a hash-keyed map, applies torrent removals, and derives normalized fields and filter totals. Preserve fields omitted from a delta and keep derived values in sync with the merged record. Keep timer cleanup and the app's manual and automatic refresh controls intact.
 - **Torrent table.** Keep filtering, sorting, and pagination in `sortAndFilterTorrents.ts` in that order. When adding a column, update `torrentColumns.ts` and `cells/renderCells.tsx`, and check `ColumnOption`, sorting, and `useVisibleColumns` as needed. Use torrent hashes as row keys and preserve HeroUI's `Selection` contract, which supports both a set of keys and `'all'`.
 - **Details polling.** Details receive a torrent hash only when exactly one torrent is selected. Guard requests when the hash is absent, use the relevant refresh rate from `useSettings()`, and clean up timers when the selection or active panel changes. The tabs unmount inactive panels.

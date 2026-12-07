@@ -11,7 +11,6 @@ import { useStartTorrents } from '@/api/useStartTorrent'
 import { useStopTorrents } from '@/api/useStopTorrent'
 import { useLibraryCrossSeedAvailability } from '@/components/library/LibraryLayout'
 import { TrackerSearchDialog } from '@/components/library/TrackerSearchButton'
-import { useServerBaseUrl } from '@/hooks/useServerBaseUrl'
 import { Button, Dropdown, DropdownItem, DropdownMenu, DropdownSection, DropdownTrigger, Spinner } from '@heroui/react'
 import {
 	IconArrowBarToDown,
@@ -42,7 +41,6 @@ type ConfirmAction = 'remove' | 'remove-files' | 'location' | 'rename' | 'tags'
 
 interface TorrentConfirmation {
 	kind: ConfirmAction
-	client: string
 	hashes: string[]
 	names: string[]
 	location: string
@@ -134,10 +132,8 @@ export const TorrentContextMenu = memo(
 
 		const [pending, setPending] = useState<TorrentConfirmation>()
 		const [crossSeedSearch, setCrossSeedSearch] = useState<{ target: { kind: 'cross-seed'; hash: string }; label: string }>()
-		const [client] = useServerBaseUrl()
 		const selectedTorrent = torrents?.get(torrentHashes[0])
-		const confirmed = pending?.client === client ? pending : undefined
-		const crossSeedAvailable = useLibraryCrossSeedAvailability() && !client
+		const crossSeedAvailable = useLibraryCrossSeedAvailability()
 
 		function prepare(kind: ConfirmAction) {
 			if (torrentHashes.length === 0) {
@@ -145,7 +141,6 @@ export const TorrentContextMenu = memo(
 			}
 			setPending({
 				kind,
-				client,
 				hashes: [...torrentHashes],
 				names: torrentHashes.map((hash) => torrents?.get(hash)?.name ?? hash),
 				location: selectedTorrent?.save_path ?? '',
@@ -325,14 +320,14 @@ export const TorrentContextMenu = memo(
 						<DropdownItem
 							key="export"
 							download={`${selectedTorrent?.name}.torrent`}
-							href={`${client}/api/v2/torrents/export?${new URLSearchParams({ hash: torrentHashes[0] ?? '' })}`}
+							href={`/api/v2/torrents/export?${new URLSearchParams({ hash: torrentHashes[0] ?? '' })}`}
 							startContent={<IconFileDownload width={16} />}
 						>
 							Export
 						</DropdownItem>
 					</DropdownMenu>
 				</Dropdown>
-				{confirmed && <TorrentConfirmationDialog confirmation={confirmed} tags={tags} onClose={closeConfirmation} />}
+				{pending && <TorrentConfirmationDialog confirmation={pending} tags={tags} onClose={closeConfirmation} />}
 				{crossSeedAvailable && crossSeedSearch && (
 					<TrackerSearchDialog {...crossSeedSearch} onClose={() => setCrossSeedSearch(undefined)} />
 				)}

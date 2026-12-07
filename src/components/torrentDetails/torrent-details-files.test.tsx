@@ -1,6 +1,6 @@
 import { SettingsProvider } from '@/contexts/SettingsProvider'
 import { QBittorrentFilePriority, type QBittorrentTorrentFile } from '@/types/QBittorrentTorrentFile'
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { TorrentDetailsFiles } from './TorrentDetailsFiles.tsx'
 
@@ -68,4 +68,50 @@ test('ignores stale responses after a selection change and stops polling after u
 	unmount()
 	await vi.advanceTimersByTimeAsync(refreshRate * 2)
 	expect(fetchFiles).toHaveBeenCalledTimes(3)
+})
+
+test('clears the previous torrent’s files and rename dialog while the newly selected files load', async () => {
+	const firstName = 'first.mkv'
+	const secondName = 'second.mkv'
+	let sendNewFiles: (response: Response) => void
+	const pendingFiles = new Promise<Response>((resolve) => {
+		sendNewFiles = resolve
+	})
+	const fetchFiles = vi
+		.fn<typeof fetch>()
+		.mockResolvedValueOnce(Response.json([file(firstName)]))
+		.mockReturnValueOnce(pendingFiles)
+	vi.stubGlobal('fetch', fetchFiles)
+
+	const { rerender } = render(<TorrentDetailsFiles torrentHash="first" />, { wrapper: SettingsProvider })
+	fireEvent.click(await screen.findByText(firstName))
+	await screen.findByLabelText('New name')
+	rerender(<TorrentDetailsFiles torrentHash="second" />)
+
+	expect(screen.queryByText(firstName)).toBeNull()
+	expect(screen.queryByLabelText('New name')).toBeNull()
+	expect(fetchFiles).toHaveBeenCalledTimes(2)
+
+	await act(async () => sendNewFiles(Response.json([file(secondName)])))
+	expect(screen.getByText(secondName)).toBeTruthy()
+	expect(screen.queryByText(firstName)).toBeNull()
+})
+
+test('replaces breadcrumbs when a polled file with repeated path segments changes name', async () => {
+	vi.useFakeTimers()
+	const refreshRate = 250
+	localStorage.setItem('torrentFilesRefreshRate', String(refreshRate))
+	const fetchFiles = vi
+		.fn<typeof fetch>()
+		.mockResolvedValueOnce(Response.json([file('old.mkv/old.mkv')]))
+		.mockResolvedValueOnce(Response.json([file('new.mkv')]))
+	vi.stubGlobal('fetch', fetchFiles)
+
+	render(<TorrentDetailsFiles torrentHash="selected" />, { wrapper: SettingsProvider })
+	await act(async () => vi.advanceTimersByTimeAsync(0))
+	expect(screen.getAllByText('old.mkv')).toHaveLength(2)
+	await act(async () => vi.advanceTimersByTimeAsync(refreshRate))
+
+	expect(screen.getByText('new.mkv')).toBeTruthy()
+	expect(screen.queryByText('old.mkv')).toBeNull()
 })

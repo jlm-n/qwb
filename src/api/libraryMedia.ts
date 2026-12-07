@@ -1,3 +1,4 @@
+import { qwbFetch } from './qwbFetch.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 const ACTIVE_POLL_MS = 2_000
@@ -7,7 +8,7 @@ type MediaMethod = 'GET' | 'POST' | 'PUT' | 'DELETE'
 export async function requestLibraryMedia<Result>(path: string, signal: AbortSignal, method: MediaMethod = 'GET', body?: object) {
 	const url = new URL(`api/library/v1/media/${path}`, document.baseURI)
 	const binary = body instanceof Blob
-	const response = await fetch(url, {
+	const response = await qwbFetch(url, {
 		method,
 		signal,
 		credentials: 'same-origin',

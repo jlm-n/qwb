@@ -397,8 +397,8 @@ export function registerLibraryTools(server: McpServer, client: QwbClient) {
 	registerQwbTool(
 		server,
 		'qwb_refresh_library',
-		'Start a library refresh for one source. Use movies or tvshows to scan only those files, filesystem for both folders, torrents for qBittorrent state, or metadata for provider matches. Use qwb_library_status to check progress.',
-		z.object({ source: z.enum(['movies', 'tvshows', 'filesystem', 'torrents', 'metadata']) }),
+		'Start a library refresh. Use movies or tvshows to scan one folder, filesystem to scan both folders, torrents for qBittorrent state, tvdb for TV show metadata, tmdb for movies and the watchlist, or metadata for both providers. Use qwb_library_status to check progress.',
+		z.object({ source: z.enum(['movies', 'tvshows', 'filesystem', 'torrents', 'tvdb', 'tmdb', 'metadata']) }),
 		({ source }) => client.library(`/${libraryRefreshPath(source)}`, { method: 'POST' }),
 		update
 	)

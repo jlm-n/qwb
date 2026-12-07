@@ -257,7 +257,7 @@ function filePatternUrl(q: string, filters: Record<string, string> = {}) {
 	return `/files?${new URLSearchParams({ q, ...filters })}`
 }
 
-async function queryResponse<Result>(service: ReturnType<typeof createLibraryService>, url: string) {
+async function queryResponse<Result>(service: ReturnType<typeof createLibraryService>, url: string, method = 'GET') {
 	let body = ''
 	const response = Object.assign(new EventEmitter(), {
 		writeHead: vi.fn(),
@@ -265,7 +265,7 @@ async function queryResponse<Result>(service: ReturnType<typeof createLibrarySer
 			body = json
 		},
 	})
-	await service.handle({ method: 'GET', url } as IncomingMessage, response as unknown as ServerResponse)
+	await service.handle({ method, url } as IncomingMessage, response as unknown as ServerResponse)
 	return { code: response.writeHead.mock.calls[0]?.[0], data: JSON.parse(body) as Result }
 }
 
@@ -467,6 +467,77 @@ it('refreshes each source independently and preserves known file and torrent sta
 	}
 })
 
+it('refreshes TVDB and TMDB independently and exposes provider-specific metadata status', async () => {
+	const scratch = await mkdtemp(join(tmpdir(), 'qwb-metadata-refresh-'))
+	const tv = join(scratch, 'tv')
+	const movies = join(scratch, 'movies')
+	await Promise.all([mkdir(tv), mkdir(movies)])
+	await Promise.all([
+		writeFile(join(tv, 'Fixture.Show.S01E01.mkv'), 'series fixture'),
+		writeFile(join(movies, 'Fixture.Movie.2024.mkv'), 'movie fixture'),
+	])
+	let respondToTvdb!: (response: Response) => void
+	const tvdbLogin = new Promise<Response>((resolve) => {
+		respondToTvdb = resolve
+	})
+	const fetch = vi.fn((url: URL) => {
+		if (url.pathname === '/v4/login') {
+			return tvdbLogin
+		}
+		if (url.pathname === '/3/search/movie') {
+			return Promise.resolve(Response.json({ results: [{ id: 76, title: 'Fixture Movie', release_date: '2024-01-02' }] }))
+		}
+		throw new Error(`Unexpected request: ${url.pathname}`)
+	})
+	vi.stubGlobal('fetch', fetch)
+	const service = createLibraryService(new URL('http://127.0.0.1:8080'), 'fixture-credential', {
+		QWB_LIBRARY_TVSHOWS_DIR: tv,
+		QWB_LIBRARY_MOVIES_DIR: movies,
+		QWB_LIBRARY_DATABASE: join(scratch, 'inventory.sqlite'),
+		QWB_LIBRARY_SCAN_INTERVAL_SECONDS: '0',
+		TMDB_ACCESS_TOKEN: 'fixture-tmdb',
+		TVDB_API_KEY: 'fixture-tvdb',
+	})
+	const status = () => query<LibraryStatus>(service, '/status')
+	const refresh = (provider: 'tmdb' | 'tvdb') => queryResponse<LibraryStatus>(service, `/refresh/metadata/${provider}`, 'POST')
+	const calls = () => fetch.mock.calls.map(([url]) => url.pathname)
+	try {
+		query(service, '/refresh/filesystem', 'POST')
+		await vi.waitFor(() => expect(status().scanning).toBe(false))
+		expect(calls()).toEqual([])
+		const scansBeforeMetadata = vi.mocked(opendir).mock.calls.length
+
+		const tvdb = await refresh('tvdb')
+		expect(tvdb.code).toBe(202)
+		expect(tvdb.data.refreshes).toMatchObject({ tvdb: { running: true }, tmdb: { running: false, lastRefreshedAt: null } })
+		await vi.waitFor(() => expect(calls()).toEqual(['/v4/login']))
+
+		const tmdb = await refresh('tmdb')
+		expect(tmdb.code).toBe(202)
+		await vi.waitFor(() =>
+			expect(status().refreshes).toMatchObject({
+				tmdb: { running: false, lastRefreshedAt: expect.any(String), error: null },
+				tvdb: { running: true, lastRefreshedAt: null },
+			})
+		)
+		expect(calls()).toEqual(['/v4/login', '/3/search/movie'])
+		const refreshedTmdb = status().refreshes?.tmdb
+		respondToTvdb(new Response(null, { status: 503 }))
+		await vi.waitFor(() =>
+			expect(status().refreshes).toMatchObject({
+				tmdb: refreshedTmdb,
+				tvdb: { running: false, lastRefreshedAt: null, stale: true, error: 'TVDB returned HTTP 503.' },
+			})
+		)
+		expect(vi.mocked(opendir).mock.calls).toHaveLength(scansBeforeMetadata)
+	} finally {
+		respondToTvdb(new Response(null, { status: 503 }))
+		await service.close()
+		vi.unstubAllGlobals()
+		await rm(scratch, { recursive: true, force: true })
+	}
+})
+
 it('queues a requested filesystem refresh behind a running torrent refresh and publishes both snapshots', async () => {
 	const scratch = await mkdtemp(join(tmpdir(), 'qwb-refresh-queue-'))
 	const tv = join(scratch, 'tv')
@@ -612,10 +683,13 @@ it.each([undefined, '0'])('keeps scheduled root refreshes independent with the T
 		QWB_LIBRARY_SCAN_INTERVAL_SECONDS: '180',
 		QWB_LIBRARY_MOVIES_SCAN_INTERVAL_SECONDS: '123',
 		QWB_LIBRARY_TVSHOWS_SCAN_INTERVAL_SECONDS: tvInterval,
+		QWB_LIBRARY_TVDB_REFRESH_INTERVAL_SECONDS: '211',
+		QWB_LIBRARY_TMDB_REFRESH_INTERVAL_SECONDS: '191',
 	})
 	const status = () => query<LibraryStatus>(service, '/status')
 	try {
 		service.start()
+		expect(timers.mock.calls.some(([, ms]) => ms === 211_000 || ms === 191_000)).toBe(false)
 		const scheduled = timers.mock.calls.filter(([, ms]) => ms === 180_000 || ms === 123_000)
 		expect(scheduled.map(([, ms]) => ms)).toEqual(tvInterval ? [123_000, 180_000] : [180_000, 123_000, 180_000])
 		for (const [tick] of scheduled) {
@@ -638,5 +712,112 @@ it.each([undefined, '0'])('keeps scheduled root refreshes independent with the T
 		timers.mockRestore()
 		vi.unstubAllGlobals()
 		await rm(scratch, { recursive: true, force: true })
+	}
+})
+
+it.each(['89', '0'])('schedules provider refreshes independently with the TMDB interval set to %s', async (tmdbInterval) => {
+	const scratch = await mkdtemp(join(tmpdir(), 'qwb-scheduled-metadata-refresh-'))
+	const tv = join(scratch, 'tv')
+	const movies = join(scratch, 'movies')
+	await Promise.all([mkdir(tv), mkdir(movies)])
+	await Promise.all([
+		writeFile(join(tv, 'Fixture.Show.S01E01.mkv'), 'series fixture'),
+		writeFile(join(movies, 'Fixture.Movie.2024.mkv'), 'movie fixture'),
+	])
+	const fetch = vi.fn((url: URL) => {
+		switch (url.pathname) {
+			case '/api/v2/torrents/info':
+				return Promise.resolve(Response.json([]))
+			case '/v4/login':
+				return Promise.resolve(Response.json({ data: { token: 'fixture-tvdb-session' } }))
+			case '/v4/search':
+				return Promise.resolve(Response.json({ data: [] }))
+			case '/3/search/movie':
+				return Promise.resolve(Response.json({ results: [{ id: 76, title: 'Fixture Movie', release_date: '2024-01-02' }] }))
+			default:
+				throw new Error(`Unexpected request: ${url.pathname}`)
+		}
+	})
+	vi.stubGlobal('fetch', fetch)
+	vi.useFakeTimers({ toFake: ['Date'] })
+	const startedAt = Date.parse('2026-12-03T08:00:00Z')
+	vi.setSystemTime(startedAt)
+	const timers = vi.spyOn(globalThis, 'setInterval')
+	const clearTimers = vi.spyOn(globalThis, 'clearInterval')
+	let scheduledTimers: unknown[] = []
+	let clearedTimers: unknown[] = []
+	const service = createLibraryService(new URL('http://127.0.0.1:8080'), 'fixture-credential', {
+		QWB_LIBRARY_TVSHOWS_DIR: tv,
+		QWB_LIBRARY_MOVIES_DIR: movies,
+		QWB_LIBRARY_DATABASE: join(scratch, 'inventory.sqlite'),
+		QWB_LIBRARY_SCAN_INTERVAL_SECONDS: tmdbInterval === '0' ? '180' : '0',
+		QWB_LIBRARY_TVSHOWS_SCAN_INTERVAL_SECONDS: '0',
+		QWB_LIBRARY_MOVIES_SCAN_INTERVAL_SECONDS: '0',
+		QWB_LIBRARY_TVDB_REFRESH_INTERVAL_SECONDS: '37',
+		QWB_LIBRARY_TMDB_REFRESH_INTERVAL_SECONDS: tmdbInterval,
+		TVDB_API_KEY: 'fixture-tvdb',
+		TMDB_ACCESS_TOKEN: 'fixture-tmdb',
+	})
+	const status = () => query<LibraryStatus>(service, '/status')
+	const paths = () => fetch.mock.calls.map(([url]) => url.pathname)
+	const waitForMetadata = () => vi.waitFor(() => expect(status().refreshes?.metadata.running).toBe(false))
+	const timerFor = (delay: number) => timers.mock.calls.find(([, ms]) => ms === delay)?.[0]
+	try {
+		query(service, '/refresh/filesystem', 'POST')
+		await vi.waitFor(() => expect(status().scanning).toBe(false))
+		const diskScans = vi.mocked(opendir).mock.calls.length
+		const beforeStart = timers.mock.calls.length
+		service.start()
+		const delays = timers.mock.calls
+			.slice(beforeStart)
+			.map(([, ms]) => ms)
+			.sort((a, b) => Number(a) - Number(b))
+		expect(delays).toEqual(tmdbInterval === '0' ? [37_000, 180_000] : [37_000, 89_000])
+		scheduledTimers = timers.mock.results.slice(beforeStart).map(({ value }) => value)
+		const tvdbTick = timerFor(37_000)
+		const tmdbTick = timerFor(89_000)
+		const torrentTick = timerFor(180_000)
+
+		if (torrentTick) {
+			torrentTick()
+			await vi.waitFor(() => expect(status().scanning).toBe(false))
+			await waitForMetadata()
+			expect(paths()).toEqual(['/api/v2/torrents/info'])
+			fetch.mockClear()
+		}
+
+		tvdbTick?.()
+		await waitForMetadata()
+		expect(paths()).toEqual(['/v4/login', '/v4/search'])
+		expect(status().refreshes?.tmdb?.lastRefreshedAt).toBeNull()
+		vi.setSystemTime(startedAt + 37_000)
+		tvdbTick?.()
+		await waitForMetadata()
+		expect(paths()).toEqual(['/v4/login', '/v4/search', '/v4/search'])
+		const tvdbRefreshedAt = status().refreshes?.tvdb?.lastRefreshedAt
+		expect(tvdbRefreshedAt?.slice(0, 19)).toBe('2026-12-03T08:00:37')
+
+		vi.setSystemTime(startedAt + 89_000)
+		if (tmdbTick) {
+			tmdbTick()
+		} else {
+			expect((await queryResponse<LibraryStatus>(service, '/refresh/metadata/tmdb', 'POST')).code).toBe(202)
+		}
+		await waitForMetadata()
+		expect(paths()).toEqual(['/v4/login', '/v4/search', '/v4/search', '/3/search/movie'])
+		expect(status().refreshes?.tmdb?.lastRefreshedAt?.slice(0, 19)).toBe('2026-12-03T08:01:29')
+		expect(status().refreshes?.tvdb?.lastRefreshedAt).toBe(tvdbRefreshedAt)
+		expect(vi.mocked(opendir).mock.calls).toHaveLength(diskScans)
+	} finally {
+		await service.close()
+		clearedTimers = clearTimers.mock.calls.map(([timer]) => timer)
+		clearTimers.mockRestore()
+		timers.mockRestore()
+		vi.useRealTimers()
+		vi.unstubAllGlobals()
+		await rm(scratch, { recursive: true, force: true })
+	}
+	for (const timer of scheduledTimers) {
+		expect(clearedTimers).toContain(timer)
 	}
 })

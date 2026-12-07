@@ -19,7 +19,6 @@ import type { TrackerAlertCounts, TrackerAlertFilter } from '@/components/torren
 
 import { usePersistentState } from '@/hooks/usePersistentState'
 import { useQBittorrentMaindata } from '@/hooks/useQBittorrentMaindata'
-import { useServerBaseUrl } from '@/hooks/useServerBaseUrl'
 import { useSettings } from '@/hooks/useSettings'
 import { Button, Spinner, Table, TableBody, TableCell, TableColumn, TableHeader, TableRow, useDisclosure } from '@heroui/react'
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -33,8 +32,8 @@ function TorrentConnectionAlert({ accessDenied, isLoading, retry }: { accessDeni
 		<div className="mx-3 mb-3 flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-medium bg-warning-50 p-3">
 			<p className="text-small" role="alert">
 				{accessDenied
-					? 'qBittorrent denied access. For a direct connection, sign in through the qBittorrent WebUI. For a QWB server connection, check the proxy configuration and qBittorrent API token.'
-					: 'Could not load torrents. Check the qBittorrent connection in Settings and try again.'}
+					? 'qBittorrent denied access. Check the qBittorrent API token configured on the QWB server.'
+					: 'Could not load torrents. Check that the QWB server can reach qBittorrent.'}
 			</p>
 			<Button size="sm" variant="flat" isLoading={isLoading} onPress={retry}>
 				Retry connection
@@ -44,14 +43,8 @@ function TorrentConnectionAlert({ accessDenied, isLoading, retry }: { accessDeni
 }
 
 export function IndexPage() {
-	const [serverBaseUrl] = useServerBaseUrl()
-	return <TorrentWorkspace key={serverBaseUrl} />
-}
-
-function TorrentWorkspace() {
 	const [params, setParams] = useSearchParams()
-	const [serverBaseUrl] = useServerBaseUrl()
-	const linkedHash = serverBaseUrl ? null : params.get('torrent')
+	const linkedHash = params.get('torrent')
 	const { visibleColumns, torrentListRefreshRate } = useSettings()
 	const { TORRENTS, mergeMaindata } = useQBittorrentMaindata()
 

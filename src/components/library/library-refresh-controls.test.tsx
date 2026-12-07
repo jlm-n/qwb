@@ -16,6 +16,14 @@ const fixtureStatus = {
 		metadata: { lastRefreshedAt: null, running: false, stale: true, error: null },
 	},
 } satisfies LibraryStatus
+const providerStatus = {
+	...fixtureStatus,
+	refreshes: {
+		...fixtureStatus.refreshes,
+		tmdb: { lastRefreshedAt, running: false, stale: false, error: null },
+		tvdb: { lastRefreshedAt: null, running: false, stale: true, error: null },
+	},
+} satisfies LibraryStatus
 
 afterEach(() => {
 	cleanup()
@@ -86,6 +94,20 @@ test('keeps metadata details available when no metadata provider is configured',
 	expect(panel.getByText('Configure TMDB or TVDB to refresh metadata.')).toBeTruthy()
 })
 
+test('disables only the provider missing from server configuration', async () => {
+	const refresh = vi.fn()
+	render(<LibraryRefreshControls status={providerStatus} actions={{}} onRefresh={refresh} />)
+	fireEvent.click(screen.getByRole('button', { name: 'Library refresh' }))
+	const panel = within(await screen.findByRole('region', { name: 'Library refresh actions' }))
+	const tvdb = panel.getByRole('button', { name: 'Refresh TVDB metadata' })
+	expect(tvdb.getAttribute('aria-disabled')).toBe('true')
+	expect(panel.getByText('Configure TVDB to refresh its metadata.')).toBeTruthy()
+	expect(panel.queryByRole('button', { name: 'Refresh metadata' })).toBeNull()
+	fireEvent.click(tvdb)
+	fireEvent.click(panel.getByRole('button', { name: 'Refresh TMDB metadata' }))
+	expect(refresh).toHaveBeenCalledExactlyOnceWith('tmdb')
+})
+
 test('loads and saves the TVDB metadata language without triggering a refresh', async () => {
 	const refresh = vi.fn<(source: LibraryRefreshSource) => void>()
 	const languages = [
@@ -111,7 +133,11 @@ test('loads and saves the TVDB metadata language without triggering a refresh', 
 		})
 	)
 	render(
-		<LibraryRefreshControls status={{ ...fixtureStatus, providers: { tmdb: false, tvdb: true } }} actions={{}} onRefresh={refresh} />
+		<LibraryRefreshControls
+			status={{ ...providerStatus, providers: { tmdb: true, tvdb: true } }}
+			actions={{ tmdb: { pending: true } }}
+			onRefresh={refresh}
+		/>
 	)
 	const trigger = screen.getByRole('button', { name: 'Library refresh' })
 	fireEvent.click(trigger)
@@ -135,6 +161,11 @@ test('loads and saves the TVDB metadata language without triggering a refresh', 
 		expect(select.disabled).toBe(false)
 	})
 	expect(refresh).not.toHaveBeenCalled()
-	fireEvent.click(panel.getByRole('button', { name: 'Refresh metadata' }))
-	expect(refresh).toHaveBeenCalledExactlyOnceWith('metadata')
+	const tmdb = panel.getByRole('button', { name: 'Refresh TMDB metadata' })
+	const tvdb = panel.getByRole('button', { name: 'Refresh TVDB metadata' })
+	expect(tmdb.getAttribute('aria-busy')).toBe('true')
+	expect(tvdb.getAttribute('aria-busy')).toBe('false')
+	fireEvent.click(tmdb)
+	fireEvent.click(tvdb)
+	expect(refresh).toHaveBeenCalledExactlyOnceWith('tvdb')
 })

@@ -1,4 +1,4 @@
-import { ScrollShadow, Tab, Tabs } from '@heroui/react'
+import { Tab, Tabs } from '@heroui/react'
 import { memo } from 'react'
 import { TorrentDetailsFiles } from './TorrentDetailsFiles.tsx'
 import { TorrentDetailsGeneral } from './TorrentDetailsGeneral.tsx'
@@ -7,35 +7,28 @@ import { TorrentDetailsTracker } from './TorrentDetailsTracker.tsx'
 
 export const TorrentDetails = memo(({ torrentHash }: { torrentHash?: string }) => (
 	<Tabs
-		aria-label="Tabs"
+		aria-label="Torrent details"
 		classNames={{
-			tabWrapper: 'h-full relative',
-			base: 'sticky bottom-0 m-4 z-10 bg-background',
-			tabList: 'shadow-lg',
+			tabWrapper: 'h-full min-h-0 min-w-0',
+			base: 'm-4 min-w-0 shrink-0',
+			tabList: 'max-w-full shadow-lg',
+			panel: 'min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain p-0',
 		}}
 		radius="full"
 		placement="bottom"
 		destroyInactiveTabPanel={true}
 	>
-		<Tab key="general" title="General" className="h-full">
-			<ScrollShadow className="w-full h-full">
-				<TorrentDetailsGeneral torrentHash={torrentHash} />
-			</ScrollShadow>
+		<Tab key="general" title="General">
+			<TorrentDetailsGeneral torrentHash={torrentHash} />
 		</Tab>
-		<Tab key="trackers" title="Trackers" className="h-full">
-			<ScrollShadow className="w-full h-full">
-				<TorrentDetailsTracker torrentHash={torrentHash} />
-			</ScrollShadow>
+		<Tab key="trackers" title="Trackers">
+			<TorrentDetailsTracker torrentHash={torrentHash} />
 		</Tab>
-		<Tab key="peers" title="Peers" className="h-full">
-			<ScrollShadow className="w-full h-full">
-				<TorrentDetailsPeers torrentHash={torrentHash} />
-			</ScrollShadow>
+		<Tab key="peers" title="Peers">
+			<TorrentDetailsPeers torrentHash={torrentHash} />
 		</Tab>
-		<Tab key="content" title="Content" className="h-full">
-			<ScrollShadow className="w-full h-full">
-				<TorrentDetailsFiles torrentHash={torrentHash} />
-			</ScrollShadow>
+		<Tab key="content" title="Content">
+			<TorrentDetailsFiles torrentHash={torrentHash} />
 		</Tab>
 	</Tabs>
 ))

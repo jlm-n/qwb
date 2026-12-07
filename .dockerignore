@@ -19,6 +19,7 @@
 !tools/
 tools/**
 !tools/dev-proxy.js
+!tools/docker-entrypoint.sh
 
 **/.env*
 **/*.test.*

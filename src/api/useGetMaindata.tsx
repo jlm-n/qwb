@@ -1,4 +1,4 @@
-import { useServerBaseUrl } from '@/hooks/useServerBaseUrl'
+import { qwbFetch } from './qwbFetch.ts'
 import type { QBittorrentMaindata } from '@/types/QBittorrentMaindata'
 import { useCallback, useRef, useState } from 'react'
 
@@ -14,33 +14,29 @@ export class QBittorrentSyncError extends Error {
 export function useGetMaindata(): [(rid: number) => Promise<QBittorrentMaindata | undefined>, boolean, Error | null] {
 	const [isLoading, setIsLoading] = useState(false)
 	const [error, setError] = useState<Error | null>(null)
-	const [serverBaseUrl] = useServerBaseUrl()
 
-	const getMaindata = useCallback(
-		async (rid: number) => {
-			setIsLoading(true)
-			try {
-				const response = await fetch(`${serverBaseUrl}/api/v2/sync/maindata?rid=${rid}`, {
-					method: 'GET',
-					credentials: 'include',
-				})
-				if (!response.ok) {
-					throw new QBittorrentSyncError(response.status)
-				}
-				const data = await response.json()
-				if (typeof data?.rid !== 'number') {
-					throw new Error('qBittorrent returned invalid sync data.')
-				}
-				setError(null)
-				return data
-			} catch (e) {
-				setError(e as Error)
-			} finally {
-				setIsLoading(false)
+	const getMaindata = useCallback(async (rid: number) => {
+		setIsLoading(true)
+		try {
+			const response = await qwbFetch(`/api/v2/sync/maindata?rid=${rid}`, {
+				method: 'GET',
+				credentials: 'include',
+			})
+			if (!response.ok) {
+				throw new QBittorrentSyncError(response.status)
 			}
-		},
-		[serverBaseUrl]
-	)
+			const data = await response.json()
+			if (typeof data?.rid !== 'number') {
+				throw new Error('qBittorrent returned invalid sync data.')
+			}
+			setError(null)
+			return data
+		} catch (e) {
+			setError(e as Error)
+		} finally {
+			setIsLoading(false)
+		}
+	}, [])
 
 	return [getMaindata, isLoading, error]
 }

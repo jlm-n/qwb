@@ -31,16 +31,7 @@ export function TorrentDetailsTracker({
 	useInterval(refreshTrackers, torrentTrackersRefreshRate)
 
 	return (
-		<Table
-			aria-label="Trackers information"
-			isHeaderSticky={true}
-			isStriped={true}
-			classNames={{
-				base: 'h-full overflow-auto px-4',
-				table: 'mb-14',
-			}}
-			removeWrapper={true}
-		>
+		<Table aria-label="Trackers information" isHeaderSticky={true} isStriped={true} className="px-4" removeWrapper={true}>
 			<TableHeader>
 				<TableColumn>TIER</TableColumn>
 				<TableColumn width="50%">URL</TableColumn>

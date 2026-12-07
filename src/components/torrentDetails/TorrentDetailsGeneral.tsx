@@ -38,7 +38,7 @@ export const TorrentDetailsGeneral = memo(
 		}
 
 		return (
-			<div className="flex flex-col gap-4 p-4 mb-10">
+			<div className="flex flex-col gap-4 p-4 [overflow-wrap:anywhere]">
 				<div className="space-y-2">
 					<h4 className="text-medium font-medium">Progress</h4>
 					<TorrentPiecesProgressBar torrentHash={torrentHash} />

@@ -8,6 +8,13 @@ const SEASON_NUMBER = /[.\s]+S(\d+)/i
 const EPISODE_NUMBER = /[.\s\d]+E(\d+)[.\s]+/i
 const FILE_EXTENSION = /\.[^/.]+$/
 
+export function normalizeMovieTorrentFolder(torrentName: string, firstFileName?: string): string | undefined {
+	if (firstFileName?.includes('/')) {
+		return
+	}
+	return normalizeFileName(torrentName).replace(FILE_EXTENSION, '')
+}
+
 export function normalizeTorrentPath(torrentName: string, files: QBittorrentTorrentFile[] | undefined): string {
 	const normalizedName = normalizeFileName(torrentName)
 	const isEpisode = TV_EPISODE.test(normalizedName)
@@ -39,8 +46,6 @@ export function normalizeTorrentPath(torrentName: string, files: QBittorrentTorr
 		return `/tvshows/${tvShowName}/Season.${season.toString().padStart(2, '0')}`
 	}
 
-	if (files?.[0]?.name.includes('/')) {
-		return '/movies'
-	}
-	return `/movies/${normalizedName.replace(FILE_EXTENSION, '')}`
+	const folder = normalizeMovieTorrentFolder(torrentName, files?.[0]?.name)
+	return folder === undefined ? '/movies' : `/movies/${folder}`
 }

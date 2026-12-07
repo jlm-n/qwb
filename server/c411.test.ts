@@ -257,3 +257,32 @@ describe('C411 indexer', () => {
 		expect(fetch.mock.calls.filter(([url]) => url.hostname === 'c411.org')).toHaveLength(1)
 	})
 })
+
+it('filters full series results by title, year and regular season coverage', async () => {
+	const result = { category: '5000', tmdbId: '' }
+	const fetch = mockFetch().mockResolvedValueOnce(
+		feed([
+			item({ ...result, name: 'The Show 2021 S01-S04' }),
+			item({ ...result, id: 43, name: 'La.Série.Saisons.1.a.4.1080p', infoHash: 'b'.repeat(40) }),
+			item({ ...result, id: 44, name: 'The Show 2021 S01-S03', infoHash: 'c'.repeat(40) }),
+			item({ ...result, id: 45, name: 'The Show 2021 S01 Complete', infoHash: 'd'.repeat(40) }),
+			item({ ...result, id: 46, name: 'The Show Remake Complete', infoHash: 'e'.repeat(40) }),
+			item({ ...result, id: 47, name: 'The Show 2019 S01-S04', infoHash: 'f'.repeat(40) }),
+			item({ ...result, id: 48, name: 'The Show 2021 Complete', category: '2000', infoHash: '1'.repeat(40) }),
+		])
+	)
+	const found = await adapter().search({
+		kind: 'show',
+		title: 'The Show',
+		aliases: ['La Série'],
+		year: 2021,
+		tvdbId: 12,
+		seasons: [1, 2, 3, 4],
+	})
+	expect(found.errors).toEqual([])
+	expect(found.releases.map(({ name }) => name).sort()).toEqual(['La.Série.Saisons.1.a.4.1080p', 'The Show 2021 S01-S04'])
+	const params = fetch.mock.calls[0][0].searchParams
+	expect(Object.fromEntries(params)).toMatchObject({ t: 'tvsearch', q: 'the show' })
+	expect(params.has('season')).toBe(false)
+	expect(params.has('ep')).toBe(false)
+})

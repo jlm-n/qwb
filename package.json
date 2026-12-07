@@ -1,21 +1,22 @@
 {
 	"name": "qwb",
 	"type": "module",
-	"version": "1.0.0",
+	"version": "1.1.0",
 	"private": true,
 	"packageManager": "pnpm@12.26.0+sha512.5b4e5e08e703dcbc8bfe091e747d1cf70b3449d96da39137b050cb4904f3eaa4ce3cf9e45fb09a3290a64f03d8e8b370f95b90ef9a937fd00fb39f83348345a9",
 	"scripts": {
-		"dev": "vite",
+		"dev": "node tools/dev-proxy.js",
 		"build": "tsc && vite build",
 		"lint": "biome lint --error-on-warnings src server",
 		"test": "vitest run",
 		"format": "pnpm exec biome format ./src/**/*.{ts,tsx} --write",
 		"mcp": "node server/mcp/index.ts",
-		"preview": "vite preview",
+		"preview": "node tools/dev-proxy.js --static",
 		"proxy": "node tools/dev-proxy.js",
 		"serve": "node tools/dev-proxy.js --static"
 	},
 	"dependencies": {
+		"@better-auth/passkey": "1.7.29",
 		"@heroui/button": "2.2.22",
 		"@heroui/code": "2.2.16",
 		"@heroui/input": "2.4.22",
@@ -35,6 +36,7 @@
 		"@react-stately/data": "^3.16.1",
 		"@tabler/icons": "^3.55.0",
 		"@tabler/icons-react": "^3.55.0",
+		"better-auth": "1.7.29",
 		"clsx": "^2.1.1",
 		"dotenv": "^18.0.10",
 		"express": "^5.3.0",

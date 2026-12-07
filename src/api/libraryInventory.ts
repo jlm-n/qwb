@@ -1,3 +1,4 @@
+import { qwbFetch } from './qwbFetch.ts'
 import { libraryRefreshPath } from '@/lib/libraryRefresh'
 import type { LibraryFolderRef } from '@/types/library-folder-actions'
 import type {
@@ -14,7 +15,7 @@ export type LibraryFileFilter = LibraryFileFilters['association']
 
 async function request(path: string, method: 'GET' | 'POST', signal: AbortSignal): Promise<unknown> {
 	const url = new URL(`api/library/v1/${path}`, document.baseURI)
-	const response = await fetch(url, { method, signal, credentials: 'same-origin', cache: 'no-store' })
+	const response = await qwbFetch(url, { method, signal, credentials: 'same-origin', cache: 'no-store' })
 	const data = response.headers.get('content-type')?.includes('application/json') ? await response.json() : null
 	if (!(response.ok && data)) {
 		throw new Error(typeof data?.error === 'string' ? data.error : 'The library service is unavailable.')

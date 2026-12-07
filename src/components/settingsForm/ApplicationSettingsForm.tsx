@@ -1,16 +1,12 @@
 import { useSettings } from '@/hooks/useSettings'
 import { Input } from '@heroui/input'
 import type { Selection } from '@heroui/react'
-import { Button, Chip, Select, SelectItem } from '@heroui/react'
-import { type ChangeEvent, useCallback, useState } from 'react'
+import { Chip, Select, SelectItem } from '@heroui/react'
+import { type ChangeEvent, useCallback } from 'react'
 import { TORRENT_TABLE_COLUMNS } from '../torrentTable/torrentColumns.ts'
-
-const trailingSlashes = /\/+$/
 
 export function ApplicationSettingsForm() {
 	const {
-		serverBaseUrl,
-		setServerBaseUrl,
 		torrentListRefreshRate,
 		setTorrentListRefreshRate,
 		torrentPropertiesRefreshRate,
@@ -28,27 +24,6 @@ export function ApplicationSettingsForm() {
 		theme,
 		setTheme,
 	} = useSettings()
-
-	const [serverUrlDraft, setServerUrlDraft] = useState(serverBaseUrl)
-	const [serverUrlError, setServerUrlError] = useState<string>()
-
-	function applyServerUrl() {
-		const value = serverUrlDraft.trim().replace(trailingSlashes, '')
-		if (value) {
-			try {
-				const url = new URL(value)
-				if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
-					throw new Error('Unsupported URL')
-				}
-			} catch {
-				setServerUrlError('Enter an HTTP or HTTPS server URL, or clear the field for the built-in connection.')
-				return
-			}
-		}
-		setServerUrlError(undefined)
-		setServerUrlDraft(value)
-		setServerBaseUrl(value)
-	}
 
 	const onThemeChanged = useCallback(
 		(newTheme: Selection) => {
@@ -81,25 +56,6 @@ export function ApplicationSettingsForm() {
 				)}
 			</Select>
 
-			<div className="flex items-start gap-2">
-				<Input
-					label="Server URL"
-					type="url"
-					value={serverUrlDraft}
-					onValueChange={setServerUrlDraft}
-					onKeyDown={(event) => {
-						if (event.key === 'Enter') {
-							event.preventDefault()
-							applyServerUrl()
-						}
-					}}
-					isInvalid={Boolean(serverUrlError)}
-					errorMessage={serverUrlError}
-				/>
-				<Button className="mt-2" isDisabled={serverUrlDraft === serverBaseUrl} onPress={applyServerUrl}>
-					Connect
-				</Button>
-			</div>
 			<Select
 				label="Torrent list visible columns"
 				items={TORRENT_TABLE_COLUMNS}

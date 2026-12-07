@@ -32,16 +32,7 @@ export function TorrentDetailsPeers({ torrentHash }: { torrentHash?: string }) {
 	}
 
 	return (
-		<Table
-			aria-label="Peers information"
-			isHeaderSticky={true}
-			isStriped={true}
-			classNames={{
-				base: 'h-full overflow-auto px-4',
-				table: 'mb-14',
-			}}
-			removeWrapper={true}
-		>
+		<Table aria-label="Peers information" isHeaderSticky={true} isStriped={true} className="px-4" removeWrapper={true}>
 			<TableHeader>
 				<TableColumn>CN</TableColumn>
 				<TableColumn>IP</TableColumn>

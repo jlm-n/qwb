@@ -1,8 +1,9 @@
+import { qwbFetch } from './qwbFetch.ts'
 import type { LibraryFolderDeletePreview, LibraryFolderDeleteResult, LibraryFolderRef } from '@/types/library-folder-actions'
 
 async function requestFolder<Result>(action: string, signal: AbortSignal, init?: RequestInit): Promise<Result> {
 	const url = new URL(`api/library/v1/folders/${action}`, document.baseURI)
-	const response = await fetch(url, { ...init, signal, credentials: 'same-origin', cache: 'no-store' })
+	const response = await qwbFetch(url, { ...init, signal, credentials: 'same-origin', cache: 'no-store' })
 	const result = response.headers.get('content-type')?.includes('application/json') ? await response.json() : null
 	if (!(response.ok && result)) {
 		throw new Error(typeof result?.error === 'string' ? result.error : 'Could not complete the folder action.')

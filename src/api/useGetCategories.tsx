@@ -1,16 +1,15 @@
-import { useServerBaseUrl } from '@/hooks/useServerBaseUrl'
+import { qwbFetch } from './qwbFetch.ts'
 import type { QBittorrentCategories } from '@/types/QBittorrentCategories'
 import { useCallback, useState } from 'react'
 
 export function useGetCategories(): [() => Promise<QBittorrentCategories>, boolean, Error | null] {
 	const [isLoading, setIsLoading] = useState(false)
 	const [error, setError] = useState<Error | null>(null)
-	const [serverBaseUrl] = useServerBaseUrl()
 
 	const getCategories = useCallback(async () => {
 		setIsLoading(true)
 		try {
-			const response = await fetch(`${serverBaseUrl}/api/v2/torrents/categories`, {
+			const response = await qwbFetch('/api/v2/torrents/categories', {
 				method: 'GET',
 				credentials: 'include',
 			})
@@ -20,7 +19,7 @@ export function useGetCategories(): [() => Promise<QBittorrentCategories>, boole
 		} finally {
 			setIsLoading(false)
 		}
-	}, [serverBaseUrl])
+	}, [])
 
 	return [getCategories, isLoading, error]
 }

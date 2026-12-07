@@ -1,15 +1,14 @@
-import { useServerBaseUrl } from '@/hooks/useServerBaseUrl'
+import { qwbFetch } from './qwbFetch.ts'
 import { useCallback, useState } from 'react'
 
 export function useGetNetworkInterfaces(): [() => Promise<Array<{ name: string; value: string }>>, boolean, Error | null] {
 	const [isLoading, setIsLoading] = useState(false)
 	const [error, setError] = useState<Error | null>(null)
-	const [serverBaseUrl] = useServerBaseUrl()
 
 	const getNetworkInterfaces = useCallback(async () => {
 		setIsLoading(true)
 		try {
-			const response = await fetch(`${serverBaseUrl}/api/v2/app/networkInterfaceList`, {
+			const response = await qwbFetch('/api/v2/app/networkInterfaceList', {
 				method: 'GET',
 				credentials: 'include',
 			})
@@ -19,7 +18,7 @@ export function useGetNetworkInterfaces(): [() => Promise<Array<{ name: string; 
 		} finally {
 			setIsLoading(false)
 		}
-	}, [serverBaseUrl])
+	}, [])
 
 	return [getNetworkInterfaces, isLoading, error]
 }

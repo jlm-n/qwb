@@ -1,6 +1,7 @@
 import type { TrackerMetadataMatch, TrackerSearchTarget } from '../src/types/library-acquisition.ts'
 import type { AnimeZItem } from './animez.ts'
 import { normalizedTitle, parseEpisode } from './media-matching.ts'
+import { showPackScope, showPackTitleMatches } from './show-pack-matching.ts'
 
 const releaseGroup = /^\[[^\]\r\n]{1,60}\]\s*/
 const releaseExtension = /\.(?:mkv|mp4|m4v|avi|webm|m2ts|torrent)$/i
@@ -32,6 +33,9 @@ function searchTermsMatch(words: string[], names: string[]) {
 }
 
 function fileTitleMatch(name: string, title: string, target: TrackerSearchTarget): boolean {
+	if (target.kind === 'show') {
+		return showPackTitleMatches(name, title, target.year)
+	}
 	const key = normalizedTitle(name)
 	if (key === title) {
 		return true
@@ -68,7 +72,7 @@ function matchesTitle(item: AnimeZItem, names: string[], titles: string[], targe
 }
 
 function matchesLinkedYear(title: string, names: string[], target: TrackerSearchTarget): boolean {
-	if (target.kind !== 'movie' || target.year === null) {
+	if ((target.kind !== 'movie' && target.kind !== 'show') || target.year === null) {
 		return true
 	}
 	const prefix = `${title} `
@@ -107,7 +111,26 @@ function episodeEvidence(item: AnimeZItem, names: string[], target: AnimeZTvTarg
 	return item.collectionType === 'complete' && (taggedSeason || season === 1)
 }
 
+function matchesShowPack(item: AnimeZItem, names: string[], target: Extract<TrackerSearchTarget, { kind: 'show' }>) {
+	const range = episodeRange(item, names)
+	if (range && range[0] > 0 && range[0] === range[1]) {
+		return false
+	}
+	const scopes = names.map((name) => showPackScope(name, target))
+	if (scopes.some((scope) => scope !== undefined)) {
+		return scopes.includes(true) && !scopes.includes(false)
+	}
+	if (range && range[1] > 0) {
+		const episodes = target.absoluteEpisodes ?? []
+		return episodes.length > 1 && episodes.every((number) => number >= range[0] && number <= range[1])
+	}
+	return item.collectionType === 'complete' && target.seasons.length === 1
+}
+
 function matchesTvScope(item: AnimeZItem, names: string[], target: AnimeZTvTarget): boolean {
+	if (target.kind === 'show') {
+		return matchesShowPack(item, names, target)
+	}
 	const { season, episode } = target
 	const labels = [...names, ...item.animeTitles]
 	const seasons = labels.flatMap((name) => [...name.matchAll(seasonLabel)].map((match) => Number(match[1] ?? match[2] ?? match[3])))

@@ -246,6 +246,29 @@ describe('AnimeZ indexer', () => {
 		])
 	})
 
+	it('uses complete season labels or full absolute episode coverage for series packs', async () => {
+		const results = [
+			row({ file_name: 'Fixture Show S01-S02', format: 'TV' }),
+			row({ id: 43, file_name: 'Fixture Show - 01-24', format: 'TV', episode_start: 1, episode_end: 24, info_hash: 'b'.repeat(40) }),
+			row({ id: 44, file_name: 'Fixture Show - 13-24', format: 'TV', episode_start: 13, episode_end: 24, info_hash: 'c'.repeat(40) }),
+			row({ id: 45, file_name: 'Fixture Show S02 Complete', format: 'TV', collection_type: 'complete', info_hash: 'd'.repeat(40) }),
+			row({ id: 46, file_name: 'Fixture Show S01E01', format: 'TV', info_hash: 'e'.repeat(40) }),
+			row({ id: 47, file_name: 'Fixture Show Next Series Complete', format: 'TV', info_hash: 'f'.repeat(40) }),
+		]
+		const fetch = mockFetch().mockResolvedValueOnce(login()).mockResolvedValueOnce(page(results))
+		const found = await adapter().search({
+			kind: 'show',
+			title: episode.title,
+			year: null,
+			tvdbId: 12,
+			seasons: [1, 2],
+			absoluteEpisodes: Array.from({ length: 24 }, (_, index) => index + 1),
+		})
+		expect(found.errors).toEqual([])
+		expect(found.releases.map(({ name }) => name)).toEqual(['Fixture Show - 01-24', 'Fixture Show S01-S02'])
+		expect(new URL(String(fetch.mock.calls[1][0])).searchParams.get('q')).toContain('fixture show')
+	})
+
 	it('requires the edited query terms to appear in the release details', async () => {
 		const fetch = mockFetch()
 			.mockResolvedValueOnce(login())

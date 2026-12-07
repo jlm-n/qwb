@@ -2,6 +2,7 @@ import { Pagination, Select, SelectItem, type SelectedItems, type Selection } fr
 import type { ReactNode } from 'react'
 
 const pageSizes = ['auto', '5', '10', '20', '30', '40', '50', '70', '100'] as const
+const compactPageWidth = 'max-md:w-7 max-md:min-w-7'
 
 export type TablePageSize = (typeof pageSizes)[number]
 
@@ -23,9 +24,19 @@ interface TablePaginationProps {
 	onRowsPerPageChange: (selection: Selection) => void
 	summary?: ReactNode
 	ariaLabel?: string
+	compactOnMobile?: boolean
 }
 
-export function TablePagination({ page, pages, onPageChange, rowsPerPage, onRowsPerPageChange, summary, ariaLabel }: TablePaginationProps) {
+export function TablePagination({
+	page,
+	pages,
+	onPageChange,
+	rowsPerPage,
+	onRowsPerPageChange,
+	summary,
+	ariaLabel,
+	compactOnMobile,
+}: TablePaginationProps) {
 	const lastPage = Math.max(1, pages)
 	return (
 		<div
@@ -36,6 +47,11 @@ export function TablePagination({ page, pages, onPageChange, rowsPerPage, onRows
 			<Pagination
 				aria-label={ariaLabel}
 				className="col-span-2 row-start-2 justify-self-center sm:col-span-1 sm:col-start-2 sm:row-start-1"
+				classNames={
+					compactOnMobile
+						? { item: compactPageWidth, prev: compactPageWidth, next: compactPageWidth, cursor: compactPageWidth }
+						: undefined
+				}
 				isCompact={true}
 				showControls={true}
 				showShadow={true}

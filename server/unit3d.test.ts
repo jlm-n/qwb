@@ -506,3 +506,35 @@ describe('UNIT3D search', () => {
 		}
 	})
 })
+
+it('uses the TVDB ID without coordinates and excludes incomplete TV series packs', async () => {
+	const matching = { tvdb_id: 12, category: 'TV' }
+	const releases = [
+		row({ ...matching, name: 'The.Show.US.S01-S04.1080p' }),
+		row({ ...matching, name: 'The Show US: The Complete Series', info_hash: 'b'.repeat(40) }),
+		row({ ...matching, name: 'The.Show.US.S01.Complete', season_number: 1, info_hash: 'c'.repeat(40) }),
+		row({ ...matching, name: 'The.Show.US.S01-S03.1080p', info_hash: 'd'.repeat(40) }),
+		row({ ...matching, name: 'The.Show.US.S04E01.1080p', info_hash: 'e'.repeat(40) }),
+		row({ ...matching, name: 'The.Show.US.S01-S04.1080p', tvdb_id: 42, info_hash: 'f'.repeat(40) }),
+		row({ ...matching, name: 'The.Show.US.Movie.Complete', category: 'Movie', info_hash: '1'.repeat(40) }),
+		row({ ...matching, name: 'The.Show.US.S01-S04.E01', info_hash: '3'.repeat(40) }),
+		row({ ...matching, name: 'The Show US S01 - 04', info_hash: '4'.repeat(40) }),
+		row({ ...matching, name: 'The Show US Complete Season', season_number: 1, info_hash: '5'.repeat(40) }),
+		row({
+			...matching,
+			name: 'The Show US Collection',
+			files: [1, 2, 3, 4].map((season) => ({ name: `The.Show.S0${season}E01.mkv` })),
+			info_hash: '2'.repeat(40),
+		}),
+	]
+	const fetch = vi.fn<(url: URL) => Promise<Response>>().mockResolvedValueOnce(result(...releases))
+	vi.stubGlobal('fetch', fetch)
+	const found = await adapter().search({ kind: 'show', title: episode.title, tvdbId: 12, year: null, seasons: [1, 2, 3, 4] })
+	expect(found.errors).toEqual([])
+	expect(found.releases.map(({ name }) => name).sort()).toEqual(['The Show US: The Complete Series', 'The.Show.US.S01-S04.1080p'])
+	const query = fetch.mock.calls[0][0].searchParams
+	expect(query.get('tvdbId')).toBe('12')
+	expect(query.has('name')).toBe(false)
+	expect(query.has('seasonNumber')).toBe(false)
+	expect(query.has('episodeNumber')).toBe(false)
+})

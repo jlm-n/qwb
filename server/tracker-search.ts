@@ -4,7 +4,8 @@ import type { CrossSeedSource, TrackerMetadataMatch, TrackerRelease, TrackerSear
 import { animeZReleaseFilter } from './animez-matching.ts'
 import { AnimeZApiError, type AnimeZItem, createAnimeZClient } from './animez.ts'
 import { type C411Item, type C411SearchParams, C411_REQUEST_DELAY_MS, c411SearchUrl, parseC411Feed } from './c411.ts'
-import { parseEpisode } from './media-matching.ts'
+import { normalizedTitle, parseEpisode } from './media-matching.ts'
+import { showPackScope, showPackTitleMatches } from './show-pack-matching.ts'
 
 const requestTimeout = 12_000
 const maxTorrentBytes = 8 * 1024 * 1024
@@ -423,6 +424,17 @@ function hasExpectedSeason(attributes: JsonRecord, expected: number): boolean {
 	return seasons.length > 0 ? seasons.includes(expected) : Boolean(reported)
 }
 
+function hasExpectedShowPack(attributes: JsonRecord, target: Extract<TrackerSearchTarget, { kind: 'show' }>): boolean {
+	if (movieCategory.test(text(attributes.category)) || nonnegativeInteger(attributes.episode_number)) {
+		return false
+	}
+	const name = text(attributes.name)
+	const hasIdentity =
+		nonnegativeInteger(attributes.tvdb_id) === target.tvdbId ||
+		[target.title, ...(target.aliases ?? [])].some((title) => showPackTitleMatches(name, normalizedTitle(title), target.year))
+	return hasIdentity && showPackScope(name, target) === true
+}
+
 function hasExpectedCoordinates(attributes: JsonRecord, target: TrackerMetadataMatch | TrackerSearchTarget): boolean {
 	const reportedId = target.kind === 'movie' ? attributes.tmdb_id : attributes.tvdb_id
 	const targetId = target.kind === 'movie' ? target.tmdbId : target.tvdbId
@@ -435,6 +447,9 @@ function hasExpectedCoordinates(attributes: JsonRecord, target: TrackerMetadataM
 	}
 	if (target.kind === 'season') {
 		return hasExpectedSeason(attributes, target.season)
+	}
+	if (target.kind === 'show') {
+		return hasExpectedShowPack(attributes, target)
 	}
 	if (target.season === undefined && target.episode === undefined) {
 		return true
@@ -629,7 +644,7 @@ function c411Release(
 	const attributes = {
 		name: item.title,
 		tmdb_id: nonnegativeInteger(item.tmdbId) || undefined,
-		category: television ? 'TV' : '',
+		category: television ? 'TV' : category !== null && category >= 2000 && category < 3000 ? 'Movie' : '',
 	}
 	if (target && !hasExpectedCoordinates(attributes, target)) {
 		return
@@ -759,7 +774,7 @@ function mediaQuery(target: TrackerSearchTarget): string {
 		if (target.year) {
 			terms.push(String(target.year))
 		}
-	} else {
+	} else if (target.kind !== 'show') {
 		const season = `S${String(target.season).padStart(2, '0')}`
 		terms.push(target.kind === 'season' ? season : `${season}E${String(target.episode).padStart(2, '0')}`)
 	}

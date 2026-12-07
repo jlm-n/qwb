@@ -1,4 +1,4 @@
-import { DeleteMediaTitleButton } from '@/components/library/DeleteMediaTitleButton'
+import { DeleteMediaTitleDialog } from '@/components/library/DeleteMediaTitleDialog'
 import { LibraryLayout } from '@/components/library/LibraryLayout'
 import { localDateKey } from '@/components/library/mediaDates'
 import type { LibraryFile } from '@/types/library-inventory'
@@ -338,11 +338,11 @@ test('sorts TV episode counts and filters on the displayed Missing count', async
 	expect(screen.queryByRole('link', { name: unmatched.title })).toBeNull()
 })
 
-test('shows movie details and saves the preferred download folder from the header', async () => {
+test('shows observed movie folders and keeps torrent search available with a saved folder preference', async () => {
 	const title = {
 		...mediaTitle('movie', 'tmdb_12', 'Canonical Title', candidate(12, 'Canonical Title', moviePoster)),
 		observedFolders: ['Collection A/Canonical Title', 'Collection B/Canonical Title'],
-		preferredFolder: null as string | null,
+		preferredFolder: 'Collection B/Canonical Title',
 	}
 	const file: LibraryFile = {
 		root: 'movies',
@@ -354,7 +354,7 @@ test('shows movie details and saves the preferred download folder from the heade
 		stale: false,
 	}
 	const details = () => Response.json({ title, files: [file], episodes: [] })
-	const fetchRequest = vi.fn<typeof fetch>().mockImplementation((input, init) => {
+	const fetchRequest = vi.fn<typeof fetch>().mockImplementation((input) => {
 		const { pathname } = new URL(String(input))
 		if (pathname === '/api/library/v1/status') {
 			return Promise.resolve(
@@ -367,12 +367,6 @@ test('shows movie details and saves the preferred download folder from the heade
 					trackerSearchAvailable: true,
 				})
 			)
-		}
-		if (pathname === `${api}/titles/${title.key}/preferred-folder`) {
-			expect(init?.method).toBe('PUT')
-			expect(JSON.parse(String(init?.body))).toEqual({ folder: title.observedFolders[1] })
-			title.preferredFolder = title.observedFolders[1]
-			return Promise.resolve(details())
 		}
 		expect(pathname).toBe(`${api}/titles/${title.key}`)
 		return Promise.resolve(details())
@@ -400,13 +394,7 @@ test('shows movie details and saves the preferred download folder from the heade
 	expect(actions.getByRole('link', { name: 'View on TMDB' }).getAttribute('href')).toBe('https://www.themoviedb.org/movie/12')
 	expect(actions.getByRole('button', { name: 'Change match' })).toBeTruthy()
 	expect(actions.getByRole('button', { name: `Find torrents for ${title.title}` })).toBeTruthy()
-	const folder = header.getByRole<HTMLSelectElement>('combobox', { name: 'Preferred download folder' })
-	expect(folder.value).toBe('')
-	fireEvent.change(folder, { target: { value: title.observedFolders[1] } })
-	fireEvent.click(header.getByRole('button', { name: 'Save folder' }))
-	await header.findByRole('option', { name: '/movies/Collection B/Canonical Title', selected: true })
-	await header.findByRole('button', { name: 'Save folder' })
-	expect(fetchRequest.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(true)
+	expect(header.queryByRole('combobox', { name: 'Preferred download folder' })).toBeNull()
 	expect(fetchRequest.mock.calls.some(([url]) => new URL(String(url)).pathname.endsWith('/show-header'))).toBe(false)
 })
 
@@ -476,7 +464,9 @@ test('searches for movie replacements and manages individual movie files', async
 		</MemoryRouter>
 	)
 
-	fireEvent.click(await screen.findByRole('button', { name: `Find torrents for ${title.title}` }))
+	const heading = await screen.findByRole('heading', { level: 1, name: title.title })
+	const header = within(detailsHeaderFor(heading))
+	fireEvent.click(header.getByRole('button', { name: `Find torrents for ${title.title}` }))
 	const movieSearch = within(await screen.findByRole('dialog'))
 	expect(await movieSearch.findByText('No releases found.')).toBeTruthy()
 	expect(search).toHaveBeenNthCalledWith(1, { target: { kind: 'movie', tmdbId: title.metadata?.id, movieKey: title.key } })
@@ -592,11 +582,12 @@ test.each([
 		}
 		const second = { ...first, path: 'Fixture Show/Fixture.Show.S01E02.mkv', size: 1_000_000 }
 		const header: TvShowHeader = { posterUrl: providerPoster, startYear: 2021, endYear, status }
+		const search = vi.fn()
 		let resolveHeader: (response: Response) => void = () => undefined
 		const pendingHeader = new Promise<Response>((resolve) => {
 			resolveHeader = resolve
 		})
-		const fetchRequest = vi.fn<typeof fetch>().mockImplementation((input) => {
+		const fetchRequest = vi.fn<typeof fetch>().mockImplementation((input, init) => {
 			const { pathname } = new URL(String(input))
 			switch (pathname) {
 				case '/api/library/v1/status':
@@ -607,12 +598,17 @@ test.each([
 							roots: [],
 							torrentInventory: 'ready',
 							providers: { tmdb: true, tvdb: true },
+							trackerSearchAvailable: true,
 						})
 					)
 				case detailPath:
 					return Promise.resolve(Response.json({ title, files: [first, second, first], episodes: [] }))
 				case `${detailPath}/show-header`:
 					return pendingHeader
+				case `${api}/tracker-search`: {
+					search(JSON.parse(String(init?.body)))
+					return Promise.resolve(Response.json({ targetLabel: title.title, releases: [], errors: [] }))
+				}
 				default:
 					throw new Error(`Unexpected fixture endpoint: ${pathname}`)
 			}
@@ -651,6 +647,11 @@ test.each([
 		fireEvent.error(poster)
 		expect(showHeader.queryByRole('img', posterName)).toBeNull()
 		expect(showHeader.getByRole('heading', { level: 1, name: title.title })).toBe(heading)
+		fireEvent.click(showHeader.getByRole('button', { name: `Find torrents for ${title.title}` }))
+		const finder = within(await screen.findByRole('dialog'))
+		expect(finder.getByText(`${title.title} · Complete series`)).toBeTruthy()
+		expect(await finder.findByText('No releases found.')).toBeTruthy()
+		expect(search).toHaveBeenCalledExactlyOnceWith({ target: { kind: 'show', showKey: title.key } })
 	}
 )
 
@@ -1070,9 +1071,7 @@ test('requires a preview and confirms only the selected TV show files and folder
 		)
 	})
 	vi.stubGlobal('fetch', fetchRequest)
-	render(<DeleteMediaTitleButton title={title} onDeleted={onDeleted} onFilesChanged={onFilesChanged} />)
-
-	fireEvent.click(screen.getByRole('button', { name: 'Delete show' }))
+	render(<DeleteMediaTitleDialog title={title} onClose={vi.fn()} onDeleted={onDeleted} onFilesChanged={onFilesChanged} />)
 	const dialog = within(screen.getByRole('dialog', { name: 'Delete Fixture Series?' }))
 	const option = dialog.getByRole<HTMLInputElement>('checkbox', { name: 'Also delete files and folders' })
 	expect(option.checked).toBe(false)
@@ -1115,9 +1114,7 @@ test('lists the linked torrents before confirming torrent-only removal', async (
 		return Promise.resolve(Response.json({ deleted: true, deletedFiles: 0, deletedFolders: 0, deletedTorrents: 1, errors: [] }))
 	})
 	vi.stubGlobal('fetch', fetchRequest)
-	render(<DeleteMediaTitleButton title={title} onDeleted={onDeleted} />)
-
-	fireEvent.click(screen.getByRole('button', { name: 'Delete show' }))
+	render(<DeleteMediaTitleDialog title={title} onClose={vi.fn()} onDeleted={onDeleted} />)
 	const dialog = within(screen.getByRole('dialog', { name: 'Delete Fixture Series?' }))
 	fireEvent.click(dialog.getByRole('checkbox', { name: 'Also remove linked torrents from qBittorrent' }))
 	const list = within(await dialog.findByRole('list', { name: 'Torrents to remove' }))
@@ -1194,7 +1191,11 @@ test('previews movie files and linked torrents independently before confirming r
 	)
 	const heading = await screen.findByRole('heading', { level: 1, name: title.title })
 	const header = within(detailsHeaderFor(heading))
-	fireEvent.click(header.getByRole('button', { name: 'Delete movie' }))
+	fireEvent.keyDown(header.getByRole('button', { name: 'Actions' }), { key: 'Enter' })
+	const actions = within(await screen.findByRole('menu', { name: 'Actions' }))
+	expect(actions.queryByRole('menuitem', { name: (name) => name.startsWith('Find torrents') })).toBeNull()
+	fireEvent.click(actions.getByRole('menuitem', { name: 'Delete movie' }))
+	await waitFor(() => expect(screen.queryByRole('menu', { name: 'Actions' })).toBeNull())
 	const dialog = within(screen.getByRole('dialog', { name: 'Delete Fixture Movie?' }))
 	const deleteFiles = dialog.getByRole<HTMLInputElement>('checkbox', { name: 'Also delete files and folders' })
 	const removeTorrents = dialog.getByRole<HTMLInputElement>('checkbox', { name: 'Also remove linked torrents from qBittorrent' })

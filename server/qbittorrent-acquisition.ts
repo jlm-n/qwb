@@ -1,6 +1,7 @@
 import { lstat, readdir, realpath } from 'node:fs/promises'
 import { join, posix, resolve } from 'node:path'
 
+import { normalizeMovieTorrentFolder } from '../src/components/torrentTable/normalizeTorrentPath.ts'
 import type { TrackerMediaTarget, TrackerTargetRef } from '../src/types/library-acquisition.ts'
 import type { LibraryRoot } from './library-files.ts'
 import { isMediaVideo, parseEpisode } from './media-matching.ts'
@@ -9,6 +10,7 @@ import { torrentTrackerHostname } from './qbittorrent-inventory.ts'
 export interface TorrentManifest {
 	hash: string
 	files: string[]
+	name?: string
 	members?: TorrentManifestMember[]
 }
 
@@ -345,7 +347,8 @@ export function createQbittorrentAcquisition(target: URL, apiKey: string) {
 				const hash = torrentHash(row.hash)
 				const files = checkedFiles(row.info.files, 'path')
 				if (hash && files) {
-					return { hash, files, members: manifestMembers(row.info.files, files) }
+					const name = typeof row.info.name === 'string' && row.info.name.trim() ? row.info.name : undefined
+					return { hash, files, name, members: manifestMembers(row.info.files, files) }
 				}
 			}
 			throw new QbittorrentAcquisitionError('qBittorrent did not return valid torrent metadata.')
@@ -514,12 +517,13 @@ export function safeMediaFolderName(title: string): string {
 	return folder
 }
 
-function targetFolder(target: TrackerMediaTarget): string {
-	if (target.folder) {
-		return pathSegments(target.folder).join('/')
+export function movieTorrentFolder(manifest: TorrentManifest): string {
+	const [firstFile] = manifest.files
+	if (!firstFile) {
+		throw new TorrentDestinationError('The torrent or library selection is invalid.')
 	}
-	const title = safeMediaFolderName(target.title)
-	return target.kind === 'movie' && target.year ? `${title} (${target.year})` : title
+	const folder = normalizeMovieTorrentFolder(manifest.name ?? firstFile, firstFile)
+	return folder === undefined ? '' : safeMediaFolderName(folder)
 }
 
 function seasonNumber(name: string): number | undefined {
@@ -701,15 +705,22 @@ export async function planTorrentDestination(
 		throw new TorrentDestinationError('The torrent or library selection is invalid.')
 	}
 	validateFileNames(manifest.files)
-	const folder = target.kind === 'folder' ? (target.path ? pathSegments(target.path).join('/') : '') : targetFolder(target)
-	const { contentLayout, files } = stripReleaseFolder(manifest.files)
 	if (!manifest.files.some(isMediaVideo)) {
 		throw new TorrentDestinationError('The torrent does not contain a supported video file.')
 	}
+	const folder =
+		target.kind === 'folder'
+			? target.path
+			: target.kind === 'movie'
+				? movieTorrentFolder(manifest)
+				: target.folder || safeMediaFolderName(target.title)
+	const relativeFolder = folder ? pathSegments(folder).join('/') : ''
+	const { contentLayout, files } =
+		target.kind === 'movie' ? { contentLayout: 'Original' as const, files: manifest.files } : stripReleaseFolder(manifest.files)
 	const { relativeDirectory, warnings } =
 		target.kind === 'episode'
-			? await episodeDestination(snapshot.localPath, folder, target, manifest.files, files)
-			: { relativeDirectory: folder, warnings: [] }
+			? await episodeDestination(snapshot.localPath, relativeFolder, target, manifest.files, files)
+			: { relativeDirectory: relativeFolder, warnings: [] }
 	const savePath = posix.join(snapshot.torrentPath, relativeDirectory)
 	if (savePath.trim() !== savePath) {
 		throw new TorrentDestinationError('The qBittorrent save path has unsupported surrounding whitespace.')

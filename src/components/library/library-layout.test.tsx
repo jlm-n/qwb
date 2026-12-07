@@ -21,6 +21,8 @@ function fixtureStatus(): LibraryStatus {
 			movies: { lastRefreshedAt: previousTime, running: false, stale: false, error: null },
 			tvshows: { lastRefreshedAt: previousTime, running: false, stale: true, error: null },
 			torrents: { lastRefreshedAt: previousTime, running: false, stale: true, error: 'qBittorrent was unreachable.' },
+			tvdb: { lastRefreshedAt: previousTime, running: false, stale: false, error: null },
+			tmdb: { lastRefreshedAt: previousTime, running: false, stale: false, error: null },
 			metadata: { lastRefreshedAt: null, running: false, stale: true, error: null },
 		},
 	}
@@ -128,7 +130,8 @@ test.each([
 	{ source: 'movies', label: 'Refresh movie files', path: 'filesystem/movies' },
 	{ source: 'tvshows', label: 'Refresh TV show files', path: 'filesystem/tvshows' },
 	{ source: 'torrents', label: 'Refresh torrent state', path: 'torrents' },
-	{ source: 'metadata', label: 'Refresh metadata', path: 'metadata' },
+	{ source: 'tvdb', label: 'Refresh TVDB metadata', path: 'metadata/tvdb' },
+	{ source: 'tmdb', label: 'Refresh TMDB metadata', path: 'metadata/tmdb' },
 ] satisfies { source: LibraryRefreshSource; label: string; path: string }[])(
 	'refreshes only $source and updates its persisted timestamp',
 	async ({ source, label, path }) => {
@@ -152,6 +155,7 @@ test.each([
 		fireEvent.click(await header.findByRole('button', { name: 'Library refresh' }))
 		const controls = await screen.findByRole('region', { name: 'Library refresh actions' })
 		expect(within(controls).queryByRole('button', { name: 'Refresh filesystem' })).toBeNull()
+		expect(within(controls).queryByRole('button', { name: 'Refresh metadata' })).toBeNull()
 		const torrentStatus = within(controls).getByRole('status', { name: 'Refresh torrent state status' })
 		expect(within(torrentStatus).getByText('Stale data')).toBeTruthy()
 		expect(torrentStatus.querySelector('time')?.dateTime).toBe(previousTime)
@@ -162,6 +166,8 @@ test.each([
 		await waitFor(() => expect(sourceStatus.querySelector('time')?.dateTime).toBe(nextTime))
 		const otherFiles = source === 'movies' ? 'Refresh TV show files status' : 'Refresh movie files status'
 		expect(within(controls).getByRole('status', { name: otherFiles }).querySelector('time')?.dateTime).toBe(previousTime)
+		const otherProvider = source === 'tmdb' ? 'Refresh TVDB metadata status' : 'Refresh TMDB metadata status'
+		expect(within(controls).getByRole('status', { name: otherProvider }).querySelector('time')?.dateTime).toBe(previousTime)
 		expect(screen.getByRole('region', { name: 'Library refresh actions' })).toBe(controls)
 		expect(screen.getByText('Data revision 2')).toBeTruthy()
 		const posts = requests.mock.calls.filter(([, request]) => request?.method === 'POST')

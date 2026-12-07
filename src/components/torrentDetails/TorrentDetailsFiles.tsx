@@ -95,12 +95,13 @@ const FileNameCell = memo(
 	}) => (
 		<Breadcrumbs>
 			{fileName.split('/').map((item, i, array) => {
-				if (item !== array.at(-1)) {
+				const path = array.slice(0, i + 1).join('/')
+				if (i < array.length - 1) {
 					return (
 						<BreadcrumbItem
-							key={item}
+							key={path}
 							onPress={(e) => {
-								onNamePressed(e.target as HTMLElement, array.slice(0, i + 1).join('/'), fileName)
+								onNamePressed(e.target as HTMLElement, path, fileName)
 							}}
 						>
 							{item}
@@ -108,7 +109,7 @@ const FileNameCell = memo(
 					)
 				}
 				return (
-					<BreadcrumbItem classNames={{ item: 'cursor-pointer' }} key={item}>
+					<BreadcrumbItem classNames={{ item: 'cursor-pointer' }} key={path}>
 						<Link
 							size="sm"
 							color="foreground"
@@ -125,10 +126,19 @@ const FileNameCell = memo(
 	)
 )
 
-export function TorrentDetailsFiles({
+export function TorrentDetailsFiles({ torrentHash }: { torrentHash?: string }) {
+	const [sortDescriptor, setSortDescriptor] = useState<SortDescriptor>({ column: 'index', direction: 'ascending' })
+	return <TorrentFileList key={torrentHash} torrentHash={torrentHash} sortDescriptor={sortDescriptor} onSortChange={setSortDescriptor} />
+}
+
+function TorrentFileList({
 	torrentHash,
+	sortDescriptor,
+	onSortChange,
 }: {
 	torrentHash?: string
+	sortDescriptor: SortDescriptor
+	onSortChange: (descriptor: SortDescriptor) => void
 }) {
 	const [getTorrentFiles] = useGetTorrentFiles()
 	const [renameFolder, renameFolderLoading] = useRenameFolder()
@@ -136,10 +146,6 @@ export function TorrentDetailsFiles({
 	const [selectedKeys, setSelectedKeys] = useState<Selection>(new Set([]))
 	const [isRenamePopoverOpen, setIsRenamePopoverOpen] = useState(false)
 	const { torrentFilesRefreshRate } = useSettings()
-	const [sortDescriptor, setSortDescriptor] = useState<SortDescriptor>({
-		column: 'index',
-		direction: 'ascending',
-	})
 	const [files, setFiles] = useState<QBittorrentTorrentFile[] | undefined>()
 	const refreshTorrentFiles = useRef<() => Promise<void>>()
 
@@ -183,16 +189,13 @@ export function TorrentDetailsFiles({
 	const [newName, setNewName] = useState('')
 	const [fullPath, setFullPath] = useState('')
 
-	const onNamePressed = useCallback(
-		(target: HTMLElement, path: string, fullPath: string) => {
-			setPopoverTarget(target)
-			setFullPath(fullPath)
-			setNewName(path.split('/').at(-1) || '')
-			setOldPath(path)
-			setIsRenamePopoverOpen(true)
-		},
-		[]
-	)
+	const onNamePressed = useCallback((target: HTMLElement, path: string, fullPath: string) => {
+		setPopoverTarget(target)
+		setFullPath(fullPath)
+		setNewName(path.split('/').at(-1) || '')
+		setOldPath(path)
+		setIsRenamePopoverOpen(true)
+	}, [])
 
 	useEffect(() => {
 		if (inputElement && popoverTarget) {
@@ -233,16 +236,13 @@ export function TorrentDetailsFiles({
 				aria-label="Files information"
 				isHeaderSticky={true}
 				isStriped={true}
-				classNames={{
-					base: 'h-full overflow-auto px-4',
-					table: 'mb-14',
-				}}
+				className="px-4"
 				selectionMode="multiple"
 				selectionBehavior="replace"
 				selectedKeys={selectedKeys}
 				onSelectionChange={setSelectedKeys}
 				sortDescriptor={sortDescriptor}
-				onSortChange={setSortDescriptor}
+				onSortChange={onSortChange}
 				removeWrapper={true}
 			>
 				<TableHeader>

@@ -58,28 +58,40 @@ describe('tracker torrent destinations', () => {
 		expect(libraryTorrentFolder(unmounted, safeMediaFolderName('Fixture: Show/Extended'))).toBe('/remote/tvshows/Fixture Show Extended')
 	})
 
-	it('puts flat watchlist movies in a title-and-year folder without creating it', async () => {
+	it('uses the flat file name when movie metainfo omits a name', async () => {
 		const plan = await planTorrentDestination(movies, movie, manifest('Example.Film.2025.mkv'))
 
 		expect(plan).toMatchObject({
 			hash,
-			savePath: '/movies/The Example Film (2025)',
+			savePath: '/movies/Example.Film.2025',
 			contentLayout: 'Original',
-			paths: ['/movies/The Example Film (2025)/Example.Film.2025.mkv'],
+			paths: ['/movies/Example.Film.2025/Example.Film.2025.mkv'],
 			files: ['Example.Film.2025.mkv'],
 		})
 		expect(await readdir(movies.localPath)).toEqual(['.mounted'])
 	})
 
-	it('strips a release wrapper and keeps its subtitles in the existing movie folder', async () => {
+	it('normalizes the movie’s metainfo name independently of its indexed folder and file name', async () => {
+		const target = { ...movie, folder: 'French Films/Example Film' }
+		const metadata = { ...manifest('Film.mkv'), name: 'The Film [2025] (2160p) - Group.mkv' }
+		const plan = await planTorrentDestination(movies, target, metadata)
+
+		expect(plan).toMatchObject({
+			savePath: '/movies/The.Film.2025.2160p-Group',
+			contentLayout: 'Original',
+			paths: ['/movies/The.Film.2025.2160p-Group/Film.mkv'],
+		})
+	})
+
+	it('preserves a movie release wrapper and subtitles under the movie root', async () => {
 		const target = { ...movie, folder: 'French Films/Example Film' }
 		const plan = await planTorrentDestination(movies, target, manifest('Release/Film.mkv', 'Release/Subs/Film.srt'))
 
 		expect(plan).toMatchObject({
-			savePath: '/movies/French Films/Example Film',
-			contentLayout: 'NoSubfolder',
-			paths: ['/movies/French Films/Example Film/Film.mkv', '/movies/French Films/Example Film/Subs/Film.srt'],
-			files: ['Film.mkv', 'Subs/Film.srt'],
+			savePath: '/movies',
+			contentLayout: 'Original',
+			paths: ['/movies/Release/Film.mkv', '/movies/Release/Subs/Film.srt'],
+			files: ['Release/Film.mkv', 'Release/Subs/Film.srt'],
 		})
 	})
 
@@ -161,8 +173,8 @@ describe('tracker torrent destinations', () => {
 	it('rechecks filesystem collisions and mount markers after preview', async () => {
 		const target = { ...movie, folder: 'Movie' }
 		const plan = await planTorrentDestination(movies, target, manifest('Film.mkv'))
-		await mkdir(join(movies.localPath, 'Movie'))
-		await writeFile(join(movies.localPath, 'Movie', 'Film.mkv.!qB'), '')
+		await mkdir(join(movies.localPath, 'Film'))
+		await writeFile(join(movies.localPath, 'Film', 'Film.mkv.!qB'), '')
 		await expect(verifyTorrentDestination(movies, plan)).rejects.toThrow('already exists')
 		await rm(join(movies.localPath, '.mounted'))
 		await expect(verifyTorrentDestination(movies, plan)).rejects.toThrow('marker is unavailable')
@@ -171,7 +183,7 @@ describe('tracker torrent destinations', () => {
 	it('rejects a destination symlink and a replaced mount', async () => {
 		const target = { ...movie, folder: 'Movie' }
 		const plan = await planTorrentDestination(movies, target, manifest('Film.mkv'))
-		await symlink(shows.localPath, join(movies.localPath, 'Movie'))
+		await symlink(shows.localPath, join(movies.localPath, 'Film'))
 		await expect(verifyTorrentDestination(movies, plan)).rejects.toThrow('symbolic link')
 		await rename(movies.localPath, join(tmp, 'originalMount'))
 		await mkdir(movies.localPath)
@@ -187,7 +199,9 @@ describe('qBittorrent acquisition adapter', () => {
 	it('uses the pinned metadata, stopped-add, lookup and start API contracts', async () => {
 		const request = vi
 			.fn()
-			.mockResolvedValueOnce(Response.json([{ hash, info: { files: [{ path: 'Release/Example.S02E03.mkv', length: 10 }] } }]))
+			.mockResolvedValueOnce(
+				Response.json([{ hash, info: { name: 'Episode release', files: [{ path: 'Release/Example.S02E03.mkv', length: 10 }] } }])
+			)
 			.mockResolvedValueOnce(Response.json({ success_count: 1, added_torrent_ids: [hash] }))
 			.mockResolvedValueOnce(
 				Response.json([
@@ -206,6 +220,7 @@ describe('qBittorrent acquisition adapter', () => {
 		const client = createQbittorrentAcquisition(target, 'test-token')
 
 		const metadata = await client.parse(bytes)
+		expect(metadata.name).toBe('Episode release')
 		const plan = await planTorrentDestination(shows, series, metadata)
 		await client.addStopped(bytes, plan)
 		expect(await client.find(hash)).toMatchObject({

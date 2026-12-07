@@ -1,15 +1,14 @@
-import { useServerBaseUrl } from '@/hooks/useServerBaseUrl'
+import { qwbFetch } from './qwbFetch.ts'
 import { useCallback, useState } from 'react'
 
 export function useSendTestEmail(): [() => Promise<void>, boolean, Error | null] {
 	const [isLoading, setIsLoading] = useState(false)
 	const [error, setError] = useState<Error | null>(null)
-	const [serverBaseUrl] = useServerBaseUrl()
 
 	const sentTestEmail = useCallback(async () => {
 		setIsLoading(true)
 		try {
-			await fetch(`${serverBaseUrl}/api/v2/app/sendTestEmail`, {
+			await qwbFetch('/api/v2/app/sendTestEmail', {
 				method: 'POST',
 				credentials: 'include',
 			})
@@ -18,7 +17,7 @@ export function useSendTestEmail(): [() => Promise<void>, boolean, Error | null]
 		} finally {
 			setIsLoading(false)
 		}
-	}, [serverBaseUrl])
+	}, [])
 
 	return [sentTestEmail, isLoading, error]
 }

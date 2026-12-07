@@ -1,6 +1,6 @@
 # QWB MCP server
 
-The MCP server uses the same QWB proxy as the web UI. The proxy supplies the qBittorrent credentials and owns the library database, tracker configuration, and add jobs. The same tools are available over stdio and Streamable HTTP. [MCP TypeScript SDK](https://ts.sdk.modelcontextprotocol.io/)
+The MCP server uses the same QWB server as the web UI. QWB supplies the qBittorrent credentials and owns the library database, tracker configuration, and add jobs. The same tools are available over stdio and Streamable HTTP. Both use a dedicated MCP token. [MCP TypeScript SDK](https://ts.sdk.modelcontextprotocol.io/)
 
 ## Connect a client
 
@@ -12,7 +12,7 @@ Generate a dedicated token with `openssl rand -hex 32`. Set `QWB_MCP_HTTP_TOKEN`
 
 Set your client's transport to **Streamable HTTP** and enter `http://127.0.0.1:5173/mcp` for a local instance, or use the reachable QWB hostname and published port. Supply `Authorization: Bearer <QWB_MCP_HTTP_TOKEN>` on each request. The endpoint is stateless and accepts POST requests on the existing QWB port.
 
-With the [Authelia deployment](authelia.md), use `https://<QWB_DOMAIN>/mcp`. Caddy forwards the bearer token to QWB on that exact path. The QWB and Authelia container ports stay private.
+For remote access, use `https://<QWB_HOSTNAME>/mcp` behind your [HTTPS reverse proxy](docker.md#secure-browser-access). Forward the `Authorization` header to QWB. The MCP client authenticates with its token independently of the QWB browser session.
 
 Clients vary in how they store remote server configuration. For a client that accepts `mcpServers` with `type`, `url`, and `headers`, use this example and replace the URL and token placeholder.
 
@@ -30,7 +30,7 @@ Clients vary in how they store remote server configuration. For a client that ac
 }
 ```
 
-If the client sends an `Origin` header, it must match an allowed QWB origin. Set `QWB_ORIGIN` to the exact public origin, such as `https://qwb.example.net`, when you need an additional origin. The default origins are the loopback addresses on the QWB port. Browser clients must use the same origin as the endpoint.
+If the client sends an `Origin` header, it must match `QWB_ORIGIN`. This defaults to `http://localhost:5173` on the default port. Set the exact browser origin, such as `https://qwb.example.net`, for a deployment behind a proxy.
 
 ### Stdio
 
@@ -43,14 +43,15 @@ In a client that accepts `mcpServers` configuration, register a stdio server wit
       "command": "node",
       "args": ["/absolute/path/to/qwb/server/mcp/index.ts"],
       "env": {
-        "QWB_MCP_URL": "http://127.0.0.1:5173"
+        "QWB_MCP_URL": "http://127.0.0.1:5173",
+        "QWB_MCP_BEARER_TOKEN": "YOUR_QWB_MCP_HTTP_TOKEN"
       }
     }
   }
 }
 ```
 
-`QWB_MCP_URL` defaults to loopback with `QWB_PORT`, or port `5173`. The server also reads `tools/.env` from the checkout. Set `QWB_MCP_BEARER_TOKEN` in the client environment when an authenticated reverse proxy expects bearer credentials. The command can be run with `pnpm --silent mcp` from the checkout when the client supports specifying a working directory.
+Stdio forwards tool calls to the running QWB server's `/mcp` endpoint. `QWB_MCP_URL` defaults to loopback with `QWB_PORT`, or port `5173`. The process also reads `tools/.env` from the checkout. It sends `QWB_MCP_BEARER_TOKEN` when set and otherwise uses `QWB_MCP_HTTP_TOKEN`. Run `pnpm --silent mcp` from the checkout when your client lets you set the working directory.
 
 For QWB in Docker, use `docker` as the command and `exec -i qwb node /app/server/mcp/index.ts` as its arguments. Substitute your container name for `qwb`.
 
@@ -71,6 +72,8 @@ MCP clients discover all available tools and their input schemas when they conne
 
 Pass `source: "movies"` or `source: "tvshows"` to `qwb_refresh_library` to scan one filesystem root. Use `source: "filesystem"` to scan both roots. `qwb_library_status` reports each root's refresh state.
 
-To check an unmatched movie against its existing torrent, pass its QWB media key to `qwb_match_movie_from_trackers`. To look for a missing episode, use `qwb_list_media_episodes` to get its episode ID, then call `qwb_search_trackers` with the episode target. Release and continuation IDs come from that search. `qwb_add_tracker_release` uses QWB’s stopped-add or preview flow. Cross-seeds require the preview flow and a file recheck. The add-history tools report progress and available recovery actions.
+Use `source: "tvdb"` for TV show metadata or `source: "tmdb"` for movie and watchlist metadata. `qwb_library_status` reports each provider's refresh state.
+
+To check an unmatched movie against its existing torrent, pass its QWB media key to `qwb_match_movie_from_trackers`. To look for a missing episode, use `qwb_list_media_episodes` to get its episode ID, then call `qwb_search_trackers` with the episode target. Release and continuation IDs come from that search. For movies, pass the release ID directly to `qwb_add_tracker_release` to add it stopped. Episode releases also support a preview. Cross-seeds require the preview flow and a file recheck. The add-history tools report progress and available recovery actions.
 
 File and folder deletion uses the existing preview and confirmation IDs. Movie and TV show deletion can also preview associated torrent entries. Torrent controls operate on explicit hashes.

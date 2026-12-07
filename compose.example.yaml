@@ -4,6 +4,7 @@ services:
     init: true
     restart: unless-stopped
     stop_grace_period: 30s
+    # Keep authentication secrets and optional PUID/PGID overrides here.
     env_file: ${QWB_ENV_FILE:-./tools/.env}
     environment:
       QWB_BIND_HOST: "0.0.0.0"

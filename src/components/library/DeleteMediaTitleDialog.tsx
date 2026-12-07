@@ -139,12 +139,12 @@ function DeletionReview({
 	)
 }
 
-export function DeleteMediaTitleButton({
+export function DeleteMediaTitleDialog({
 	title,
+	onClose,
 	onDeleted,
 	onFilesChanged,
-}: { title: MediaTitle; onDeleted: () => void; onFilesChanged?: () => void }) {
-	const [open, setOpen] = useState(false)
+}: { title: MediaTitle; onClose: () => void; onDeleted: () => void; onFilesChanged?: () => void }) {
 	const [includeFiles, setIncludeFiles] = useState(false)
 	const [removeTorrents, setRemoveTorrents] = useState(false)
 	const preview = useLibraryMediaAction<LibraryShowDeletePreview>()
@@ -174,8 +174,7 @@ export function DeleteMediaTitleButton({
 
 	function close() {
 		if (!deletion.pending) {
-			reviewDeletion(false, false)
-			setOpen(false)
+			onClose()
 		}
 	}
 
@@ -188,7 +187,7 @@ export function DeleteMediaTitleButton({
 				? await deletion.run(`${path}/delete-files`, 'POST', { id: confirmedPreview.id })
 				: await deletion.run(path, 'DELETE')
 		if (result?.deleted) {
-			close()
+			onClose()
 			onDeleted()
 		} else if (result && (result.deletedFiles > 0 || result.deletedFolders > 0 || (result.deletedTorrents ?? 0) > 0)) {
 			onFilesChanged?.()
@@ -196,61 +195,54 @@ export function DeleteMediaTitleButton({
 	}
 
 	return (
-		<>
-			<Button size="sm" color="danger" variant="light" onPress={() => setOpen(true)}>
-				{label}
-			</Button>
-			{open && (
-				<Modal
-					isOpen={true}
-					onClose={close}
-					isDismissable={!deletion.pending}
-					isKeyboardDismissDisabled={deletion.pending}
-					hideCloseButton={deletion.pending}
-					scrollBehavior="inside"
-				>
-					<ModalContent>
-						<ModalHeader>Delete {title.title}?</ModalHeader>
-						<ModalBody>
-							<p>
-								{description}
-								{!removeTorrents && ` ${scopeDescription}`}
-							</p>
-							<Checkbox
-								isSelected={includeFiles}
-								onValueChange={(selected) => reviewDeletion(selected, removeTorrents)}
-								isDisabled={deletion.pending}
-							>
-								Also delete files and folders
-							</Checkbox>
-							<Checkbox
-								isSelected={removeTorrents}
-								onValueChange={(selected) => reviewDeletion(includeFiles, selected)}
-								isDisabled={deletion.pending}
-							>
-								Also remove linked torrents from qBittorrent
-							</Checkbox>
-							<DeletionReview
-								root={root}
-								preview={preview}
-								includeFiles={includeFiles}
-								removeTorrents={removeTorrents}
-								partial={partial}
-								error={deletion.error}
-								onRefresh={() => reviewDeletion(includeFiles, removeTorrents)}
-							/>
-						</ModalBody>
-						<ModalFooter>
-							<Button variant="flat" onPress={close} isDisabled={deletion.pending}>
-								Cancel
-							</Button>
-							<Button color="danger" onPress={confirm} isLoading={deletion.pending} isDisabled={!canConfirm}>
-								{removeTorrents ? torrentAction : fileAction}
-							</Button>
-						</ModalFooter>
-					</ModalContent>
-				</Modal>
-			)}
-		</>
+		<Modal
+			isOpen={true}
+			onClose={close}
+			isDismissable={!deletion.pending}
+			isKeyboardDismissDisabled={deletion.pending}
+			hideCloseButton={deletion.pending}
+			scrollBehavior="inside"
+		>
+			<ModalContent>
+				<ModalHeader>Delete {title.title}?</ModalHeader>
+				<ModalBody>
+					<p>
+						{description}
+						{!removeTorrents && ` ${scopeDescription}`}
+					</p>
+					<Checkbox
+						isSelected={includeFiles}
+						onValueChange={(selected) => reviewDeletion(selected, removeTorrents)}
+						isDisabled={deletion.pending}
+					>
+						Also delete files and folders
+					</Checkbox>
+					<Checkbox
+						isSelected={removeTorrents}
+						onValueChange={(selected) => reviewDeletion(includeFiles, selected)}
+						isDisabled={deletion.pending}
+					>
+						Also remove linked torrents from qBittorrent
+					</Checkbox>
+					<DeletionReview
+						root={root}
+						preview={preview}
+						includeFiles={includeFiles}
+						removeTorrents={removeTorrents}
+						partial={partial}
+						error={deletion.error}
+						onRefresh={() => reviewDeletion(includeFiles, removeTorrents)}
+					/>
+				</ModalBody>
+				<ModalFooter>
+					<Button variant="flat" onPress={close} isDisabled={deletion.pending}>
+						Cancel
+					</Button>
+					<Button color="danger" onPress={confirm} isLoading={deletion.pending} isDisabled={!canConfirm}>
+						{removeTorrents ? torrentAction : fileAction}
+					</Button>
+				</ModalFooter>
+			</ModalContent>
+		</Modal>
 	)
 }

@@ -22,6 +22,7 @@ import {
 	type TorrentDownloadTarget,
 	type createQbittorrentAcquisition,
 	libraryTorrentFolder,
+	movieTorrentFolder,
 	planManualTorrentDestination,
 	planTorrentDestination,
 	torrentDownloadRoot,
@@ -298,8 +299,13 @@ export function createTorrentAddService(
 		}
 		try {
 			const root = rootFor(torrentDownloadRoot(target))
-			const selectedPath = target.kind === 'folder' ? posix.join(root.torrentPath, target.path) : undefined
 			const manifest = await qb.parse(bytes)
+			const selectedPath =
+				target.kind === 'movie'
+					? libraryTorrentFolder(root, movieTorrentFolder(manifest))
+					: target.kind === 'folder'
+						? posix.join(root.torrentPath, target.path)
+						: undefined
 			const pending = confirmedDownload(release, manifest.hash, selectedPath)
 			if (pending) {
 				return pending
@@ -332,8 +338,11 @@ export function createTorrentAddService(
 		if (closed) {
 			throw new MediaCatalogError(503, 'The library server is shutting down.')
 		}
-		const { hash, files } = await qb.parse(bytes)
-		const location = folder ? libraryTorrentFolder(rootFor(folder.root), folder.path) : undefined
+		const manifest = await qb.parse(bytes)
+		const { hash, files } = manifest
+		const mappedFolder =
+			folder ?? (metadata?.kind === 'movie' ? { root: 'movies' as const, path: movieTorrentFolder(manifest) } : undefined)
+		const location = mappedFolder ? libraryTorrentFolder(rootFor(mappedFolder.root), mappedFolder.path) : undefined
 		const pending = confirmedDownload(release, hash, location, true)
 		if (pending) {
 			return pending

@@ -27,6 +27,7 @@ import {
 	Spinner,
 } from '@heroui/react'
 import { IconCaretDownFilled, IconSearch } from '@tabler/icons-react'
+import clsx from 'clsx'
 import prettyBytes from 'pretty-bytes'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -49,8 +50,11 @@ const releaseColumns: MediaColumn<TrackerRelease>[] = [
 		key: 'name',
 		label: 'Release',
 		rowHeader: true,
+		compact: { span: 'full' },
 		sort: (release) => release.name,
-		cell: (release) => <span className="block min-w-52 break-all font-medium">{release.name}</span>,
+		cell: (release) => (
+			<span className="block font-medium [overflow-wrap:anywhere] max-md:leading-snug md:min-w-52 md:break-all">{release.name}</span>
+		),
 	},
 	{
 		key: 'tracker',
@@ -77,16 +81,30 @@ const releaseColumns: MediaColumn<TrackerRelease>[] = [
 	{
 		key: 'size',
 		label: 'Size',
+		compact: { showLabel: true },
 		sort: (release) => release.size,
 		cell: (release) => (release.size === null ? '—' : prettyBytes(release.size)),
 	},
-	{ key: 'seeders', label: 'Seeders', sort: (release) => release.seeders, cell: (release) => release.seeders ?? '—' },
-	{ key: 'completed', label: 'Completed', sort: (release) => release.completed, cell: (release) => release.completed ?? '—' },
+	{
+		key: 'seeders',
+		label: 'Seeders',
+		compact: { showLabel: true },
+		sort: (release) => release.seeders,
+		cell: (release) => release.seeders ?? '—',
+	},
+	{
+		key: 'completed',
+		label: 'Completed',
+		compact: { showLabel: true },
+		sort: (release) => release.completed,
+		cell: (release) => release.completed ?? '—',
+	},
 ]
 
 const sizeDifferenceColumn: MediaColumn<TrackerRelease> = {
 	key: 'size-difference',
 	label: 'Size difference',
+	compact: { span: 'half', showLabel: true },
 	sort: (row) => (row.sizeDifference === undefined ? null : Math.abs(row.sizeDifference)),
 	cell: (row) => {
 		const delta = row.sizeDifference
@@ -141,11 +159,12 @@ function ReleaseDownloadButton({
 	}, [job, release.id, settle])
 
 	return (
-		<div className="flex min-w-32 flex-col items-start gap-1">
+		<div className="flex min-w-32 flex-col items-start gap-1 max-md:min-w-0 max-md:items-stretch">
 			<Button
 				aria-label={outcome ? `${label} for ${release.name}` : `${label} ${release.name} stopped`}
 				aria-busy={isLoading}
 				size="sm"
+				className="max-md:min-h-11 max-md:whitespace-normal"
 				color="primary"
 				isLoading={isLoading}
 				isDisabled={Boolean(outcome)}
@@ -163,10 +182,17 @@ function releaseActionColumn(crossSeed: boolean, { onPreview, downloads }: Relea
 	return {
 		key: 'action',
 		label: crossSeed ? 'Cross-seed' : 'Download',
+		compact: { span: crossSeed ? 'half' : 'full' },
 		cell: (row) => (
-			<div className="flex flex-wrap items-start gap-2">
+			<div className="flex flex-wrap items-start gap-2 max-md:flex-nowrap max-md:[&>*]:flex-1">
 				{onPreview && (
-					<Button aria-label={`${action} ${row.name}`} size="sm" variant="flat" onPress={() => onPreview(row)}>
+					<Button
+						aria-label={`${action} ${row.name}`}
+						size="sm"
+						variant="flat"
+						className="max-md:min-h-11"
+						onPress={() => onPreview(row)}
+					>
 						Preview
 					</Button>
 				)}
@@ -187,7 +213,7 @@ function TrackerReleaseTable({
 	crossSeed: boolean
 	search: { data?: TrackerSearchResponse; pending: boolean; error?: string }
 } & ReleaseActions) {
-	const columns: MediaColumn<TrackerRelease>[] = [...releaseColumns, ...(crossSeed ? [sizeDifferenceColumn] : [])]
+	const columns = [...releaseColumns, ...(crossSeed ? [sizeDifferenceColumn] : [])]
 	if (onPreview || downloads) {
 		columns.push(releaseActionColumn(crossSeed, { onPreview, downloads }))
 	}
@@ -201,6 +227,7 @@ function TrackerReleaseTable({
 			<MediaTable
 				key={tableId}
 				tableId={tableId}
+				compactCards={true}
 				fillViewport={true}
 				label="Tracker releases"
 				columns={columns}
@@ -239,7 +266,12 @@ function TrackerPicker({
 	return (
 		<Dropdown>
 			<DropdownTrigger>
-				<Button type="button" variant="flat" endContent={<IconCaretDownFilled width={16} aria-hidden="true" />}>
+				<Button
+					type="button"
+					variant="flat"
+					className="max-md:min-h-11 max-md:min-w-0 max-md:justify-between"
+					endContent={<IconCaretDownFilled width={16} aria-hidden="true" />}
+				>
 					{label}
 				</Button>
 			</DropdownTrigger>
@@ -263,13 +295,23 @@ function TrackerPicker({
 
 const releaseTableId: Record<TrackerTargetRef['kind'], string> = {
 	movie: 'tracker-releases',
+	show: 'show-tracker-releases',
 	episode: 'tracker-releases',
 	season: 'season-tracker-releases',
 	'cross-seed': 'cross-seed-releases',
 	folder: 'folder-tracker-releases',
 	file: 'file-tracker-releases',
 }
-const previewKinds: readonly TrackerTargetRef['kind'][] = ['movie', 'episode', 'cross-seed']
+const previewKinds: readonly TrackerTargetRef['kind'][] = ['episode', 'cross-seed']
+const compactDrawerStyles = {
+	base: 'max-md:h-[100dvh] max-md:max-h-[100dvh] max-md:rounded-none',
+	closeButton: 'max-md:right-1 max-md:top-[max(0.25rem,env(safe-area-inset-top))] max-md:grid max-md:size-11 max-md:place-items-center',
+	header: 'max-md:px-3 max-md:pb-2 max-md:pr-14 max-md:pt-[max(0.75rem,env(safe-area-inset-top))]',
+	label: 'max-md:line-clamp-2 max-md:break-words [overflow-wrap:anywhere]',
+	body: 'max-md:min-w-0 max-md:px-3 max-md:py-2 max-md:pb-[max(0.5rem,env(safe-area-inset-bottom))]',
+	previewFooter: 'max-md:flex-wrap max-md:px-3 max-md:pb-[max(1rem,env(safe-area-inset-bottom))]',
+	resultsFooter: 'max-md:hidden',
+}
 type LoadedTrackerPage = { requestedId: string; data: TrackerSearchResponse }
 
 function mergeTrackerPages(initial: TrackerSearchResponse | undefined, pages: LoadedTrackerPage[]) {
@@ -372,9 +414,9 @@ function TrackerResults({
 	}, [runSearch])
 
 	return (
-		<div className={hidden ? 'hidden' : 'flex min-h-0 flex-1 flex-col gap-3'}>
+		<div className={hidden ? 'hidden' : 'flex min-h-0 min-w-0 flex-1 flex-col gap-3 max-md:gap-2'}>
 			<form
-				className="flex shrink-0 flex-wrap items-end gap-2"
+				className="flex shrink-0 flex-wrap items-end gap-2 max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-stretch"
 				onSubmit={(event) => {
 					event.preventDefault()
 					if (!canSearch) {
@@ -391,7 +433,8 @@ function TrackerResults({
 				<Input
 					label="Tracker search query"
 					placeholder="Optional release name"
-					className="min-w-40 flex-1"
+					className="min-w-40 flex-1 max-md:col-span-2 max-md:min-w-0"
+					classNames={{ input: 'max-md:text-base' }}
 					isClearable={true}
 					description={regex && 'Filtering loaded releases'}
 					isInvalid={Boolean(regex?.error)}
@@ -402,13 +445,19 @@ function TrackerResults({
 				{availableTrackers && selectedTrackers && availableTrackers.length > 0 && (
 					<TrackerPicker trackers={availableTrackers} selected={selectedTrackers} onChange={changeTrackers} />
 				)}
-				<Button type="submit" color="primary" isDisabled={!canSearch} isLoading={search.pending}>
+				<Button
+					type="submit"
+					color="primary"
+					className="max-md:col-start-2 max-md:min-h-11"
+					isDisabled={!canSearch}
+					isLoading={search.pending}
+				>
 					Search
 				</Button>
 			</form>
 			<MediaError message={more.error} />
 			{nextPages.size > 0 && (
-				<div className="flex shrink-0 flex-wrap gap-2">
+				<div className="flex shrink-0 flex-wrap gap-2 max-md:max-h-20 max-md:overflow-y-auto">
 					{[...nextPages.values()].map(({ tracker, id }) => (
 						<Button
 							key={id}
@@ -464,10 +513,9 @@ export function TrackerSearchDialog({ target, label, onClose }: SearchProps & { 
 	}
 
 	const canConfirm = previewData && !previewData.existing && (!add.data || add.data.status === 'pending')
-	const headings = {
-		results: crossSeed ? 'Find cross-seed candidates' : 'Find torrents',
-		preview: crossSeed ? 'Review cross-seed' : 'Preview download',
-	}
+	const headings = crossSeed
+		? { results: 'Find cross-seed candidates', preview: 'Review cross-seed' }
+		: { results: 'Find torrents', preview: 'Preview download' }
 	const confirmLabel = crossSeed ? 'Recheck and seed' : 'Add stopped'
 
 	return (
@@ -475,20 +523,25 @@ export function TrackerSearchDialog({ target, label, onClose }: SearchProps & { 
 			isOpen={true}
 			onClose={onClose}
 			placement="bottom"
-			classNames={{ base: `w-full max-h-[85dvh] ${selection ? '' : 'h-[85dvh]'}` }}
+			classNames={{
+				base: clsx('w-full max-h-[85dvh]', !selection && 'h-[85dvh]', compactDrawerStyles.base),
+				closeButton: compactDrawerStyles.closeButton,
+			}}
 			scrollBehavior="inside"
 			isDismissable={!add.pending}
 			isKeyboardDismissDisabled={add.pending}
 			hideCloseButton={add.pending}
 		>
 			<DrawerContent>
-				<DrawerHeader className="flex flex-col gap-1">
+				<DrawerHeader className={clsx('flex flex-col gap-1', compactDrawerStyles.header)}>
 					<span tabIndex={-1} ref={headingRef} className="outline-none">
 						{headings[selection ? 'preview' : 'results']}
 					</span>
-					<span className="break-all text-small font-normal text-default-600">{label}</span>
+					<span className={clsx('break-all text-small font-normal text-default-600', compactDrawerStyles.label)}>
+						{target.kind === 'show' ? `${label} · Complete series` : label}
+					</span>
 				</DrawerHeader>
-				<DrawerBody className="min-h-0">
+				<DrawerBody className={clsx('min-h-0', compactDrawerStyles.body)}>
 					{selection && <ReleaseDetails release={selection} crossSeed={crossSeed} preview={preview} add={add} />}
 					<TrackerResults
 						key={JSON.stringify(target)}
@@ -497,7 +550,9 @@ export function TrackerSearchDialog({ target, label, onClose }: SearchProps & { 
 						onPreview={previewKinds.includes(target.kind) ? selectRelease : undefined}
 					/>
 				</DrawerBody>
-				<DrawerFooter className="shrink-0">
+				<DrawerFooter
+					className={clsx('shrink-0', selection ? compactDrawerStyles.previewFooter : compactDrawerStyles.resultsFooter)}
+				>
 					{selection ? (
 						<Button variant="flat" onPress={backToResults} isDisabled={add.pending}>
 							Back to results
@@ -602,7 +657,7 @@ function AddFeedback({ outcome, previewId }: { outcome: TorrentAddOutcome; previ
 	)
 }
 
-export function TrackerSearchButton({ target, label }: SearchProps) {
+export function TrackerSearchButton({ target, label, className }: SearchProps & { className?: string }) {
 	const [selection, setSelection] = useState<SearchProps>()
 	const action = target.kind === 'cross-seed' ? 'Find candidates' : 'Find torrents'
 
@@ -611,6 +666,7 @@ export function TrackerSearchButton({ target, label }: SearchProps) {
 			<Button
 				size="sm"
 				variant="flat"
+				className={className}
 				aria-label={`${action} for ${label}`}
 				startContent={<IconSearch aria-hidden={true} size={16} />}
 				onPress={() => setSelection({ target, label })}

@@ -4,7 +4,8 @@ export type LibraryFolderAssociation = LibraryAssociation | 'mixed'
 export type LibraryFileType = 'video' | 'subtitle' | 'other'
 export type LibraryFileSort = 'path' | 'size' | 'modified' | 'association'
 type SharedLibraryRefreshSource = 'filesystem' | 'torrents' | 'metadata'
-export type LibraryRefreshSource = SharedLibraryRefreshSource | LibraryRootId
+type ScopedLibraryRefreshSource = LibraryRootId | 'tmdb' | 'tvdb'
+export type LibraryRefreshSource = SharedLibraryRefreshSource | ScopedLibraryRefreshSource
 
 export interface LibraryRefreshStatus {
 	running: boolean
@@ -56,7 +57,7 @@ export interface LibraryScanProgress {
 
 export interface LibraryStatus {
 	scanning: boolean
-	refreshes?: Record<SharedLibraryRefreshSource, LibraryRefreshStatus> & Partial<Record<LibraryRootId, LibraryRefreshStatus>>
+	refreshes?: Record<SharedLibraryRefreshSource, LibraryRefreshStatus> & Partial<Record<ScopedLibraryRefreshSource, LibraryRefreshStatus>>
 	crossSeedAvailable?: boolean
 	trackerSearchAvailable?: boolean
 	providers?: { tmdb: boolean; tvdb: boolean }

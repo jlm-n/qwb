@@ -38,6 +38,8 @@ describe('MCP acquisition tools', () => {
 		const target = { kind: 'season', showKey: 'fixture-show', season: 0 }
 		const args = { target, query: 'Episode bundle', trackers: ['Blutopia'] }
 		await expect(client.callTool({ name: 'qwb_search_trackers', arguments: args })).resolves.not.toHaveProperty('isError', true)
+		const showArgs = { target: { kind: 'show', showKey: 'fixture-show' } }
+		await expect(client.callTool({ name: 'qwb_search_trackers', arguments: showArgs })).resolves.not.toHaveProperty('isError', true)
 		await expect(client.callTool({ name: 'qwb_continue_tracker_search', arguments: { continuationId } })).resolves.not.toHaveProperty(
 			'isError',
 			true
@@ -45,6 +47,7 @@ describe('MCP acquisition tools', () => {
 
 		expect(library.mock.calls).toEqual([
 			['/media/tracker-search', { method: 'POST', body: args }],
+			['/media/tracker-search', { method: 'POST', body: showArgs }],
 			['/media/tracker-search', { method: 'POST', body: { continuationId } }],
 		])
 	})

@@ -14,8 +14,7 @@ afterEach(() => {
 	localStorage.clear()
 })
 
-function showAdd(library: boolean, customUrl = '') {
-	localStorage.setItem('serverBaseUrl', JSON.stringify(customUrl))
+function showAdd(library: boolean) {
 	const fetchRequest = vi.fn<typeof fetch>().mockImplementation((input) => {
 		const { pathname } = new URL(String(input), document.baseURI)
 		switch (pathname) {
@@ -69,16 +68,13 @@ function chooseFile() {
 	return form
 }
 
-it.each([
-	{ case: 'the library service is absent', library: false, custom: '' },
-	{ case: 'a custom qBittorrent client is active', library: true, custom: 'https://qb-test.example' },
-])('uses the direct file add when $case', async ({ library, custom }) => {
-	const fetchRequest = showAdd(library, custom)
+it('adds torrents through the QWB proxy when the library service is absent', async () => {
+	const fetchRequest = showAdd(false)
 	await screen.findByRole('button', { name: 'Add torrent(s)' })
 	expect(screen.queryByRole('checkbox', { name: 'Verify the save path' })).toBeNull()
 	fireEvent.submit(chooseFile())
 	await waitFor(() => {
-		expect(fetchRequest.mock.calls.some(([url]) => url === `${custom}/api/v2/torrents/add`)).toBe(true)
+		expect(fetchRequest.mock.calls.some(([url]) => url === '/api/v2/torrents/add')).toBe(true)
 	})
 	expect(fetchRequest.mock.calls.some(([url]) => String(url).includes('manual-add-preview'))).toBe(false)
 })

@@ -8,6 +8,7 @@ export function SearchInput({
 	onChange,
 	maxLength,
 	error,
+	compact = false,
 }: {
 	label: string
 	placeholder?: string
@@ -15,11 +16,13 @@ export function SearchInput({
 	onChange: (value: string) => void
 	maxLength?: number
 	error?: string
+	compact?: boolean
 }) {
 	return (
 		<Input
 			aria-label={label}
-			className="w-full sm:max-w-sm"
+			className={compact ? 'min-w-0 flex-1 md:max-w-sm' : 'w-full sm:max-w-sm'}
+			classNames={compact ? { input: 'max-md:text-base' } : undefined}
 			errorMessage={error}
 			isClearable={true}
 			isInvalid={Boolean(error)}

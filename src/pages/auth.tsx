@@ -1,0 +1,322 @@
+import { qwbFetch } from '@/api/qwbFetch'
+import { SessionCheckError } from '@/components/layout/SessionCheckError'
+import { authClient } from '@/lib/authClient'
+import { Button, Input, Spinner } from '@heroui/react'
+import { IconFingerprint } from '@tabler/icons-react'
+import { type FormEvent, type ReactNode, useState } from 'react'
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+
+const internalPath = /^\/(?![/\\])/
+const passkeyIcon = <IconFingerprint size={18} aria-hidden={true} />
+
+function AuthCard({ title, children }: { title: string; children: ReactNode }) {
+	return (
+		<main className="grid min-h-0 flex-1 place-items-center overflow-auto p-4 sm:p-8">
+			<section className="flex w-full max-w-sm flex-col gap-5 rounded-large border border-divider bg-content1 p-6 sm:p-8">
+				<div className="flex items-center gap-3">
+					<img alt="" src={`${import.meta.env.BASE_URL}qwb-icon.png`} width={42} height={42} />
+					<h1 className="text-xl font-semibold">{title}</h1>
+				</div>
+				{children}
+			</section>
+		</main>
+	)
+}
+
+function AuthError({ children }: { children?: string }) {
+	return children ? (
+		<p role="alert" className="text-small text-danger">
+			{children}
+		</p>
+	) : null
+}
+
+function useAuthAction() {
+	const [busy, setBusy] = useState(false)
+	const [error, setError] = useState<string>()
+	async function run(action: () => Promise<void>) {
+		setBusy(true)
+		setError(undefined)
+		try {
+			await action()
+		} catch (reason) {
+			setError(reason instanceof Error ? reason.message : 'The authentication request failed.')
+		} finally {
+			setBusy(false)
+		}
+	}
+	return { busy, error, run }
+}
+
+function assertPasskeyContext() {
+	if (window.isSecureContext === false) {
+		throw new Error('Passkeys require HTTPS or a localhost address.')
+	}
+}
+
+export function LoginPage() {
+	const { state } = useLocation()
+	const { data: session, isPending, error: sessionError, refetch } = authClient.useSession()
+	const { busy, error, run } = useAuthAction()
+	const [username, setUsername] = useState('')
+	const [password, setPassword] = useState('')
+	const from = typeof state?.from === 'string' && internalPath.test(state.from) ? state.from : '/'
+
+	async function signInWithPasskey() {
+		assertPasskeyContext()
+		const result = await authClient.signIn.passkey()
+		if (result.error) {
+			throw new Error(result.error.message || 'Could not sign in with that passkey.')
+		}
+		await refetch()
+	}
+
+	function signInWithPassword(event: FormEvent<HTMLFormElement>) {
+		event.preventDefault()
+		run(async () => {
+			const result = await authClient.signIn.username({ username: username.trim(), password })
+			if (result.error) {
+				throw new Error('Could not sign in with those credentials.')
+			}
+			setPassword('')
+			await refetch()
+		})
+	}
+
+	if (isPending) {
+		return <Spinner className="m-auto" label="Checking your QWB session" />
+	}
+	if (sessionError) {
+		return (
+			<AuthCard title="Sign in to QWB">
+				<SessionCheckError error={sessionError} retry={refetch} />
+			</AuthCard>
+		)
+	}
+	if (session) {
+		return <Navigate to={from} replace={true} />
+	}
+	return (
+		<AuthCard title="Sign in to QWB">
+			<Button color="primary" startContent={passkeyIcon} isDisabled={busy} onPress={() => run(signInWithPasskey)}>
+				Sign in with a passkey
+			</Button>
+			<details className="text-small">
+				<summary className="cursor-pointer text-default-600">Administrator sign-in</summary>
+				<form className="mt-3 flex flex-col gap-3" onSubmit={signInWithPassword}>
+					<Input
+						label="Username"
+						name="username"
+						autoComplete="username"
+						value={username}
+						onValueChange={setUsername}
+						isRequired={true}
+					/>
+					<Input
+						label="Password"
+						name="password"
+						type="password"
+						autoComplete="current-password"
+						value={password}
+						onValueChange={setPassword}
+						isRequired={true}
+					/>
+					<Button type="submit" variant="bordered" isDisabled={busy}>
+						Sign in with password
+					</Button>
+				</form>
+			</details>
+			<AuthError>{error}</AuthError>
+		</AuthCard>
+	)
+}
+
+export function EnrollPage() {
+	const [params] = useSearchParams()
+	const token = params.get('token')
+	const navigate = useNavigate()
+	const { data: session, isPending, error: sessionError, refetch } = authClient.useSession()
+	const { busy, error, run } = useAuthAction()
+
+	async function enroll(invitation: string) {
+		assertPasskeyContext()
+		const exchange = await fetch('/api/auth/qwb/enrollment', {
+			method: 'POST',
+			credentials: 'same-origin',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ token: invitation }),
+		})
+		if (!exchange.ok) {
+			throw new Error('This invitation is unavailable. Ask your administrator for a new link.')
+		}
+		const result = await authClient.passkey.addPasskey({ createSession: true })
+		if (result.error) {
+			throw new Error(result.error.message || 'Could not create the passkey.')
+		}
+		await refetch()
+		navigate('/', { replace: true })
+	}
+
+	if (isPending) {
+		return <Spinner className="m-auto" label="Checking your QWB session" />
+	}
+	if (sessionError) {
+		return (
+			<AuthCard title="Join QWB">
+				<SessionCheckError error={sessionError} retry={refetch} />
+			</AuthCard>
+		)
+	}
+	return (
+		<AuthCard title="Join QWB">
+			{token ? (
+				session ? (
+					<Button
+						isLoading={busy}
+						onPress={() =>
+							run(async () => {
+								const result = await authClient.signOut()
+								if (result.error) {
+									throw new Error('Could not sign out. Try opening the invitation in a private window.')
+								}
+								await refetch()
+							})
+						}
+					>
+						Sign out to accept invitation
+					</Button>
+				) : (
+					<Button color="primary" startContent={passkeyIcon} isLoading={busy} onPress={() => run(() => enroll(token))}>
+						Create your passkey
+					</Button>
+				)
+			) : (
+				<AuthError>The invitation link is missing its token.</AuthError>
+			)}
+			<AuthError>{error}</AuthError>
+			<Link to="/login" className="self-center text-small text-primary hover:underline">
+				Back to sign in
+			</Link>
+		</AuthCard>
+	)
+}
+
+function Invitations() {
+	const { busy, error, run } = useAuthAction()
+	const [username, setUsername] = useState('')
+	const [invitation, setInvitation] = useState<{ link: string; expiresAt: string }>()
+	const [copied, setCopied] = useState(false)
+
+	function createInvitation(event: FormEvent<HTMLFormElement>) {
+		event.preventDefault()
+		setInvitation(undefined)
+		setCopied(false)
+		run(async () => {
+			const response = await qwbFetch('/api/auth/qwb/invitations', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ username: username.trim() }),
+			})
+			const data = await response.json().catch(() => undefined)
+			if (!(response.ok && typeof data?.token === 'string' && typeof data?.expiresAt === 'string')) {
+				throw new Error(typeof data?.message === 'string' ? data.message : 'Could not create the invitation.')
+			}
+			const url = new URL(document.baseURI)
+			url.hash = `/enroll?${new URLSearchParams({ token: data.token })}`
+			setInvitation({ link: url.href, expiresAt: data.expiresAt })
+			setUsername('')
+		})
+	}
+
+	return (
+		<section className="flex flex-col gap-3 rounded-large border border-divider bg-content1 p-4" aria-labelledby="invitation-heading">
+			<h2 className="font-semibold" id="invitation-heading">
+				Invite a user
+			</h2>
+			<form className="flex flex-wrap items-center gap-2" onSubmit={createInvitation}>
+				<Input
+					className="min-w-36 flex-1"
+					label="Invitee username"
+					name="invitee"
+					autoComplete="off"
+					value={username}
+					onValueChange={setUsername}
+					isRequired={true}
+				/>
+				<Button type="submit" color="primary" isLoading={busy}>
+					Create invitation
+				</Button>
+			</form>
+			{invitation && (
+				<>
+					<div className="flex flex-wrap items-center gap-2">
+						<Input className="min-w-36 flex-1" label="Invitation link" value={invitation.link} isReadOnly={true} />
+						{navigator.clipboard && (
+							<Button
+								onPress={() =>
+									run(async () => {
+										await navigator.clipboard.writeText(invitation.link)
+										setCopied(true)
+									})
+								}
+							>
+								{copied ? 'Copied' : 'Copy link'}
+							</Button>
+						)}
+					</div>
+					<p className="text-small text-default-600">
+						Expires <time dateTime={invitation.expiresAt}>{new Date(invitation.expiresAt).toLocaleString()}</time>
+					</p>
+				</>
+			)}
+			<AuthError>{error}</AuthError>
+		</section>
+	)
+}
+
+export function AccountPage() {
+	const { data: session, refetch } = authClient.useSession()
+	const { busy, error, run } = useAuthAction()
+	const [notice, setNotice] = useState<string>()
+
+	async function addPasskey() {
+		setNotice(undefined)
+		assertPasskeyContext()
+		const result = await authClient.passkey.addPasskey()
+		if (result.error) {
+			throw new Error(result.error.message || 'Could not add the passkey.')
+		}
+		setNotice('Passkey added.')
+	}
+
+	async function signOut() {
+		const result = await authClient.signOut()
+		if (result.error) {
+			throw new Error('Could not sign out.')
+		}
+		await refetch()
+	}
+
+	if (!session) {
+		return null
+	}
+	return (
+		<section className="mx-auto flex w-full max-w-2xl flex-col gap-4 p-4 sm:p-6">
+			<div>
+				<h1 className="text-xl font-semibold">Account</h1>
+				<p className="text-small text-default-600">{session.user.username ?? session.user.name}</p>
+			</div>
+			<div className="flex flex-wrap gap-2">
+				<Button color="primary" startContent={passkeyIcon} isDisabled={busy} onPress={() => run(addPasskey)}>
+					Add a passkey
+				</Button>
+				<Button variant="bordered" isDisabled={busy} onPress={() => run(signOut)}>
+					Sign out
+				</Button>
+			</div>
+			{notice && <output className="text-small">{notice}</output>}
+			<AuthError>{error}</AuthError>
+			{session.user.role === 'admin' && <Invitations />}
+		</section>
+	)
+}

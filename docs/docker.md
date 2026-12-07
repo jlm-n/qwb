@@ -1,38 +1,65 @@
 # Deploy QWB with Docker
 
-The image includes the built QWB web app and its API server. It serves both on TCP port `5173` and connects to your existing qBittorrent WebUI. Configure credentials and media paths when starting the container.
+The image includes the QWB web app and its API server on TCP port `5173`. Starting with `1.1.0`, QWB uses Better Auth for browser sessions and connects to qBittorrent with a server-side API token. Configure credentials and media paths before starting the container. Keep the existing proxy authentication until you switch from `1.0.0` to a release with Better Auth.
 
 ## Build and publish
 
-Push a new version tag on a commit containing the release workflow. For example, `v0.2.1` publishes `ghcr.io/jlm-n/qwb:0.2.1` and updates `latest`. A prerelease tag such as `v0.2.1-rc.1` publishes `ghcr.io/jlm-n/qwb:0.2.1-rc.1` only. Both release types include `linux/amd64` and `linux/arm64`. [GitHub release workflow](../.github/workflows/release.yml) · [Docker multi-platform builds](https://docs.docker.com/build/ci/github-actions/multi-platform/)
+Push a new version tag on a commit containing the release workflow. For example, `v1.1.0` publishes `ghcr.io/jlm-n/qwb:1.1.0` and updates `latest`. A prerelease tag such as `v1.2.0-rc.1` publishes `ghcr.io/jlm-n/qwb:1.2.0-rc.1` only. Both release types include `linux/amd64` and `linux/arm64`. [GitHub release workflow](../.github/workflows/release.yml) · [Docker multi-platform builds](https://docs.docker.com/build/ci/github-actions/multi-platform/)
 
 ```sh
-git tag v0.2.1
-git push origin v0.2.1
+git tag v1.1.0
+git push origin v1.1.0
 ```
 
 The workflow publishes with the repository's built-in `GITHUB_TOKEN`. If the package already exists and the workflow gets a permission error, grant the repository **Write** access under the package's **Manage Actions access** settings. New GHCR packages default to private. Authenticate the deployment host with a token that has `read:packages`, or make the package public for anonymous pulls. [GitHub Container Registry](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry) · [GitHub package access settings](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility)
 
 ### Test a local build
 
-Build from the repository root. Use an unused host port to check the health endpoint.
+Build from the repository root after setting up `tools/.env` as described below. Use an unused host port to check the health endpoint.
 
 ```sh
 docker build -t qwb:local .
-docker run -d --rm --name qwb-smoke -p 127.0.0.1:15173:5173 qwb:local
+docker run -d --rm --name qwb-smoke --env-file tools/.env \
+  -e QWB_ORIGIN=http://localhost:15173 -e QWB_LIBRARY_ENABLED=0 \
+  -p 127.0.0.1:15173:5173 qwb:local
 curl -fsS --retry 10 --retry-connrefused http://127.0.0.1:15173/healthz
 docker stop qwb-smoke
 ```
 
-## Docker Compose
+## Configure authentication
 
-Use [the Compose example](../compose.example.yaml) and [the environment sample](../tools/.env.sample). Create `tools/.env` from the sample if you need a new runtime configuration, or point `QWB_ENV_FILE` at a separate file. Set `QBITTORRENT_INSTANCE_URL` to the qBittorrent WebUI address as reached from QWB. Set `QWB_LIBRARY_ENABLED=1` and supply the qBittorrent API token for Library features. The token requires qBittorrent 5.2 or newer.
+Create `tools/.env` from the [environment sample](../tools/.env.sample). Protect the file and keep its secrets in your backup.
 
 ```sh
 test -e tools/.env || cp tools/.env.sample tools/.env
 ```
 
-In the runtime file, wrap credential values containing a literal dollar sign in single quotes. [Compose environment file syntax](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/#env-file-syntax)
+Set these variables in the runtime file or as Unraid container variables.
+
+| Variable | Value |
+| --- | --- |
+| `QBITTORRENT_INSTANCE_URL` | qBittorrent WebUI address as reached from QWB |
+| `QBITTORRENT_API_TOKEN` | qBittorrent API token from its WebUI settings (qBittorrent 5.2 or newer) |
+| `BETTER_AUTH_SECRET` | Persistent secret generated with `openssl rand -hex 32` |
+| `QWB_ADMIN_USERNAME` | Initial QWB administrator username, such as `admin` |
+| `QWB_ADMIN_PASSWORD` | Unique password of 12–128 characters for bootstrapping the administrator account |
+| `QWB_AUTH_DATABASE` | Path to the authentication database. The image defaults to `/data/auth.sqlite`. |
+| `QWB_ORIGIN` | Exact browser origin, such as `https://qwb.example.net`. For local HTTP, use `http://localhost:5173` or its equivalent on your chosen port. |
+| `PUID` and `PGID` | Numeric IDs for the QWB server process inside the container. Both default to `1000`. |
+
+In a Compose runtime file, wrap values containing literal dollar signs in single quotes. [Compose environment file syntax](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/#env-file-syntax)
+
+After the administrator is created, the two administrator variables can be omitted from the runtime configuration. Password sign-in uses the credential stored in the authentication database.
+
+### Passkeys and invitations
+
+1. Open QWB at `QWB_ORIGIN`, expand **Administrator sign-in**, and sign in with the initial QWB administrator. Open **Account** from the QWB menu and select **Add a passkey**. Future logins can use the passkey with a PIN, biometrics, or a supported security key.
+2. From the administrator's account page, use **Invite a user** to enter a username and create a link. Share it privately. The invitee opens the link and registers their first passkey. An invitation expires after 24 hours and can enroll one account.
+3. Keep the authentication database and `BETTER_AUTH_SECRET` when replacing the container. Passkeys are tied to the configured site. Use a stable HTTPS hostname for remote access. [Better Auth passkey enrollment](https://better-auth.com/docs/plugins/passkey)
+
+## Docker Compose
+
+Use the [Compose example](../compose.example.yaml). It loads runtime settings from `tools/.env` by default. To use a different file, set `QWB_ENV_FILE`. Set `QWB_LIBRARY_ENABLED=1` in the runtime file to enable the library.
 
 Set the following Compose options in the shell or in a project-root `.env` file. Compose reads that file for interpolation and passes the separate runtime file to QWB.
 
@@ -51,27 +78,35 @@ docker compose -f compose.example.yaml up -d
 docker compose -f compose.example.yaml ps
 ```
 
-For a local build run `QWB_IMAGE=qwb:local docker compose -f compose.example.yaml up -d`. Open `http://127.0.0.1:5173` on the Docker host. If you change the host port, set `QWB_ORIGIN` to the exact browser origin, such as `http://127.0.0.1:15173`.
+For a local build run `QWB_IMAGE=qwb:local docker compose -f compose.example.yaml up -d`. Open `http://localhost:5173` on the Docker host. If you change the host port, set `QWB_ORIGIN` to the exact browser origin, such as `http://localhost:15173`.
 
-The example stores the library database at `/data/inventory.sqlite` in the `qwb-data` volume. It mounts the media directories read-only. Use read/write access for a media mount if you want Library file deletion there. For a Torrents-only instance, omit the two media mounts and leave `QWB_LIBRARY_ENABLED=0`.
+The example stores `/data/auth.sqlite` and `/data/inventory.sqlite` in the `qwb-data` volume. Reuse this volume when updating to preserve accounts, passkeys, and the library inventory. If you mount `/data` from the host, give the selected `PUID` and `PGID` access to it. The entrypoint prepares `/data` and the configured SQLite database files directly under it. Manage ownership of any custom database directories on the host. Media mounts are read-only by default. Use read/write access for a media mount if you want Library file deletion there. For a Torrents-only instance, omit the two media mounts and set `QWB_LIBRARY_ENABLED=0`.
 
 Set `QWB_LIBRARY_MOVIES_SCAN_INTERVAL_SECONDS` and `QWB_LIBRARY_TVSHOWS_SCAN_INTERVAL_SECONDS` in the container environment to schedule movie and TV file scans separately. Both inherit `QWB_LIBRARY_SCAN_INTERVAL_SECONDS` when unset. That variable also controls the torrent inventory refresh and defaults to `300`. Set an interval to `0` to disable automatic refresh for that source.
+
+Set `QWB_LIBRARY_TVDB_REFRESH_INTERVAL_SECONDS` and `QWB_LIBRARY_TMDB_REFRESH_INTERVAL_SECONDS` in the Compose environment file or as Unraid container variables to schedule series and movie metadata refreshes independently. TMDB also refreshes the watchlist. Use `0` for manual refresh only. When unset, QWB checks for due metadata every `QWB_LIBRARY_SCAN_INTERVAL_SECONDS` and refreshes cached metadata after six hours.
 
 To reach qBittorrent on the same Docker network, use its service name and internal WebUI port, such as `http://qbittorrent:8080`. Otherwise use its reachable LAN address and published WebUI port. If qBittorrent sees the media under different container paths, set `QWB_LIBRARY_TVSHOWS_QBITTORRENT_PATH` and `QWB_LIBRARY_MOVIES_QBITTORRENT_PATH` to its paths. QWB still scans its own `/tvshows` and `/movies` mounts. [Docker Compose networking](https://docs.docker.com/compose/how-tos/networking/)
 
 ### Secure browser access
 
-Use the [Authelia and Caddy setup](authelia.md) to protect QWB and its APIs with MFA and support passwordless passkey sign-in. The guide includes a separate Compose stack and Unraid container settings. Grant access only to users allowed to manage torrents and delete library files.
+Use an HTTPS reverse proxy that preserves the browser-facing Host header, cookies, and `Authorization` header. Set `QWB_ORIGIN` to the HTTPS origin used by the browser. QWB verifies Better Auth sessions before serving browser requests to `/api/v2` and `/api/library/v1`. Grant access only to users allowed to manage torrents and delete library files.
 
-Only the proxy needs a reachable port. A proxy on the Docker host can use the loopback-published QWB port. A containerized proxy can reach QWB on a shared Docker network without a published QWB port. Set `QWB_ORIGIN` to the browser-facing origin, such as `https://qwb.example.net`, and preserve the browser's `Host` header. The origin setting configures request validation. Authentication happens at the proxy, and the qBittorrent API token stays in the QWB server environment.
+Only the proxy needs a reachable port. A proxy on the Docker host can use the loopback-published QWB port. A containerized proxy can reach QWB on a shared Docker network without a published QWB port. For example, Caddy on the Docker host can forward everything from `qwb.example.net` to the local QWB server as follows. [Caddy reverse proxy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy)
 
-If you also expose `/mcp`, configure that exact path for the MCP bearer token, keep the same HTTPS transport, and forward its `Authorization` header. Keep browser authentication on the UI and both APIs.
+```caddyfile
+qwb.example.net {
+    reverse_proxy 127.0.0.1:5173
+}
+```
+
+When upgrading an installation that applied authentication at the reverse proxy, replace the previous authentication handlers with direct forwarding to QWB. Keep the QWB hostname and data mount. QWB initializes its own administrator and account database on the first startup. The existing MCP token still authorizes `/mcp`.
 
 ### Connect a remote MCP client
 
 Generate a dedicated token with `openssl rand -hex 32` and set `QWB_MCP_HTTP_TOKEN` in the Compose runtime environment file, `tools/.env` by default. Apply the change with `docker compose -f compose.example.yaml up -d qwb`. QWB serves Streamable HTTP at `/mcp` on the same published port as the UI. Configure your client with the endpoint URL and `Authorization: Bearer <QWB_MCP_HTTP_TOKEN>`. [MCP client configuration](mcp.md#streamable-http)
 
-The default `QWB_HOST_BIND=127.0.0.1` publishes the port only on the Docker host. To connect directly from another machine on your LAN, set `QWB_HOST_BIND` to the Docker host's LAN IP and use `http://<LAN_IP>:<QWB_HOST_PORT>/mcp`. For HTTPS, keep the loopback binding and use a reverse proxy that forwards `/mcp` and the `Authorization` header to QWB. From a proxy container on a shared network, forward to `http://qwb:5173/mcp`. Use the HTTPS URL in your client and set `QWB_ORIGIN` to that URL's origin if the client sends an `Origin` header. The MCP token protects `/mcp` only. Apply your existing proxy authentication to any exposed UI or API routes.
+Use the same HTTPS proxy for remote MCP access. Forward `/mcp` and the `Authorization` header to QWB, then enter `https://<QWB_HOSTNAME>/mcp` in your client. QWB validates the MCP token independently of the browser session.
 
 ## Unraid
 
@@ -79,13 +114,13 @@ In **Docker → Add Container**, create a container named `qwb` using the follow
 
 | Setting | Value |
 | --- | --- |
-| Repository | `ghcr.io/jlm-n/qwb:0.2.1`, with the tag you published |
+| Repository | `ghcr.io/jlm-n/qwb:<tag>`, using a release with Better Auth |
 | Network type | Bridge, or a user-defined network shared with a containerized reverse proxy |
 | Container port | `5173/tcp`. On a shared network, point the proxy at `http://qwb:5173`. For a proxy on the Unraid host, publish on loopback with `-p 127.0.0.1:5173:5173` under **Advanced View → Extra Parameters**. |
 | Persistent data | `/mnt/user/appdata/qwb` → `/data`, read/write |
 | TV shows | Your TV share → `/tvshows`, read-only |
 | Movies | Your movies share → `/movies`, read-only |
 
-Add `QBITTORRENT_INSTANCE_URL`, `QBITTORRENT_API_TOKEN`, `QWB_LIBRARY_ENABLED=1`, and `QWB_ORIGIN` as container variables. Add any metadata or tracker credentials you use from the environment sample. Use the same qBittorrent path settings as in Compose. The image defaults to UID/GID `1000:1000`. Give the configured user write access to the appdata directory and read and traversal access to the media shares. To use the UID and GID that already own your directories, set `--user UID:GID` in **Advanced View → Extra Parameters**. Keep the appdata directory mounted when updating or recreating the container.
+Add the [authentication variables](#configure-authentication) and `QWB_LIBRARY_ENABLED=1` as container variables. Add any metadata or tracker credentials you use from the environment sample. Use the same qBittorrent path settings as in Compose. Set `PUID` and `PGID` to the user and group that should manage the appdata and media paths. Replace a previous `--user` override in **Advanced View → Extra Parameters** with these variables. Give that identity read and traversal access to the media shares. Keep the existing appdata mount when updating and enable the same HTTPS forwarding described above.
 
-To enable remote MCP access, edit the container and add a **Variable** named `QWB_MCP_HTTP_TOKEN` with a dedicated token as its value. For a direct LAN connection, add a **Port** mapping from container port `5173` to an available host TCP port and use `http://<Unraid_IP>:<host_port>/mcp`. If you already publish that port for QWB, reuse it. With an HTTPS reverse proxy, forward `/mcp` and the `Authorization` header and use `https://<QWB_hostname>/mcp`. Apply the template changes and use the same Bearer header in your MCP client. [MCP client configuration](mcp.md#streamable-http)
+For remote MCP access, add `QWB_MCP_HTTP_TOKEN` as a container variable and use `https://<QWB_HOSTNAME>/mcp` with the same Bearer header. Keep your previous token to preserve existing client credentials. [MCP client configuration](mcp.md#streamable-http)

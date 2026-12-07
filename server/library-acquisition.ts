@@ -54,12 +54,12 @@ const ROUTES = new Set([
 ])
 
 type CrossSeedRef = Extract<TrackerTargetRef, { kind: 'cross-seed' }>
-type SeasonRef = Extract<TrackerTargetRef, { kind: 'season' }>
+type ShowPackRef = Extract<TrackerTargetRef, { kind: 'show' | 'season' }>
 type MediaTargetRef = Extract<TrackerTargetRef, { kind: TrackerMediaTarget['kind'] }>
 type MovieRef = Extract<MediaTargetRef, { kind: 'movie' }>
 export type InventorySearchRef = Extract<TrackerTargetRef, { kind: 'folder' | 'file' }>
 type MediaSearchContext = { kind: 'media'; ref: MediaTargetRef; target: TrackerMediaTarget }
-type DirectSearchContext = MediaSearchContext | InventorySearchRef | (SeasonRef & { tvdbId: number })
+type DirectSearchContext = MediaSearchContext | InventorySearchRef | (ShowPackRef & { tvdbId: number })
 type DownloadLocation = { root: LibraryRoot['id']; path: string }
 type SearchContext = (DirectSearchContext | CrossSeedRef) & {
 	traceId: string
@@ -139,8 +139,11 @@ function inventoryRef(value: object, kind: InventorySearchRef['kind']): Inventor
 	throw new MediaCatalogError(400, `Select a library ${kind} to search.`)
 }
 
-function tvSearchRef(value: object, kind: 'episode' | 'season'): Extract<TrackerTargetRef, { kind: 'episode' | 'season' }> {
+function tvSearchRef(value: object, kind: 'show' | 'episode' | 'season'): ShowPackRef | Extract<MediaTargetRef, { kind: 'episode' }> {
 	if ('showKey' in value && typeof value.showKey === 'string' && MEDIA_KEY.test(value.showKey)) {
+		if (kind === 'show') {
+			return { kind, showKey: value.showKey }
+		}
 		if (kind === 'episode' && 'episodeId' in value && validId(value.episodeId)) {
 			return { kind, showKey: value.showKey, episodeId: value.episodeId }
 		}
@@ -148,7 +151,8 @@ function tvSearchRef(value: object, kind: 'episode' | 'season'): Extract<Tracker
 			return { kind, showKey: value.showKey, season: value.season }
 		}
 	}
-	throw new MediaCatalogError(400, `Select a TV show ${kind} to search.`)
+	const label = kind === 'show' ? 'TV show' : `TV show ${kind}`
+	throw new MediaCatalogError(400, `Select a ${label} to search.`)
 }
 
 function movieSearchRef(value: object): MovieRef {
@@ -171,14 +175,14 @@ function searchRef(value: unknown): TrackerTargetRef {
 		if (value.kind === 'movie') {
 			return movieSearchRef(value)
 		}
-		if (value.kind === 'episode' || value.kind === 'season') {
+		if (value.kind === 'show' || value.kind === 'episode' || value.kind === 'season') {
 			return tvSearchRef(value, value.kind)
 		}
 		if (value.kind === 'cross-seed' && 'hash' in value && typeof value.hash === 'string' && TORRENT_ID.test(value.hash)) {
 			return { kind: 'cross-seed', hash: value.hash.toLowerCase() }
 		}
 	}
-	throw new MediaCatalogError(400, 'Select a movie, episode, season, completed torrent, or library file or folder.')
+	throw new MediaCatalogError(400, 'Select a movie, TV show, episode, season, completed torrent, or library file or folder.')
 }
 
 function readQuery(value: unknown) {
@@ -226,6 +230,9 @@ function label(target: TrackerSearchTarget) {
 	if (target.kind === 'season') {
 		return `${target.title} ${target.season === 0 ? 'Specials' : `S${String(target.season).padStart(2, '0')}`}`
 	}
+	if (target.kind === 'show') {
+		return `${target.title} (all seasons)`
+	}
 	return target.year ? `${target.title} (${target.year})` : target.title
 }
 
@@ -268,17 +275,16 @@ export function createLibraryAcquisition(
 	const continuations = new Map<string, MoreResults>()
 
 	function detailMovie(key: string, tmdbId: number) {
-		const detail = catalog.detail(key)
-		const { kind, metadata } = detail.title
+		const { kind, metadata } = catalog.detail(key).title
 		if (kind !== 'movie' || metadata?.id !== tmdbId) {
 			throw new MediaCatalogError(404, 'This movie is no longer available for the matched title.')
 		}
-		return { detail, metadata }
+		return metadata
 	}
 
 	function movieMetadata({ tmdbId, movieKey }: MovieRef) {
 		if (movieKey !== undefined) {
-			return detailMovie(movieKey, tmdbId).metadata
+			return detailMovie(movieKey, tmdbId)
 		}
 		const match = catalog.titles('movie').titles.find(({ metadata }) => metadata?.id === tmdbId)
 		const metadata = watchlist.get(tmdbId)?.metadata ?? match?.metadata
@@ -293,14 +299,13 @@ export function createLibraryAcquisition(
 			return resolveEpisode(ref, forDownload)
 		}
 		const metadata = movieMetadata(ref)
-		const folder = forDownload ? catalog.downloadFolder('movie', metadata.id) : undefined
 		return {
 			kind: 'movie',
 			title: metadata.title,
 			aliases: metadata.aliases,
 			year: metadata.year,
 			tmdbId: metadata.id,
-			folder: folder ?? '',
+			folder: '',
 			metadata: { kind: 'movie', tmdbId: metadata.id },
 		}
 	}
@@ -329,7 +334,7 @@ export function createLibraryAcquisition(
 		}
 	}
 
-	function resolveSeason(ref: SeasonRef): Extract<TrackerSearchTarget, { kind: 'season' }> {
+	function resolveSeason(ref: Extract<ShowPackRef, { kind: 'season' }>): Extract<TrackerSearchTarget, { kind: 'season' }> {
 		const { title, episodes } = catalog.detail(ref.showKey)
 		const seasonEpisodes = episodes.filter(({ season }) => season === ref.season)
 		if (!(title.kind === 'show' && title.metadata && seasonEpisodes.length > 0)) {
@@ -344,6 +349,32 @@ export function createLibraryAcquisition(
 			season: ref.season,
 			absoluteEpisodes: seasonEpisodes.flatMap(({ absoluteNumber, number }) => absoluteNumber ?? (ref.season === 1 ? [number] : [])),
 		}
+	}
+
+	function resolveShow(ref: Extract<ShowPackRef, { kind: 'show' }>): Extract<TrackerSearchTarget, { kind: 'show' }> {
+		const { title, episodes } = catalog.detail(ref.showKey)
+		if (!(title.kind === 'show' && title.metadata)) {
+			throw new MediaCatalogError(404, 'This TV show is no longer available with a TVDB match.')
+		}
+		const today = new Date().toISOString().slice(0, 10)
+		const regularEpisodes = episodes.filter(({ season, airDate }) => season > 0 && (airDate === null || airDate <= today))
+		const seasons = [...new Set(regularEpisodes.map(({ season }) => season))].sort((a, b) => a - b)
+		const absoluteEpisodes = regularEpisodes.map(
+			({ season, absoluteNumber, number }) => absoluteNumber ?? (season === 1 ? number : undefined)
+		)
+		return {
+			kind: 'show',
+			title: title.metadata.title,
+			aliases: title.metadata.aliases,
+			year: title.metadata.year,
+			tvdbId: title.metadata.id,
+			seasons,
+			absoluteEpisodes: absoluteEpisodes.length > 0 && absoluteEpisodes.every(validId) ? absoluteEpisodes : undefined,
+		}
+	}
+
+	function resolveShowPack(ref: ShowPackRef) {
+		return ref.kind === 'show' ? resolveShow(ref) : resolveSeason(ref)
 	}
 
 	function cacheReleases(releases: IndexedRelease[], session: SearchSession) {
@@ -452,8 +483,8 @@ export function createLibraryAcquisition(
 			const result = await trackerSearch.searchInventoryName(ref.kind, query ?? title, trackers)
 			return searchResponse(result, { ...ref, traceId: result.traceId }, title)
 		}
-		if (ref.kind === 'season') {
-			const target = resolveSeason(ref)
+		if (ref.kind === 'season' || ref.kind === 'show') {
+			const target = resolveShowPack(ref)
 			const result = await trackerSearch.search(target, query, trackers)
 			return searchResponse(result, { ...ref, tvdbId: target.tvdbId, traceId: result.traceId }, label(target))
 		}
@@ -492,29 +523,9 @@ export function createLibraryAcquisition(
 		return { root: 'tvshows', path: catalog.downloadFolder('show', tvdbId) ?? safeMediaFolderName(title) }
 	}
 
-	function movieDownloadLocation({ tmdbId, movieKey }: MovieRef): DownloadLocation | undefined {
-		if (movieKey === undefined) {
-			return
-		}
-		const preferred = catalog.downloadFolder('movie', tmdbId)
-		if (preferred !== undefined) {
-			return { root: 'movies', path: preferred }
-		}
-		const { detail, metadata } = detailMovie(movieKey, tmdbId)
-		if (detail.files.some(({ root, path }) => root === 'movies' && libraryFileDirectory(path) === '')) {
-			return { root: 'movies', path: '' }
-		}
-		return { root: 'movies', path: safeMediaFolderName(label({ kind: 'movie', ...metadata, folder: '' })) }
-	}
-
 	function mediaDownloadTarget(context: MediaSearchContext): { metadata?: TrackerMetadataMatch; location?: DownloadLocation } {
 		const { metadata, title } = matchedTarget(context, false)
-		const location =
-			context.ref.kind === 'movie'
-				? movieDownloadLocation(context.ref)
-				: metadata?.kind === 'episode'
-					? showDownloadLocation(metadata.tvdbId, title)
-					: undefined
+		const location = metadata?.kind === 'episode' ? showDownloadLocation(metadata.tvdbId, title) : undefined
 		return { metadata, location }
 	}
 
@@ -524,10 +535,10 @@ export function createLibraryAcquisition(
 			const path = context.kind === 'file' ? libraryFileDirectory(context.path) : context.path
 			return { location: { root: context.root, path } }
 		}
-		if (context.kind === 'season') {
-			const { tvdbId, season, title } = resolveSeason(context)
+		if (context.kind === 'season' || context.kind === 'show') {
+			const { tvdbId, season, title } = resolveShowPack(context)
 			if (tvdbId !== context.tvdbId) {
-				throw new MediaCatalogError(409, 'The library match changed. Search for this season again.')
+				throw new MediaCatalogError(409, `The library match changed. Search for this ${context.kind} again.`)
 			}
 			return { metadata: { kind: 'episode', tvdbId, season }, location: showDownloadLocation(tvdbId, title) }
 		}
@@ -542,7 +553,7 @@ export function createLibraryAcquisition(
 			const { metadata, location } = directDownloadTarget(context)
 			return adds.prepareDefault(publicRelease, await download(release), context.traceId, confirmationId, metadata, location)
 		}
-		if (context.kind !== 'media') {
+		if (context.kind !== 'media' || context.ref.kind === 'movie') {
 			throw new MediaCatalogError(409, 'Use Download to add this release stopped.')
 		}
 		const target = matchedTarget(context, true)

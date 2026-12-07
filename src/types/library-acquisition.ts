@@ -3,6 +3,7 @@ import type { MediaCandidate, MediaLocalStatus, MediaTorrentStatus } from './lib
 
 export type TrackerTargetRef =
 	| { kind: 'movie'; tmdbId: number; movieKey?: string }
+	| { kind: 'show'; showKey: string }
 	| { kind: 'episode'; showKey: string; episodeId: number }
 	| { kind: 'season'; showKey: string; season: number }
 	| { kind: 'cross-seed'; hash: string }
@@ -30,6 +31,17 @@ export type TrackerMediaTarget = (
 
 export type TrackerSearchTarget =
 	| TrackerMediaTarget
+	| {
+			kind: 'show'
+			title: string
+			year: number | null
+			aliases?: string[]
+			tvdbId: number
+			seasons: number[]
+			season?: never
+			episode?: never
+			absoluteEpisodes?: number[]
+	  }
 	| {
 			kind: 'season'
 			title: string

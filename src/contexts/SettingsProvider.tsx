@@ -1,4 +1,3 @@
-import { useServerBaseUrl } from '@/hooks/useServerBaseUrl'
 import { useTheme } from '@/hooks/useTheme'
 import { useTorrentFilesRefreshRate } from '@/hooks/useTorrentFilesRefreshRate'
 import { useTorrentListRefreshRate } from '@/hooks/useTorrentListRefreshRate'
@@ -11,7 +10,6 @@ import type { ReactNode } from 'react'
 import { SettingsContext } from './SettingsContext.tsx'
 
 export function SettingsProvider({ children }: { children: ReactNode }) {
-	const [serverBaseUrl, setServerBaseUrl] = useServerBaseUrl()
 	const [torrentListRefreshRate, setTorrentListRefreshRate] = useTorrentListRefreshRate()
 	const [torrentPropertiesRefreshRate, setTorrentPropertiesRefreshRate] = useTorrentPropertiesRefreshRate()
 	const [torrentPiecesRefreshRate, setTorrentPiecesRefreshRate] = useTorrentPiecesRefreshRate()
@@ -22,8 +20,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 	const { theme, setTheme } = useTheme()
 
 	const value = {
-		serverBaseUrl,
-		setServerBaseUrl,
 		torrentListRefreshRate,
 		setTorrentListRefreshRate,
 		torrentPropertiesRefreshRate,

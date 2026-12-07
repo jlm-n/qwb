@@ -10,7 +10,18 @@ const sourceLabels: Record<LibraryRefreshSource, string> = {
 	movies: 'Refresh movie files',
 	tvshows: 'Refresh TV show files',
 	torrents: 'Refresh torrent state',
+	tvdb: 'Refresh TVDB metadata',
+	tmdb: 'Refresh TMDB metadata',
 	metadata: 'Refresh metadata',
+}
+
+function disabledReason(source: LibraryRefreshSource, providers: LibraryStatus['providers']) {
+	if ((source === 'tmdb' || source === 'tvdb') && !providers?.[source]) {
+		return `Configure ${source.toUpperCase()} to refresh its metadata.`
+	}
+	if (source === 'metadata' && !(providers?.tvdb || providers?.tmdb)) {
+		return 'Configure TMDB or TVDB to refresh metadata.'
+	}
 }
 
 function RefreshControl({
@@ -18,18 +29,19 @@ function RefreshControl({
 	state,
 	pending,
 	actionError,
-	disabled,
+	disabledMessage,
 	refresh,
 }: {
 	source: LibraryRefreshSource
 	state: LibraryRefreshStatus
 	pending: boolean
 	actionError?: string
-	disabled: boolean
+	disabledMessage?: string
 	refresh: () => void
 }) {
 	const loading = pending || state.running
 	const error = actionError ?? state.error
+	const disabled = Boolean(disabledMessage)
 	return (
 		<div className="flex min-w-0 flex-col items-start gap-1 px-3 py-2.5">
 			<Button
@@ -56,7 +68,7 @@ function RefreshControl({
 					{error}
 				</p>
 			)}
-			{disabled && <p className="text-tiny text-default-600">Configure TMDB or TVDB to refresh metadata.</p>}
+			{disabledMessage && <p className="text-tiny text-default-600">{disabledMessage}</p>}
 		</div>
 	)
 }
@@ -74,6 +86,12 @@ export function LibraryRefreshControls({
 	if (!refreshes) {
 		return null
 	}
+	const sources = libraryRefreshSources.filter((source) => {
+		if (source === 'filesystem') {
+			return !(refreshes.movies && refreshes.tvshows)
+		}
+		return source !== 'metadata' || !(refreshes.tvdb || refreshes.tmdb)
+	})
 	return (
 		<Popover placement="bottom-end" offset={6}>
 			<PopoverTrigger>
@@ -92,22 +110,22 @@ export function LibraryRefreshControls({
 					aria-label="Library refresh actions"
 					className="w-72 max-w-full max-h-[calc(100dvh-4rem)] divide-y divide-divider overflow-y-auto"
 				>
-					{libraryRefreshSources.map((source) => {
+					{sources.map((source) => {
 						const state = refreshes[source]
-						if (!state || (source === 'filesystem' && refreshes.movies && refreshes.tvshows)) {
+						if (!state) {
 							return null
 						}
 						return (
 							<div key={source}>
-								{source === 'metadata' && status.providers?.tvdb && <TvdbLanguageSelect />}
 								<RefreshControl
 									source={source}
 									state={state}
 									pending={actions[source]?.pending ?? false}
 									actionError={actions[source]?.error}
-									disabled={source === 'metadata' && !(status.providers?.tmdb || status.providers?.tvdb)}
+									disabledMessage={disabledReason(source, status.providers)}
 									refresh={() => onRefresh(source)}
 								/>
+								{(source === 'tvdb' || source === 'metadata') && status.providers?.tvdb && <TvdbLanguageSelect />}
 							</div>
 						)
 					})}

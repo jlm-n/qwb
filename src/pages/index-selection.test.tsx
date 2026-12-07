@@ -72,7 +72,7 @@ it('extends and shrinks Shift selection in displayed order across filtered and e
 	expect(selectedKeys()).toEqual(['first', 'original', 'bridge', 'last'])
 })
 
-it('keeps the Torrents view available when a qBittorrent session expires and retries with browser credentials', async () => {
+it('keeps the Torrents view available when qBittorrent rejects the server token and offers a retry', async () => {
 	localStorage.setItem('autoRefresh', 'false')
 	localStorage.setItem('qwbVisibleColumns', JSON.stringify(['name']))
 	const fetchMaindata = vi.fn<typeof fetch>()
@@ -88,7 +88,7 @@ it('keeps the Torrents view available when a qBittorrent session expires and ret
 		</MemoryRouter>
 	)
 	const alert = await screen.findByRole('alert')
-	expect(alert.textContent).toContain('sign in through the qBittorrent WebUI')
+	expect(alert.textContent).toContain('qBittorrent API token configured on the QWB server')
 	expect(screen.getByRole('button', { name: 'Settings' })).toBeTruthy()
 	fireEvent.click(screen.getByRole('button', { name: 'Retry connection' }))
 	await screen.findByText('Recovered torrent')

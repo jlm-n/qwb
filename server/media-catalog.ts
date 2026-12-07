@@ -81,13 +81,17 @@ export interface MetadataRefreshResult {
 	error?: string
 }
 
-type MetadataRefreshWork = (force: boolean) => Promise<MetadataRefreshResult>
-const METADATA_SOURCES = ['tmdb', 'tvdb', 'watchlist'] as const
-type MetadataErrors = Partial<Record<(typeof METADATA_SOURCES)[number], string>>
+type MetadataRefreshWork = (force: boolean, maximumAge: number | null) => Promise<MetadataRefreshResult>
+type MetadataRefreshMode = 'due' | 'scheduled' | 'force'
+const METADATA_PROVIDERS = ['tmdb', 'tvdb'] as const
+type MetadataRefreshSource = ProviderName | 'watchlist'
+type MetadataErrors = Partial<Record<MetadataRefreshSource, string>>
+type ProviderRefreshTimes = Record<ProviderName, number | null>
 
 interface MetadataSnapshot {
 	lastRefreshedAt: number | null
 	errors: MetadataErrors
+	providerRefreshedAt?: ProviderRefreshTimes
 }
 
 interface TrackerGroupEvidence {
@@ -110,10 +114,25 @@ const METADATA_TTL = 6 * 60 * 60 * 1000
 const ERROR_RETRY_DELAY = 5 * 60 * 1000
 const CANDIDATE_LIMIT = 12
 
-function metadataFreshness(checkedAt: number | null) {
+function metadataErrors(errors: MetadataErrors, provider?: ProviderName) {
+	const messages = provider === 'tmdb' ? [errors.tmdb, errors.watchlist] : provider === 'tvdb' ? [errors.tvdb] : Object.values(errors)
+	return [...new Set(messages.filter(Boolean))].join(' ') || null
+}
+
+function recordRefreshError(errors: MetadataErrors, source: MetadataRefreshSource, result: MetadataRefreshResult | undefined) {
+	if (result?.checked) {
+		if (result.error) {
+			errors[source] = result.error
+		} else {
+			delete errors[source]
+		}
+	}
+}
+
+function metadataFreshness(checkedAt: number | null, maximumAge = METADATA_TTL) {
 	return {
 		lastRefreshedAt: checkedAt === null ? null : new Date(checkedAt).toISOString(),
-		stale: checkedAt === null || Date.now() >= checkedAt + METADATA_TTL,
+		stale: checkedAt === null || Date.now() >= checkedAt + maximumAge,
 	}
 }
 
@@ -331,7 +350,12 @@ function trackerEpisodeScope(
 	return all.every(({ number }) => number === first.number) ? { season: first.season, episode: first.number } : { season: first.season }
 }
 
-export function createMediaCatalog(database: DatabaseSync, providers: Providers, lookupMovieTmdbId?: MovieTrackerLookup) {
+export function createMediaCatalog(
+	database: DatabaseSync,
+	providers: Providers,
+	lookupMovieTmdbId?: MovieTrackerLookup,
+	refreshIntervals: Partial<Record<ProviderName, number>> = {}
+) {
 	database.exec(`
 		CREATE TABLE IF NOT EXISTS media_matches (
 			entry_key TEXT PRIMARY KEY,
@@ -369,10 +393,23 @@ export function createMediaCatalog(database: DatabaseSync, providers: Providers,
 		INSERT INTO media_metadata_refresh (id, status_json) VALUES (1, ?)
 		ON CONFLICT(id) DO UPDATE SET status_json = excluded.status_json
 	`)
-	const legacyRefresh = [...matches.values()].reduce((latest, { checkedAt }) => Math.max(latest, checkedAt || 0), 0)
-	let metadataSnapshot: MetadataSnapshot = storedRefresh
+	const legacyTimes: ProviderRefreshTimes = { tmdb: null, tvdb: null }
+	let legacyRefresh = 0
+	for (const [key, { checkedAt }] of matches) {
+		const kind = observedMediaKind(key)
+		legacyRefresh = Math.max(legacyRefresh, checkedAt || 0)
+		if (kind && checkedAt) {
+			const provider = PROVIDERS[kind]
+			legacyTimes[provider] = Math.max(legacyTimes[provider] ?? 0, checkedAt)
+		}
+	}
+	const snapshot: MetadataSnapshot = storedRefresh
 		? (JSON.parse(String(storedRefresh.status_json)) as MetadataSnapshot)
-		: { lastRefreshedAt: legacyRefresh || null, errors: {} }
+		: { lastRefreshedAt: legacyRefresh || null, errors: {}, providerRefreshedAt: legacyTimes }
+	let metadataSnapshot = {
+		...snapshot,
+		providerRefreshedAt: snapshot.providerRefreshedAt ?? { tmdb: snapshot.lastRefreshedAt, tvdb: snapshot.lastRefreshedAt },
+	}
 	const storedLanguage = database.prepare('SELECT language FROM media_tvdb_settings WHERE id = 1').get()?.language
 	const saveLanguage = database.prepare(`
 		INSERT INTO media_tvdb_settings (id, language) VALUES (1, ?)
@@ -387,7 +424,7 @@ export function createMediaCatalog(database: DatabaseSync, providers: Providers,
 	const episodeLabels = new Map<string, ReturnType<typeof labeledEpisodeRelease> | null>()
 	const episodeIndexes = new WeakMap<ProviderEpisode[], ReadonlyMap<string, ProviderEpisode>>()
 	const manualChanges = new Map<string, symbol>()
-	const titleRefreshes = new Map<string, Promise<MediaTitleDetail>>()
+	const titleRefreshes = new Map<string, { provider: ProviderName; request: Promise<MediaTitleDetail> }>()
 	const addingShows = new Map<number, Promise<MediaTitleDetail>>()
 	const retryAfter: Partial<Record<ProviderName, number>> = {}
 	const retryGroupAfter = new Map<string, number>()
@@ -403,8 +440,8 @@ export function createMediaCatalog(database: DatabaseSync, providers: Providers,
 	let torrentIndex: ReturnType<typeof indexMediaTorrentFiles> | undefined
 	const candidateIndexes: Partial<Record<MediaKind, ReturnType<typeof indexMediaCandidates>>> = {}
 	let staleTorrentLinks = new Set(identities.evidence.map(({ torrent }) => torrentLinkKey(torrent)))
-	let refreshTask: Promise<unknown> | undefined
-	let queuedRefresh: boolean | undefined
+	const refreshTasks = new Map<ProviderName, Promise<void>>()
+	const queuedRefreshes = new Map<ProviderName, MetadataRefreshMode>()
 	let removingTitle: string | undefined
 	let closed = false
 
@@ -417,29 +454,40 @@ export function createMediaCatalog(database: DatabaseSync, providers: Providers,
 		return !(removedTitles.has(key) || removedTitles.has(canonical))
 	}
 
-	function globalRefreshPending() {
-		return refreshTask !== undefined || queuedRefresh !== undefined
+	function globalRefreshPending(provider?: ProviderName) {
+		return provider ? refreshTasks.has(provider) || queuedRefreshes.has(provider) : refreshTasks.size > 0 || queuedRefreshes.size > 0
 	}
 
-	function refreshStatus(): LibraryRefreshStatus {
-		const { lastRefreshedAt, errors } = metadataSnapshot
-		const freshness = metadataFreshness(lastRefreshedAt)
-		const error = [...new Set(Object.values(errors))].join(' ') || null
-		const hasUnprocessedTitles = [...groups.values()].some(
-			({ key, kind }) => providers[PROVIDERS[kind]] && !matches.has(key) && visibleObservation(kind, key)
-		)
+	function refreshInterval(provider: ProviderName) {
+		return refreshIntervals[provider] ?? METADATA_TTL
+	}
+
+	function refreshStatus(provider?: ProviderName): LibraryRefreshStatus {
+		const { lastRefreshedAt, errors, providerRefreshedAt } = metadataSnapshot
+		const freshness = provider
+			? metadataFreshness(providerRefreshedAt[provider], refreshInterval(provider))
+			: metadataFreshness(lastRefreshedAt)
+		const error = metadataErrors(errors, provider)
+		const hasUnprocessedTitles = [...groups.values()].some(({ key, kind }) => {
+			const source = PROVIDERS[kind]
+			return (!provider || provider === source) && providers[source] && !matches.has(key) && visibleObservation(kind, key)
+		})
 		return {
-			running: globalRefreshPending(),
+			running: globalRefreshPending(provider),
 			lastRefreshedAt: freshness.lastRefreshedAt,
 			stale: Boolean(error) || freshness.stale || hasUnprocessedTitles,
 			error,
 		}
 	}
 
-	function state(): MediaCatalogState {
+	function state(provider?: ProviderName): MediaCatalogState {
 		const { tmdb, tvdb, watchlist } = metadataSnapshot.errors
 		const errors = { tmdb: [tmdb, watchlist].filter(Boolean).join(' ') || undefined, tvdb }
-		return { refreshing: globalRefreshPending(), providers: { tmdb: Boolean(providers.tmdb), tvdb: Boolean(providers.tvdb) }, errors }
+		return {
+			refreshing: globalRefreshPending(provider),
+			providers: { tmdb: Boolean(providers.tmdb), tvdb: Boolean(providers.tvdb) },
+			errors,
+		}
 	}
 
 	function migrateMatch(key: string, kind: MediaKind, match?: Match) {
@@ -1094,7 +1142,7 @@ export function createMediaCatalog(database: DatabaseSync, providers: Providers,
 			!force &&
 			needsPoster(previous) &&
 			!tvdbLanguageChanged(group, previous, language) &&
-			Date.now() < previous.checkedAt + METADATA_TTL
+			Date.now() < previous.checkedAt + refreshInterval(PROVIDERS[group.kind])
 		) {
 			return { ...previous, metadata }
 		}
@@ -1219,7 +1267,11 @@ export function createMediaCatalog(database: DatabaseSync, providers: Providers,
 			return []
 		}
 		const canonical = reuse && identities.get(mediaIdentityKey(kind, metadata.id))
-		if (canonical && (canonical.tvdbLanguage ?? null) === language && Date.now() < canonical.checkedAt + METADATA_TTL) {
+		if (
+			canonical &&
+			(canonical.tvdbLanguage ?? null) === language &&
+			Date.now() < canonical.checkedAt + refreshInterval(PROVIDERS[kind])
+		) {
 			return canonical.episodes
 		}
 		return provider.episodes(...providerTitleArgs(metadata.id, language))
@@ -1256,15 +1308,15 @@ export function createMediaCatalog(database: DatabaseSync, providers: Providers,
 		)
 	}
 
-	function refreshDue(group: MediaGroup, force: boolean, language: string | null) {
+	function refreshDue(group: MediaGroup, mode: MetadataRefreshMode, language: string | null) {
 		const match = observedMatch(group)
-		const lastChecked =
-			match && !needsPoster(match) && !tvdbLanguageChanged(group, match, language) ? match.checkedAt + METADATA_TTL : 0
-		const nextCheck = Math.max(lastChecked, retryGroupAfter.get(group.key) ?? 0)
+		const hasUsableCache = match && !needsPoster(match) && !tvdbLanguageChanged(group, match, language)
+		const freshUntil = mode === 'due' && hasUsableCache ? match.checkedAt + refreshInterval(PROVIDERS[group.kind]) : 0
+		const nextCheck = Math.max(freshUntil, retryGroupAfter.get(group.key) ?? 0)
 		return (
 			!manualChanges.has(group.key) &&
 			visibleObservation(group.kind, group.key) &&
-			(force || Date.now() >= nextCheck) &&
+			(mode === 'force' || Date.now() >= nextCheck) &&
 			(Boolean(match?.metadata) || inventory.readyRoots.has(MEDIA_ROOTS[group.kind]))
 		)
 	}
@@ -1312,26 +1364,26 @@ export function createMediaCatalog(database: DatabaseSync, providers: Providers,
 		return force || Date.now() >= (retryAfter[name] ?? 0) ? providers[name] : undefined
 	}
 
-	function eligibleGroup(group: MediaGroup, checked: Set<number>, force: boolean, language: string | null) {
+	function eligibleGroup(group: MediaGroup, checked: Set<number>, mode: MetadataRefreshMode, language: string | null) {
 		const id = matches.get(group.key)?.metadata?.id
 		return (
-			!closed && languageFor(group.kind) === language && (id === undefined || !checked.has(id)) && refreshDue(group, force, language)
+			!closed && languageFor(group.kind) === language && (id === undefined || !checked.has(id)) && refreshDue(group, mode, language)
 		)
 	}
 
-	async function refreshProvider(kind: MediaKind, force: boolean): Promise<MetadataRefreshResult | undefined> {
-		const provider = enabledRefreshProvider(kind, force)
+	async function refreshProvider(kind: MediaKind, mode: MetadataRefreshMode): Promise<MetadataRefreshResult | undefined> {
+		const provider = enabledRefreshProvider(kind, mode === 'force')
 		if (!provider) {
 			return
 		}
-		const result: MetadataRefreshResult = { checked: force }
+		const result: MetadataRefreshResult = { checked: mode === 'force' }
 		const checked = new Set<number>()
 		const language = languageFor(kind)
 		for (const group of refreshGroups(kind)) {
-			if (!eligibleGroup(group, checked, force, language)) {
+			if (!eligibleGroup(group, checked, mode, language)) {
 				continue
 			}
-			const refreshed = await refreshOne(group, provider, force, language)
+			const refreshed = await refreshOne(group, provider, mode !== 'due', language)
 			result.checked = true
 			result.error ??= refreshed.error
 			if (refreshed.stop || closed) {
@@ -1347,32 +1399,40 @@ export function createMediaCatalog(database: DatabaseSync, providers: Providers,
 		return result
 	}
 
-	function recordRefresh(results: (MetadataRefreshResult | undefined)[]) {
-		if (closed || !results.some((result) => result?.checked)) {
+	function recordRefresh(
+		provider: ProviderName,
+		result: MetadataRefreshResult | undefined,
+		watchlist: MetadataRefreshResult | undefined
+	) {
+		if (closed || !(result?.checked || watchlist?.checked)) {
 			return
 		}
 		const errors = { ...metadataSnapshot.errors }
-		METADATA_SOURCES.forEach((source, index) => {
-			const result = results[index]
-			if (result?.checked) {
-				if (result.error) {
-					errors[source] = result.error
-				} else {
-					delete errors[source]
-				}
-			}
-		})
-		const lastRefreshedAt = Object.keys(errors).length > 0 ? metadataSnapshot.lastRefreshedAt : Date.now()
-		const status = { lastRefreshedAt, errors }
+		recordRefreshError(errors, provider, result)
+		recordRefreshError(errors, 'watchlist', watchlist)
+		const providerRefreshedAt = { ...metadataSnapshot.providerRefreshedAt }
+		if (!metadataErrors(errors, provider)) {
+			providerRefreshedAt[provider] = Date.now()
+		}
+		const enabledTimes = METADATA_PROVIDERS.filter((name) => providers[name])
+			.map((name) => providerRefreshedAt[name])
+			.filter((time) => time !== null)
+		const lastRefreshedAt =
+			enabledTimes.length > 0 && Object.keys(errors).length === 0 ? Math.min(...enabledTimes) : metadataSnapshot.lastRefreshedAt
+		const status = { lastRefreshedAt, errors, providerRefreshedAt }
 		saveRefresh.run(JSON.stringify(status))
 		metadataSnapshot = status
 	}
 
-	function resumeQueuedRefresh() {
-		if (queuedRefresh !== undefined && !refreshTask && titleRefreshes.size === 0) {
-			const force = queuedRefresh
-			queuedRefresh = undefined
-			refresh(force)
+	function titleRefreshPending(provider: ProviderName) {
+		return [...titleRefreshes.values()].some((entry) => entry.provider === provider)
+	}
+
+	function resumeQueuedRefresh(provider: ProviderName) {
+		const mode = queuedRefreshes.get(provider)
+		if (mode && !refreshTasks.has(provider) && !titleRefreshPending(provider)) {
+			queuedRefreshes.delete(provider)
+			startProviderRefresh(provider, mode)
 		}
 	}
 
@@ -1401,7 +1461,7 @@ export function createMediaCatalog(database: DatabaseSync, providers: Providers,
 		const group = getGroup(key)
 		const active = titleRefreshes.get(group.key)
 		if (active) {
-			return active
+			return active.request
 		}
 		const metadata = identities.get(group.key)?.metadata
 		if (!metadata) {
@@ -1410,7 +1470,8 @@ export function createMediaCatalog(database: DatabaseSync, providers: Providers,
 		if (closed) {
 			throw new MediaCatalogError(503, 'The library server is shutting down.')
 		}
-		if (refreshTask) {
+		const provider = PROVIDERS[group.kind]
+		if (refreshTasks.has(provider)) {
 			throw new MediaCatalogError(409, 'Wait for the library metadata refresh to finish.')
 		}
 		if (
@@ -1422,30 +1483,57 @@ export function createMediaCatalog(database: DatabaseSync, providers: Providers,
 		}
 		const request = refreshSelectedMetadata(group, getProvider(group.kind), metadata.id).finally(() => {
 			titleRefreshes.delete(group.key)
-			resumeQueuedRefresh()
+			resumeQueuedRefresh(provider)
 		})
-		titleRefreshes.set(group.key, request)
+		titleRefreshes.set(group.key, { provider, request })
 		return request
 	}
 
-	function refresh(force = false) {
-		if (closed || !(providers.tmdb || providers.tvdb)) {
+	async function refreshMetadata(provider: ProviderName, mode: MetadataRefreshMode) {
+		const kind = provider === 'tmdb' ? 'movie' : 'show'
+		const language = languageFor(kind)
+		const maximumAge = mode === 'scheduled' ? null : refreshInterval(provider)
+		const [result, watchlist] = await Promise.all([
+			refreshProvider(kind, mode),
+			provider === 'tmdb' ? refreshMovieReleases?.(mode === 'force', maximumAge) : undefined,
+		])
+		if (languageFor(kind) === language) {
+			recordRefresh(provider, result, watchlist)
+		}
+	}
+
+	function startProviderRefresh(provider: ProviderName, mode: MetadataRefreshMode) {
+		if (closed || !providers[provider]) {
 			return
 		}
-		if (refreshTask || titleRefreshes.size > 0) {
-			queuedRefresh = force || (queuedRefresh ?? false)
+		if (refreshTasks.has(provider) || titleRefreshPending(provider)) {
+			const queued = queuedRefreshes.get(provider)
+			if (!queued || mode === 'force' || (mode === 'scheduled' && queued === 'due')) {
+				queuedRefreshes.set(provider, mode)
+			}
 			return
 		}
-		const language = tvdbLanguage
-		refreshTask = Promise.all([refreshProvider('movie', force), refreshProvider('show', force), refreshMovieReleases?.(force)])
-			.then(([movies, shows, watchlist]) => recordRefresh([movies, tvdbLanguage === language ? shows : undefined, watchlist]))
+		const request = refreshMetadata(provider, mode)
 			.catch((error: unknown) => {
-				process.stderr.write(`[library metadata] Could not publish refresh: ${String(error)}\n`)
+				process.stderr.write(`[library metadata] Could not publish ${provider.toUpperCase()} refresh: ${String(error)}\n`)
 			})
 			.finally(() => {
-				refreshTask = undefined
-				resumeQueuedRefresh()
+				refreshTasks.delete(provider)
+				resumeQueuedRefresh(provider)
 			})
+		refreshTasks.set(provider, request)
+	}
+
+	function refresh(force = false, provider?: ProviderName) {
+		for (const name of provider ? [provider] : METADATA_PROVIDERS) {
+			startProviderRefresh(name, force ? 'force' : 'due')
+		}
+	}
+
+	function refreshScheduled(provider: ProviderName) {
+		if (!refreshTasks.has(provider)) {
+			startProviderRefresh(provider, refreshIntervals[provider] === undefined ? 'due' : 'scheduled')
+		}
 	}
 
 	function updateEvidence(next: MediaInventory) {
@@ -1525,6 +1613,7 @@ export function createMediaCatalog(database: DatabaseSync, providers: Providers,
 			details.clear()
 		},
 		refresh,
+		refreshScheduled,
 		refreshTitleMetadata,
 		matchMovieFromTrackers,
 		async tvdbLanguages(): Promise<TvdbLanguageSettings> {
@@ -1534,11 +1623,15 @@ export function createMediaCatalog(database: DatabaseSync, providers: Providers,
 		setTvdbLanguage,
 		async close() {
 			closed = true
-			await Promise.all([refreshTask, Promise.allSettled(titleRefreshes.values()), showHeaders.close()])
+			await Promise.all([
+				...refreshTasks.values(),
+				Promise.allSettled([...titleRefreshes.values()].map(({ request }) => request)),
+				showHeaders.close(),
+			])
 		},
 		titles(kind: MediaKind, today = new Date().toISOString().slice(0, 10)): MediaTitlesResponse {
 			return {
-				...state(),
+				...state(PROVIDERS[kind]),
 				titles: [...catalogGroups.values()]
 					.filter((group) => group.kind === kind)
 					.map((group) => {
@@ -1591,7 +1684,7 @@ export function createMediaCatalog(database: DatabaseSync, providers: Providers,
 					}
 				}
 			}
-			return { ...state(), episodes }
+			return { ...state('tvdb'), episodes }
 		},
 		async candidates(key: string, query?: string) {
 			const group = getGroup(key)

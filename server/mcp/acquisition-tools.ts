@@ -16,6 +16,10 @@ const target = z.discriminatedUnion('kind', [
 		movieKey: mediaKey.optional().describe('Matched library title key. Provide it to use the movie’s library destination.'),
 	}),
 	z.object({
+		kind: z.literal('show'),
+		showKey: mediaKey.describe('Matched TV show key from the library catalog. Searches for complete series packs.'),
+	}),
+	z.object({
 		kind: z.literal('episode'),
 		showKey: mediaKey.describe('Matched TV show key from the library catalog.'),
 		episodeId: positiveId.describe('Episode ID from the show detail or calendar.'),
@@ -82,7 +86,7 @@ export function registerAcquisitionTools(server: McpServer, client: QwbClient) {
 	registerQwbTool(
 		server,
 		'qwb_search_trackers',
-		'Search configured trackers for a library movie, episode, season, file or folder, or search for a cross-seed of a completed torrent. Returns release IDs and optional per-tracker continuation IDs. Cross-seed search excludes trackers already associated with the completed release.',
+		'Search configured trackers for a library movie, complete TV series, episode, season, file or folder, or search for a cross-seed of a completed torrent. Returns release IDs and optional per-tracker continuation IDs. Cross-seed search excludes trackers already associated with the completed release.',
 		z.object({
 			target,
 			query: z
@@ -139,7 +143,7 @@ export function registerAcquisitionTools(server: McpServer, client: QwbClient) {
 	registerQwbTool(
 		server,
 		'qwb_preview_torrent_add',
-		'Inspect the save path, file paths, and safety warnings for a movie, episode, or cross-seed release before confirming the addition. Cross-seeds require this preview so QWB can verify the existing source files.',
+		'Inspect the save path, file paths, and safety warnings for an episode or cross-seed release before confirming the addition. Cross-seeds require this preview so QWB can verify the existing source files.',
 		z.object({ resultId: opaqueId.describe('Release ID from tracker search.') }),
 		async (body) => client.library('/media/add-previews', { method: 'POST', body }),
 		externalRead

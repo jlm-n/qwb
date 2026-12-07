@@ -1,4 +1,4 @@
-import { useServerBaseUrl } from '@/hooks/useServerBaseUrl'
+import { qwbFetch } from './qwbFetch.ts'
 import { useCallback, useState } from 'react'
 
 export interface QBittorrentAddTorrentCommonInput {
@@ -41,43 +41,39 @@ function appendFiles(files: FileList | undefined, formData: FormData) {
 export function useAddTorrents(): [(input: QBittorrentAddTorrentsInput) => Promise<void>, boolean, Error | null] {
 	const [isLoading, setIsLoading] = useState(false)
 	const [error, setError] = useState<Error | null>(null)
-	const [serverBaseUrl] = useServerBaseUrl()
 
-	const addTorrents = useCallback(
-		async (input: QBittorrentAddTorrentsInput) => {
-			setIsLoading(true)
+	const addTorrents = useCallback(async (input: QBittorrentAddTorrentsInput) => {
+		setIsLoading(true)
 
-			const formData = new FormData()
-			if ('urls' in input) {
-				formData.append('urls', input.urls.join('\n'))
+		const formData = new FormData()
+		if ('urls' in input) {
+			formData.append('urls', input.urls.join('\n'))
+		}
+		if ('torrents' in input) {
+			appendFiles(input.torrents, formData)
+		}
+		if ('tags' in input && input.tags) {
+			formData.append('tags', input.tags.join(','))
+		}
+		for (const key in input) {
+			if (['urls', 'torrents', 'tags'].includes(key)) {
+				continue
 			}
-			if ('torrents' in input) {
-				appendFiles(input.torrents, formData)
-			}
-			if ('tags' in input && input.tags) {
-				formData.append('tags', input.tags.join(','))
-			}
-			for (const key in input) {
-				if (['urls', 'torrents', 'tags'].includes(key)) {
-					continue
-				}
-				formData.append(key, String(input[key as keyof typeof input]))
-			}
+			formData.append(key, String(input[key as keyof typeof input]))
+		}
 
-			try {
-				await fetch(`${serverBaseUrl}/api/v2/torrents/add`, {
-					method: 'POST',
-					credentials: 'include',
-					body: formData,
-				})
-			} catch (e) {
-				setError(e as Error)
-			} finally {
-				setIsLoading(false)
-			}
-		},
-		[serverBaseUrl]
-	)
+		try {
+			await qwbFetch('/api/v2/torrents/add', {
+				method: 'POST',
+				credentials: 'include',
+				body: formData,
+			})
+		} catch (e) {
+			setError(e as Error)
+		} finally {
+			setIsLoading(false)
+		}
+	}, [])
 
 	return [addTorrents, isLoading, error]
 }

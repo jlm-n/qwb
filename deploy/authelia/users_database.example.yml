@@ -1,8 +1,0 @@
-users:
-  qwb-admin:
-    disabled: true
-    displayname: 'QWB Administrator'
-    password: 'REPLACE_WITH_YOUR_ARGON2ID_DIGEST'
-    email: 'replace-me@example.net'
-    groups:
-      - 'qwb-admins'

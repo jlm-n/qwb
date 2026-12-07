@@ -2,8 +2,6 @@ import type { Selection } from '@heroui/react'
 import { createContext } from 'react'
 
 interface SettingsContextType {
-	serverBaseUrl: string
-	setServerBaseUrl: (value: string) => void
 	torrentListRefreshRate: number
 	setTorrentListRefreshRate: (value: number) => void
 	torrentPropertiesRefreshRate: number

@@ -1,0 +1,131 @@
+import { qwbFetch } from '@/api/qwbFetch'
+import App from '@/App'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import type { ReactNode } from 'react'
+import { MemoryRouter } from 'react-router-dom'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { AccountPage, EnrollPage } from './auth.tsx'
+
+const auth = vi.hoisted(() => ({
+	useSession: vi.fn(),
+	signIn: { passkey: vi.fn(), username: vi.fn() },
+	passkey: { addPasskey: vi.fn() },
+	signOut: vi.fn(),
+}))
+vi.mock('@/lib/authClient', () => ({ authClient: auth }))
+
+const refetch = vi.fn(async () => undefined)
+const invitation = 'invitation-fixture'
+
+function renderAt(path: string, page: ReactNode) {
+	return render(<MemoryRouter initialEntries={[path]}>{page}</MemoryRouter>)
+}
+
+function signInAs(role: 'admin' | 'member') {
+	auth.useSession.mockReturnValue({ data: { user: { username: 'qwb-user', role } }, isPending: false, error: null, refetch })
+}
+
+beforeEach(() => {
+	auth.useSession.mockReturnValue({ data: null, isPending: false, error: null, refetch })
+	auth.passkey.addPasskey.mockResolvedValue({ error: null })
+	auth.signIn.passkey.mockResolvedValue({ error: null })
+})
+
+afterEach(() => {
+	cleanup()
+	vi.resetAllMocks()
+	vi.unstubAllGlobals()
+})
+
+it('gates private library routes before reading torrent or media data', async () => {
+	const request = vi.fn()
+	vi.stubGlobal('fetch', request)
+	renderAt('/library/files', <App />)
+	await screen.findByRole('heading', { name: 'Sign in to QWB' })
+	const passkey = screen.getByRole('button', { name: 'Sign in with a passkey' })
+	fireEvent.click(passkey)
+	await waitFor(() => expect(auth.signIn.passkey).toHaveBeenCalledOnce())
+	expect(request).not.toHaveBeenCalled()
+})
+
+it.each(['/login', '/library/files', `/enroll?token=${invitation}`])('shows session diagnostics and a retry at %s', async (path) => {
+	const message = 'Open QWB at http://127.0.0.1:5173.'
+	auth.useSession.mockReturnValue({ data: null, isPending: false, error: { code: 'WRONG_ORIGIN', message }, refetch })
+	renderAt(path, <App />)
+	expect((await screen.findByRole('alert')).textContent).toBe(message)
+	fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+	expect(refetch).toHaveBeenCalledOnce()
+})
+
+it('exchanges the invitation in a POST before starting passkey registration', async () => {
+	const request = vi.fn().mockResolvedValue(Response.json({ ok: true }))
+	vi.stubGlobal('fetch', request)
+	renderAt(`/enroll?token=${invitation}`, <EnrollPage />)
+	fireEvent.click(screen.getByRole('button', { name: 'Create your passkey' }))
+	await waitFor(() => expect(auth.passkey.addPasskey).toHaveBeenCalledExactlyOnceWith({ createSession: true }))
+	expect(request).toHaveBeenCalledExactlyOnceWith('/api/auth/qwb/enrollment', {
+		method: 'POST',
+		credentials: 'same-origin',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ token: invitation }),
+	})
+})
+
+it('revalidates the browser session when the protected API returns 401', async () => {
+	signInAs('member')
+	const request = vi
+		.fn()
+		.mockImplementation((input) =>
+			String(input).endsWith('/api/library/v1/status')
+				? Promise.resolve(Response.json({ roots: [], scanning: false, torrentInventory: 'ready' }))
+				: Promise.resolve(new Response(null, { status: 401 }))
+		)
+	vi.stubGlobal('fetch', request)
+	renderAt('/account', <App />)
+	await screen.findByRole('heading', { name: 'Account' })
+	await qwbFetch('/api/v2/torrents/info')
+	await waitFor(() => expect(refetch).toHaveBeenCalledOnce())
+})
+
+it('stays on enrollment with guidance when an invitation has expired', async () => {
+	vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 400 })))
+	renderAt(`/enroll?token=${invitation}`, <EnrollPage />)
+	fireEvent.click(screen.getByRole('button', { name: 'Create your passkey' }))
+	expect((await screen.findByRole('alert')).textContent).toContain('Ask your administrator for a new link')
+	expect(auth.passkey.addPasskey).not.toHaveBeenCalled()
+})
+
+it('asks the current user to sign out before accepting a new invitation', () => {
+	signInAs('admin')
+	const request = vi.fn()
+	vi.stubGlobal('fetch', request)
+	renderAt(`/enroll?token=${invitation}`, <EnrollPage />)
+	expect(screen.getByRole('button', { name: 'Sign out to accept invitation' })).toBeTruthy()
+	expect(screen.queryByRole('button', { name: 'Create your passkey' })).toBeNull()
+	expect(request).not.toHaveBeenCalled()
+})
+
+it('lets the administrator generate an invitation link with the token in the URL fragment', async () => {
+	signInAs('admin')
+	const request = vi.fn().mockResolvedValue(Response.json({ token: invitation, expiresAt: '2026-01-01T10:00:00Z' }))
+	vi.stubGlobal('fetch', request)
+	renderAt('/account', <AccountPage />)
+	const username = screen.getByLabelText('Invitee username')
+	fireEvent.change(username, { target: { value: 'friend' } })
+	fireEvent.submit(username.closest('form') as HTMLFormElement)
+	const link = (await screen.findByLabelText('Invitation link')) as HTMLInputElement
+	expect(new URL(link.value).hash).toBe(`#/enroll?token=${invitation}`)
+	expect(request).toHaveBeenCalledExactlyOnceWith('/api/auth/qwb/invitations', {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ username: 'friend' }),
+	})
+})
+
+it('offers passkeys and sign-out without invitation administration for ordinary users', () => {
+	signInAs('member')
+	renderAt('/account', <AccountPage />)
+	expect(screen.getByRole('button', { name: 'Add a passkey' })).toBeTruthy()
+	expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy()
+	expect(screen.queryByRole('button', { name: 'Create invitation' })).toBeNull()
+})

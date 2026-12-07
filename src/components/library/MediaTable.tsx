@@ -5,6 +5,10 @@ import { useTablePageSize } from '@/hooks/useTablePageSize'
 import { compileSearchPattern } from '@/lib/search'
 import {
 	Button,
+	Dropdown,
+	DropdownItem,
+	DropdownMenu,
+	DropdownTrigger,
 	type Selection,
 	type SortDescriptor,
 	Spinner,
@@ -29,7 +33,18 @@ export interface MediaColumn<Row> {
 	sort?: (row: Row) => string | number | null
 	sortable?: boolean
 	rowHeader?: boolean
+	compact?: { span?: 'half' | 'full'; showLabel?: boolean }
 }
+
+const compactTableSlots = {
+	table: 'max-md:block max-md:w-full',
+	thead: 'max-md:hidden',
+	tbody: 'max-md:flex max-md:flex-col max-md:gap-2 max-md:after:hidden',
+	tr: 'max-md:grid max-md:min-w-0 max-md:grid-cols-[minmax(0,1.15fr)_repeat(3,minmax(0,1fr))] max-md:items-start max-md:gap-x-2 max-md:gap-y-2 max-md:rounded-medium max-md:border max-md:border-divider max-md:px-2 max-md:py-2',
+	td: 'max-md:min-w-0 max-md:p-0 max-md:before:hidden max-md:[overflow-wrap:anywhere]',
+	emptyWrapper: 'max-md:block max-md:w-full max-md:py-4',
+}
+const compactColumnSpan = { half: 'max-md:col-span-2', full: 'max-md:col-span-full' }
 
 function compareValues(a: string | number | null, b: string | number | null, order: 1 | -1) {
 	if (a === null) {
@@ -72,6 +87,17 @@ function columnSizing(column: string, fillColumn: string | undefined) {
 		return ''
 	}
 	return column === fillColumn ? 'min-w-40 [overflow-wrap:anywhere]' : 'w-px whitespace-nowrap px-2'
+}
+
+function renderMediaCell<Row>(column: MediaColumn<Row>, row: Row, fillColumn: string | undefined, compactCards: boolean) {
+	const compact = compactCards ? column.compact : undefined
+	const span = compact?.span ? compactColumnSpan[compact.span] : ''
+	return (
+		<TableCell key={column.key} className={`text-small ${columnSizing(column.key, fillColumn)} ${span}`}>
+			{compact?.showLabel && <span className="block text-tiny text-default-600 md:hidden">{column.label}</span>}
+			{column.cell(row)}
+		</TableCell>
+	)
 }
 
 function isSearch(value: unknown): value is string {
@@ -204,6 +230,71 @@ function tableControls(controls: ReactNode, jumpLabel: string | undefined, canJu
 	)
 }
 
+function renderToolbar(search: ReactNode, controls: ReactNode, mobileSort: ReactNode) {
+	if (!(search || controls || mobileSort)) {
+		return null
+	}
+	return (
+		<div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+			{search}
+			{controls}
+			{mobileSort}
+		</div>
+	)
+}
+
+const sortDirections = ['ascending', 'descending'] as const
+
+function CompactTableSort<Row>({
+	label,
+	columns,
+	sort,
+	onSort,
+}: {
+	label: string
+	columns: MediaColumn<Row>[]
+	sort: SortDescriptor | undefined
+	onSort: (descriptor: SortDescriptor) => void
+}) {
+	const options = columns
+		.filter((column) => column.sort || column.sortable)
+		.flatMap((column) =>
+			sortDirections.map((direction) => ({
+				key: `${column.key}:${direction}`,
+				label: `${column.label} ${direction}`,
+				column: column.key,
+				direction,
+			}))
+		)
+	if (options.length === 0) {
+		return null
+	}
+	const sortLabel = `Sort ${label.toLocaleLowerCase()}`
+	return (
+		<Dropdown placement="bottom-end">
+			<DropdownTrigger>
+				<Button aria-label={sortLabel} className="shrink-0 md:hidden" variant="flat">
+					Sort
+				</Button>
+			</DropdownTrigger>
+			<DropdownMenu
+				aria-label={sortLabel}
+				items={options}
+				selectionMode="single"
+				selectedKeys={sort ? [`${sort.column}:${sort.direction}`] : []}
+				onAction={(key) => {
+					const option = options.find((entry) => entry.key === key)
+					if (option) {
+						onSort({ column: option.column, direction: option.direction })
+					}
+				}}
+			>
+				{(option) => <DropdownItem key={option.key}>{option.label}</DropdownItem>}
+			</DropdownMenu>
+		</Dropdown>
+	)
+}
+
 type RowJump<Row> = { label: string; find: (rows: readonly Row[]) => Row | undefined }
 
 type MediaTableProps<Row> = {
@@ -214,6 +305,7 @@ type MediaTableProps<Row> = {
 	measureRow?: (row: Row) => boolean
 	fillViewport?: boolean
 	fillColumn?: string
+	compactCards?: boolean
 	searchLabel?: string
 	searchFields?: (row: Row) => string[]
 	pageSearch?: boolean
@@ -235,6 +327,7 @@ export function MediaTable<Row>({
 	measureRow,
 	fillViewport = false,
 	fillColumn,
+	compactCards = false,
 	searchLabel,
 	searchFields,
 	pageSearch = false,
@@ -276,12 +369,26 @@ export function MediaTable<Row>({
 		rowJump?.find
 	)
 	const layout = tableLayout(fillViewport, paginate, viewportHeight)
+	const tableClasses = compactCards
+		? { ...layout.slots, ...compactTableSlots, wrapper: `${layout.slots.wrapper} max-md:border-0 max-md:bg-transparent max-md:p-0` }
+		: layout.slots
 	const toolbar = tableControls(controls, rowJump?.label, canJump, jump)
+	const sortDescriptor = remote?.sort ?? sort
+	function changeSort(descriptor: SortDescriptor) {
+		resetTableScroll(pagination.tableRef)
+		if (remote) {
+			remote.onSortChange(descriptor)
+		} else {
+			setSort(descriptor)
+			resetPage()
+		}
+	}
 	const searchInput = searchLabel && (
 		<SearchInput
 			label={searchLabel}
 			value={search}
 			error={error}
+			compact={compactCards}
 			onChange={(value) => {
 				resetTableScroll(pagination.tableRef)
 				setSearch(value)
@@ -293,11 +400,10 @@ export function MediaTable<Row>({
 	return (
 		<div data-library-table="" {...layout.area}>
 			{pageSearch && searchInput && <PageSearch>{searchInput}</PageSearch>}
-			{((!pageSearch && searchInput) || toolbar) && (
-				<div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
-					{!pageSearch && searchInput}
-					{toolbar}
-				</div>
+			{renderToolbar(
+				!pageSearch && searchInput,
+				toolbar,
+				compactCards && <CompactTableSort label={label} columns={columns} sort={sortDescriptor} onSort={changeSort} />
 			)}
 			<Table
 				ref={pagination.tableRef}
@@ -305,17 +411,9 @@ export function MediaTable<Row>({
 				isStriped={true}
 				isHeaderSticky={true}
 				color="primary"
-				classNames={layout.slots}
-				sortDescriptor={remote?.sort ?? sort}
-				onSortChange={(descriptor) => {
-					resetTableScroll(pagination.tableRef)
-					if (remote) {
-						remote.onSortChange(descriptor)
-					} else {
-						setSort(descriptor)
-						resetPage()
-					}
-				}}
+				classNames={tableClasses}
+				sortDescriptor={sortDescriptor}
+				onSortChange={changeSort}
 			>
 				<TableHeader>
 					{columns.map((column) => (
@@ -345,11 +443,7 @@ export function MediaTable<Row>({
 								className={isJumpTarget ? 'bg-primary/10' : undefined}
 								onContextMenu={onRowContextMenu ? (event) => onRowContextMenu(row, event) : undefined}
 							>
-								{columns.map((column) => (
-									<TableCell key={column.key} className={`text-small ${columnSizing(column.key, fillColumn)}`}>
-										{column.cell(row)}
-									</TableCell>
-								))}
+								{columns.map((column) => renderMediaCell(column, row, fillColumn, compactCards))}
 							</TableRow>
 						)
 					})}
@@ -358,6 +452,7 @@ export function MediaTable<Row>({
 			{paginate && (
 				<TablePagination
 					ariaLabel={`${label} pages`}
+					compactOnMobile={compactCards}
 					page={pagination.page}
 					pages={pagination.pages}
 					onPageChange={(page) => {

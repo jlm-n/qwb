@@ -123,10 +123,11 @@ const temporaryDirectories: string[] = []
 function open(
 	catalogProviders: ReturnType<typeof createMediaProviders>,
 	path = ':memory:',
-	lookupMovieTmdbId?: (source: MovieTrackerSource) => Promise<number | undefined>
+	lookupMovieTmdbId?: (source: MovieTrackerSource) => Promise<number | undefined>,
+	refreshIntervals?: Parameters<typeof createMediaCatalog>[3]
 ) {
 	const database = new DatabaseSync(path)
-	const catalog = createMediaCatalog(database, catalogProviders, lookupMovieTmdbId)
+	const catalog = createMediaCatalog(database, catalogProviders, lookupMovieTmdbId, refreshIntervals)
 	databases.push(database)
 	catalogs.push(catalog)
 	return { database, catalog }
@@ -1374,6 +1375,187 @@ describe('media catalog', () => {
 			error: 'TMDB watchlist returned HTTP 503.',
 		})
 		await watchlist.close()
+	})
+
+	it('keeps separate provider refresh times and errors when reopening a legacy snapshot', async () => {
+		vi.useFakeTimers({ toFake: ['Date'] })
+		vi.setSystemTime(new Date('2026-12-03T08:00:00Z'))
+		const mock = providers()
+		const { catalog: initial, database } = open(mock)
+		const legacyTime = new Date(Date.now()).toISOString()
+		database
+			.prepare('INSERT INTO media_metadata_refresh (id, status_json) VALUES (1, ?)')
+			.run(JSON.stringify({ lastRefreshedAt: Date.now(), errors: {} }))
+		await initial.close()
+		const inventory = { ...data(), refreshMetadata: false }
+		const catalog = createMediaCatalog(database, mock)
+		catalogs.push(catalog)
+		catalog.update(inventory)
+		expect(catalog.refreshStatus('tvdb').lastRefreshedAt).toBe(legacyTime)
+		expect(catalog.refreshStatus('tmdb').lastRefreshedAt).toBe(legacyTime)
+
+		vi.setSystemTime(new Date('2026-12-03T09:00:00Z'))
+		const refreshWatchlist = vi.fn<() => Promise<{ checked: boolean }>>().mockResolvedValue({ checked: true })
+		catalog.setMovieReleaseRefresh(refreshWatchlist)
+		catalog.refresh(true, 'tmdb')
+		await settle(catalog)
+		const tmdbTime = catalog.refreshStatus('tmdb').lastRefreshedAt
+		expect(tmdbTime?.slice(0, 19)).toBe('2026-12-03T09:00:00')
+		expect(refreshWatchlist).toHaveBeenCalledExactlyOnceWith(true, 6 * 60 * 60 * 1000)
+		expect(mock.tmdb.search).toHaveBeenCalledTimes(1)
+		expect(mock.tvdb.search).not.toHaveBeenCalled()
+
+		vi.setSystemTime(new Date('2026-12-03T10:00:00Z'))
+		mock.tvdb.episodes.mockRejectedValueOnce(new MediaProviderError('TVDB', 503))
+		catalog.refresh(true, 'tvdb')
+		await settle(catalog)
+		expect(mock.tvdb.search).toHaveBeenCalledTimes(1)
+		expect(mock.tmdb.search).toHaveBeenCalledTimes(1)
+		expect(refreshWatchlist).toHaveBeenCalledTimes(1)
+		await catalog.close()
+
+		const reopened = createMediaCatalog(database, mock)
+		catalogs.push(reopened)
+		reopened.update(inventory)
+		expect(reopened.refreshStatus('tmdb')).toEqual({ running: false, lastRefreshedAt: tmdbTime, stale: false, error: null })
+		expect(reopened.refreshStatus('tvdb')).toEqual({
+			running: false,
+			lastRefreshedAt: legacyTime,
+			stale: true,
+			error: 'TVDB returned HTTP 503.',
+		})
+	})
+
+	it('lets TMDB refresh while a TVDB title refresh queues a full TVDB refresh', async () => {
+		const mock = providers()
+		const { catalog } = open(mock)
+		catalog.update(data())
+		await settle(catalog)
+		vi.clearAllMocks()
+
+		let resolveTitle: ((value: ProviderEpisode[]) => void) | undefined
+		const pendingTitle = new Promise<ProviderEpisode[]>((resolve) => {
+			resolveTitle = resolve
+		})
+		let resolveProvider: ((value: ProviderEpisode[]) => void) | undefined
+		const pendingProvider = new Promise<ProviderEpisode[]>((resolve) => {
+			resolveProvider = resolve
+		})
+		mock.tvdb.episodes.mockReturnValueOnce(pendingTitle).mockReturnValueOnce(pendingProvider)
+		const scoped = catalog.refreshTitleMetadata('tvdb_67')
+		try {
+			catalog.refresh(true, 'tvdb')
+			catalog.refresh(false, 'tvdb')
+			expect(catalog.refreshStatus('tvdb').running).toBe(true)
+			expect(catalog.refreshStatus('tmdb').running).toBe(false)
+			expect(catalog.titles('show').refreshing).toBe(true)
+			expect(catalog.calendar(null, null).refreshing).toBe(true)
+			expect(catalog.titles('movie').refreshing).toBe(false)
+			catalog.refresh(true, 'tmdb')
+			await vi.waitUntil(() => !catalog.refreshStatus('tmdb').running)
+			expect(catalog.refreshStatus('tvdb').running).toBe(true)
+			expect(mock.tmdb.title).toHaveBeenCalledExactlyOnceWith(movie.id)
+			expect(mock.tvdb.episodes).toHaveBeenCalledExactlyOnceWith(show.id)
+
+			resolveTitle?.(episodes)
+			await scoped
+			await vi.waitFor(() => expect(mock.tvdb.episodes).toHaveBeenCalledTimes(2))
+			expect(catalog.refreshStatus('tvdb').running).toBe(true)
+			expect(() => catalog.refreshTitleMetadata('tvdb_67')).toThrow('Wait for the library metadata refresh to finish.')
+			await expect(catalog.refreshTitleMetadata('tmdb_21')).resolves.toMatchObject({ title: { metadata: movie } })
+		} finally {
+			resolveTitle?.(episodes)
+			resolveProvider?.(episodes)
+		}
+		await settle(catalog)
+		expect(mock.tvdb.episodes).toHaveBeenCalledTimes(2)
+	})
+
+	it('uses separate automatic freshness windows for shows, movies, and watchlist releases', async () => {
+		vi.useFakeTimers({ toFake: ['Date'] })
+		vi.setSystemTime(new Date('2026-12-03T08:00:00Z'))
+		const mock = providers()
+		const loadRelease = vi
+			.fn<(id: number) => Promise<{ metadata: MediaCandidate; releaseDate: string }>>()
+			.mockResolvedValueOnce({ metadata: movie, releaseDate: '2026-12-10' })
+			.mockResolvedValue({ metadata: movie, releaseDate: '2026-12-11' })
+		const tmdb = { ...mock.tmdb, movieRelease: loadRelease }
+		const hour = 60 * 60 * 1000
+		const { catalog, database } = open({ ...mock, tmdb }, ':memory:', undefined, { tvdb: hour, tmdb: 8 * hour })
+		const watchlist = createMovieWatchlist(database, tmdb, catalog)
+		await watchlist.add(movie.id)
+		catalog.update(data())
+		await settle(catalog)
+		vi.clearAllMocks()
+
+		vi.setSystemTime(new Date('2026-12-03T08:30:00Z'))
+		catalog.refresh(false, 'tvdb')
+		await settle(catalog)
+		expect(mock.tvdb.episodes).not.toHaveBeenCalled()
+
+		vi.setSystemTime(new Date('2026-12-03T09:05:00Z'))
+		expect(catalog.refreshStatus('tvdb').stale).toBe(true)
+		expect(catalog.refreshStatus('tmdb').stale).toBe(false)
+		catalog.refresh(false, 'tvdb')
+		await settle(catalog)
+		expect(mock.tvdb.episodes).toHaveBeenCalledExactlyOnceWith(show.id)
+
+		vi.setSystemTime(new Date('2026-12-03T15:00:00Z'))
+		catalog.refresh(false, 'tmdb')
+		await settle(catalog)
+		expect(mock.tmdb.title).not.toHaveBeenCalled()
+		expect(loadRelease).not.toHaveBeenCalled()
+
+		vi.setSystemTime(new Date('2026-12-03T16:05:00Z'))
+		catalog.refresh(false, 'tmdb')
+		await settle(catalog)
+		expect(mock.tmdb.title).toHaveBeenCalledExactlyOnceWith(movie.id)
+		expect(loadRelease).toHaveBeenCalledExactlyOnceWith(movie.id)
+		expect(watchlist.list([]).movies).toMatchObject([{ releaseDate: '2026-12-11' }])
+		catalog.refreshScheduled('tmdb')
+		await settle(catalog)
+		expect(mock.tmdb.title).toHaveBeenCalledTimes(2)
+		expect(loadRelease).toHaveBeenCalledTimes(2)
+		expect(mock.tvdb.episodes).toHaveBeenCalledExactlyOnceWith(show.id)
+		await watchlist.close()
+	})
+
+	it('runs custom scheduled refreshes for fresh titles without duplicating running work or bypassing provider backoff', async () => {
+		const mock = providers()
+		const { catalog } = open(mock, ':memory:', undefined, { tvdb: 60 * 60 * 1000 })
+		catalog.update(data())
+		await settle(catalog)
+		vi.clearAllMocks()
+		let resolveEpisodes: ((value: ProviderEpisode[]) => void) | undefined
+		const pendingEpisodes = new Promise<ProviderEpisode[]>((resolve) => {
+			resolveEpisodes = resolve
+		})
+		mock.tvdb.episodes.mockReturnValueOnce(pendingEpisodes)
+		try {
+			expect(catalog.refreshStatus('tvdb').stale).toBe(false)
+			catalog.refreshScheduled('tvdb')
+			await vi.waitFor(() => expect(mock.tvdb.episodes).toHaveBeenCalledExactlyOnceWith(show.id))
+			catalog.refreshScheduled('tvdb')
+		} finally {
+			resolveEpisodes?.(episodes)
+		}
+		await settle(catalog)
+		expect(mock.tvdb.episodes).toHaveBeenCalledExactlyOnceWith(show.id)
+
+		mock.tvdb.episodes.mockRejectedValueOnce(new MediaProviderError('TVDB', 503))
+		catalog.refreshScheduled('tvdb')
+		await settle(catalog)
+		catalog.refreshScheduled('tvdb')
+		catalog.refreshScheduled('tmdb')
+		await settle(catalog)
+		expect(mock.tvdb.episodes).toHaveBeenCalledTimes(2)
+		expect(mock.tmdb.title).not.toHaveBeenCalled()
+		expect(catalog.refreshStatus('tvdb').error).toBe('TVDB returned HTTP 503.')
+
+		catalog.refresh(true, 'tvdb')
+		await settle(catalog)
+		expect(mock.tvdb.episodes).toHaveBeenCalledTimes(3)
+		expect(catalog.refreshStatus('tvdb').error).toBeNull()
 	})
 
 	it('displays saved file and torrent states for cached incomplete observations', async () => {

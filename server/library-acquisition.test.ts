@@ -28,7 +28,9 @@ const sourceId = 'b'.repeat(40)
 const resultName = 'Fixture.Feature.2027.1080p-GROUP'
 const movie = { id: 77, title: 'Fixture Feature', release_date: '2027-02-04' }
 const manifestFile = `${resultName}.mkv`
-const expectedSavePath = '/remote/movies/Fixture Feature (2027)'
+const flatMoviePath = 'Actual.Movie.Video.mkv'
+const torrentMovieName = 'Fixture Feature (2027) [WEB-DL].mkv'
+const flatMovieSavePath = '/remote/movies/Fixture.Feature.2027.WEB-DL'
 const defaultSavePath = '/downloads/default'
 const temporaryDownloadPath = '/downloads/incomplete'
 const originalMember = `${resultName}/Video/${manifestFile}`
@@ -225,8 +227,10 @@ describe('Library acquisition API', () => {
 		target: Extract<TrackerTargetRef, { kind: 'file' | 'folder' | 'movie' }>
 		localFile: string
 		query?: string
-		destination?: string
+		destination: string
 		preferredFolder?: string
+		torrentName?: string
+		member?: string
 	}>([
 		{
 			target: { kind: 'folder', root: 'tvshows', path: 'Fixture Series/Season 1' },
@@ -249,26 +253,32 @@ describe('Library acquisition API', () => {
 		{
 			target: { kind: 'movie', tmdbId: 77 },
 			localFile: 'Fixture Feature (2027)/Fixture.Feature.2027.mkv',
+			torrentName: torrentMovieName,
+			member: flatMoviePath,
+			destination: flatMovieSavePath,
 		},
 		{
 			target: { kind: 'movie', tmdbId: 77, movieKey: 'tmdb_77' },
 			localFile: 'Fixture Feature (2027)/Fixture.Feature.2027.mkv',
-			destination: '/remote/movies/Fixture Feature (2027)',
+			destination: '/remote/movies',
 		},
 		{
 			target: { kind: 'movie', tmdbId: 77, movieKey: 'tmdb_77' },
 			localFile: 'Original Edition/Fixture.Feature.2027.mkv',
 			preferredFolder: 'Preferred Edition',
-			destination: '/remote/movies/Preferred Edition',
+			torrentName: torrentMovieName,
+			member: flatMoviePath,
+			destination: flatMovieSavePath,
 		},
 		{
 			target: { kind: 'movie', tmdbId: 77, movieKey: 'tmdb_77' },
 			localFile: 'Fixture.Feature.2027.mkv',
-			destination: '/remote/movies',
+			member: flatMoviePath,
+			destination: '/remote/movies/Actual.Movie.Video',
 		},
 	])(
 		'adds a $target.kind result stopped with its original layout from $localFile',
-		async ({ target, localFile, query, destination, preferredFolder }) => {
+		async ({ target, localFile, query, destination, preferredFolder, torrentName, member = originalMember }) => {
 			const localRoot = join(scratch, target.kind === 'movie' ? 'movies' : target.root)
 			await mkdir(join(localRoot, dirname(localFile)), { recursive: true })
 			await writeFile(join(localRoot, localFile), 'indexed file')
@@ -279,18 +289,17 @@ describe('Library acquisition API', () => {
 			let installedPath: string | undefined
 			let locationSet = false
 			const observedPaths: { path: string; locationSet: boolean }[] = []
-			const sharedDirectory = destination ?? defaultSavePath
 			function torrentInfo(hash: string | null) {
 				if (hash === null) {
 					return Response.json([
 						{
 							hash: sourceId,
 							name: 'Existing torrent',
-							save_path: sharedDirectory,
+							save_path: destination,
 							download_path: '',
-							content_path: `${sharedDirectory}/${originalMember}`,
-							root_path: `${sharedDirectory}/${resultName}`,
-							files: [{ index: 0, name: originalMember, size: 12_345, priority: 1, progress: 1 }],
+							content_path: `${destination}/${member}`,
+							root_path: `${destination}/${resultName}`,
+							files: [{ index: 0, name: member, size: 12_345, priority: 1, progress: 1 }],
 						},
 					])
 				}
@@ -302,10 +311,10 @@ describe('Library acquisition API', () => {
 					{
 						hash: torrentId,
 						save_path: installedPath,
-						download_path: destination ? '' : temporaryDownloadPath,
-						auto_tmm: !destination,
+						download_path: '',
+						auto_tmm: false,
 						state: 'stoppedDL',
-						files: [{ name: originalMember }],
+						files: [{ name: member }],
 					},
 				])
 			}
@@ -331,13 +340,13 @@ describe('Library acquisition API', () => {
 					case `/torrents/download/42.${rssToken}`:
 						return new Response(fixtureTorrent)
 					case '/qb/api/v2/torrents/parseMetadata':
-						return Response.json([{ hash: torrentId, info: { files: [{ path: originalMember }] } }])
+						return Response.json([{ hash: torrentId, info: { name: torrentName, files: [{ path: member }] } }])
 					case '/qb/api/v2/torrents/add': {
 						expect(await torrentUpload(init)).toEqual({
-							fields: destination ? { ...stoppedWithLocation, savepath: destination } : stoppedOriginal,
+							fields: { ...stoppedWithLocation, savepath: destination },
 							bytes: fixtureTorrent,
 						})
-						installedPath = destination ?? defaultSavePath
+						installedPath = destination
 						return Response.json({ success_count: 1, added_torrent_ids: [torrentId] })
 					}
 					case '/qb/api/v2/torrents/setLocation': {
@@ -367,10 +376,16 @@ describe('Library acquisition API', () => {
 			const search = await request<TrackerSearchResponse>(fixture, '/media/tracker-search', 'POST', { target })
 			expect(search.status).toBe(200)
 			const selection = { resultId: search.body.releases[0].id }
+			if (target.kind === 'movie') {
+				const callsBeforePreview = fetch.mock.calls.length
+				expect(await request(fixture, '/media/add-previews', 'POST', selection)).toMatchObject({
+					status: 409,
+					body: { error: 'Use Download to add this release stopped.' },
+				})
+				expect(fetch).toHaveBeenCalledTimes(callsBeforePreview)
+			}
 			if (preferredFolder && target.kind === 'movie' && target.movieKey) {
 				const corrected = `/media/titles/${target.movieKey}/preferred-folder`
-				expect((await request(fixture, '/media/adds', 'POST', selection)).status).toBe(409)
-				expect(installedPath).toBeUndefined()
 				expect((await request(fixture, corrected, 'PUT', { folder: preferredFolder })).status).toBe(200)
 				expect((await request(fixture, '/media/tracker-search', 'POST', { target: { ...target, tmdbId: 78 } })).status).toBe(404)
 				expect(
@@ -378,12 +393,11 @@ describe('Library acquisition API', () => {
 				).toBe(400)
 			}
 			const added = await request<TorrentAddOutcome>(fixture, '/media/adds', 'POST', selection)
-			const savePath = destination ?? defaultSavePath
 			expect(added).toMatchObject({
 				status: 200,
-				body: { status: 'added', hash: torrentId, savePath, message: expect.stringContaining('stopped') },
+				body: { status: 'added', hash: torrentId, savePath: destination, message: expect.stringContaining('stopped') },
 			})
-			expect(observedPaths).toContainEqual({ path: savePath, locationSet: Boolean(destination) })
+			expect(observedPaths).toContainEqual({ path: destination, locationSet: true })
 			expect(await request(fixture, '/media/adds', 'POST', selection)).toEqual(added)
 
 			installedPath = '/downloads/moved by user'
@@ -392,9 +406,7 @@ describe('Library acquisition API', () => {
 			expect(existing).toMatchObject({ status: 200, body: { status: 'existing', hash: torrentId, savePath: installedPath } })
 
 			expect(fetch.mock.calls.filter(([url]) => new URL(url).pathname.endsWith('/torrents/add'))).toHaveLength(1)
-			expect(fetch.mock.calls.filter(([url]) => new URL(url).pathname.endsWith('/torrents/setLocation'))).toHaveLength(
-				destination ? 1 : 0
-			)
+			expect(fetch.mock.calls.filter(([url]) => new URL(url).pathname.endsWith('/torrents/setLocation'))).toHaveLength(1)
 			expect(fetch.mock.calls.some(([url]) => new URL(url).pathname.endsWith('/torrents/start'))).toBe(false)
 		}
 	)
@@ -490,11 +502,13 @@ describe('Library acquisition API', () => {
 		expect(fetch.mock.calls.filter(([url]) => new URL(url).hostname === 'blutopia.cc')).toHaveLength(1)
 	})
 
-	it('downloads a matched season or episode stopped and keeps mapped preview and cross-seed search working', async () => {
+	it('downloads a matched series pack, season or episode stopped and keeps preview and cross-seed search working', async () => {
 		const showFolder = 'Fixture.Series.2024.1080p'
 		const alternateFolder = 'Fixture Series (2024)'
 		const seasonId = 'c'.repeat(40)
+		const seriesId = 'd'.repeat(40)
 		const seasonName = 'Fixture.Series.S01.1080p-GROUP'
+		const seriesName = 'Fixture.Series.S01-S02.1080p-GROUP'
 		const name = 'Fixture.Series.S01E02.1080p-GROUP'
 		const sourceName = 'Fixture.Series.S01E01.1080p-GROUP'
 		const sourceFile = `${sourceName}.mkv`
@@ -503,7 +517,14 @@ describe('Library acquisition API', () => {
 		const episodeFile = `${name}.mkv`
 		const episodeMembers = [`${name}/${episodeFile}`]
 		const seasonMembers = [`${seasonName}/${sourceFile}`, `${seasonName}/${episodeFile}`]
+		const seriesMembers = [`${seriesName}/Season 1/${sourceFile}`, `${seriesName}/Season 2/Fixture.Series.S02E01.mkv`]
 		const seasonTorrent = 'd4:infod4:name6:seasonee'
+		const seriesTorrent = 'd4:infod4:name6:seriesee'
+		const torrents = [
+			{ hash: torrentId, name, files: episodeMembers, bytes: fixtureTorrent },
+			{ hash: seasonId, name: seasonName, files: seasonMembers, bytes: seasonTorrent },
+			{ hash: seriesId, name: seriesName, files: seriesMembers, bytes: seriesTorrent },
+		]
 		const localSeason = join(scratch, 'tvshows', showFolder, 'Season 1')
 		const alternate = join(scratch, 'tvshows', alternateFolder)
 		const contents = 'local fixture'
@@ -527,6 +548,28 @@ describe('Library acquisition API', () => {
 		}
 		function trackerResponse(url: URL) {
 			const result = trackerRelease(url.origin)
+			if (!url.searchParams.has('seasonNumber')) {
+				expect(url.searchParams.get('tvdbId')).toBe('51')
+				expect(url.searchParams.has('episodeNumber')).toBe(false)
+				expect(url.searchParams.has('name')).toBe(false)
+				return Response.json({
+					data: [
+						{
+							...result,
+							id: 44,
+							attributes: {
+								...result.attributes,
+								name: seriesName,
+								tvdb_id: 51,
+								info_hash: seriesId,
+								download_link: `${url.origin}/torrents/download/44.${rssToken}`,
+							},
+						},
+						{ ...result, attributes: { ...result.attributes, name: 'Fixture.Series.S01.Complete.1080p', tvdb_id: 51 } },
+						{ ...result, attributes: { ...result.attributes, name, tvdb_id: 51 } },
+					],
+				})
+			}
 			if (!url.searchParams.has('episodeNumber')) {
 				expect(Object.fromEntries(url.searchParams)).toMatchObject({ tvdbId: '51', seasonNumber: '1' })
 				expect(url.searchParams.has('name')).toBe(false)
@@ -568,9 +611,11 @@ describe('Library acquisition API', () => {
 		let seasonState = 'checkingResumeData'
 		let failFullInventory = false
 		function addedTorrent(hash: string) {
-			const pack = hash === seasonId
-			const root = pack ? seasonName : name
-			const files = pack ? seasonMembers : episodeMembers
+			const torrent = torrents.find((entry) => entry.hash === hash)
+			if (!torrent) {
+				throw new Error('Expected an installed fixture torrent')
+			}
+			const { name: root, files } = torrent
 			const seen = locationSet.has(hash) ? observedAfterLocation : observedBeforeLocation
 			seen.add(hash)
 			return {
@@ -578,9 +623,9 @@ describe('Library acquisition API', () => {
 				name: root,
 				save_path: showSavePath,
 				download_path: '',
-				content_path: `${showSavePath}/${pack ? root : files[0]}`,
+				content_path: `${showSavePath}/${hash === torrentId ? files[0] : root}`,
 				root_path: `${showSavePath}/${root}`,
-				state: pack ? seasonState : 'stoppedDL',
+				state: hash === seasonId ? seasonState : 'stoppedDL',
 				auto_tmm: false,
 				files: files.map((name, index) => ({ index, name, size: 12_345, priority: 1, progress: 0 })),
 			}
@@ -593,16 +638,20 @@ describe('Library acquisition API', () => {
 		}
 		async function parseTorrent(init: RequestInit | undefined) {
 			const { bytes } = await torrentUpload(init)
-			const pack = bytes === seasonTorrent
-			const files = pack ? seasonMembers : episodeMembers
-			return Response.json([{ hash: pack ? seasonId : torrentId, info: { files: files.map((path) => ({ path })) } }])
+			const torrent = torrents.find((entry) => entry.bytes === bytes)
+			if (!torrent) {
+				throw new Error('Expected to parse an unchanged fixture torrent')
+			}
+			return Response.json([{ hash: torrent.hash, info: { files: torrent.files.map((path) => ({ path })) } }])
 		}
 		async function addTorrent(init: RequestInit | undefined) {
 			const { fields, bytes } = await torrentUpload(init)
-			const pack = bytes === seasonTorrent
 			expect(fields).toEqual({ ...stoppedWithLocation, savepath: showSavePath })
-			expect(bytes).toBe(pack ? seasonTorrent : fixtureTorrent)
-			const hash = pack ? seasonId : torrentId
+			const torrent = torrents.find((entry) => entry.bytes === bytes)
+			if (!torrent) {
+				throw new Error('Expected to add an unchanged fixture torrent')
+			}
+			const { hash } = torrent
 			expect(installed.has(hash)).toBe(false)
 			installed.add(hash)
 			return Response.json({ success_count: 1, added_torrent_ids: [hash] })
@@ -610,7 +659,7 @@ describe('Library acquisition API', () => {
 		function setTorrentLocation(init: RequestInit | undefined) {
 			const { hashes, location } = locationRequest(init)
 			const hash = String(hashes)
-			expect([torrentId, seasonId]).toContain(hash)
+			expect(torrents.map(({ hash }) => hash)).toContain(hash)
 			expect(location).toBe(showSavePath)
 			expect(installed.has(hash)).toBe(true)
 			expect(observedBeforeLocation.has(hash)).toBe(true)
@@ -642,6 +691,8 @@ describe('Library acquisition API', () => {
 					return new Response(fixtureTorrent)
 				case `/torrents/download/43.${rssToken}`:
 					return new Response(seasonTorrent)
+				case `/torrents/download/44.${rssToken}`:
+					return new Response(seriesTorrent)
 				case '/api/torrents/filter':
 					return trackerResponse(url)
 				case '/v4/login':
@@ -654,9 +705,12 @@ describe('Library acquisition API', () => {
 							episodes: [
 								{ id: 501, seasonNumber: 1, number: 1, name: 'First Episode' },
 								{ id: 502, seasonNumber: 1, number: 2, name: 'Second Episode' },
+								{ id: 503, seasonNumber: 2, number: 1, absoluteNumber: 3, name: 'Season Two Premiere' },
+								{ id: 504, seasonNumber: 3, number: 1, name: 'Announced Season', aired: '2099-01-01' },
+								{ id: 505, seasonNumber: 0, number: 1, name: 'Special' },
 							],
 						},
-						links: { next: null, total_items: 2 },
+						links: { next: null, total_items: 5 },
 					})
 				default:
 					throw new Error(`Unexpected fixture endpoint: ${url.pathname}`)
@@ -677,10 +731,24 @@ describe('Library acquisition API', () => {
 		expect(observedFolders).toEqual([alternateFolder, showFolder])
 		const preferred = await request(fixture, `/media/titles/${showKey}/preferred-folder`, 'PUT', { folder: showFolder })
 		expect(preferred.status).toBe(200)
+		const searchSeries = (showKey: string) =>
+			request<TrackerSearchResponse>(fixture, '/media/tracker-search', 'POST', {
+				target: { kind: 'show', showKey },
+				trackers: ['Aither'],
+			})
+		expect((await searchSeries('../tvshows')).status).toBe(400)
+		expect((await searchSeries('unknown_show')).status).toBe(404)
+		const showResult = await searchSeries(showKey)
+		expect(showResult).toMatchObject({
+			status: 200,
+			body: { targetLabel: 'Fixture Series (all seasons)', errors: [], releases: [{ tracker: 'Aither', name: seriesName }] },
+		})
+		const seriesSelection = { resultId: showResult.body.releases[0].id }
+		expect((await request(fixture, '/media/add-previews', 'POST', seriesSelection)).status).toBe(409)
 		const searchSeason = (season: number) =>
 			request<TrackerSearchResponse>(fixture, '/media/tracker-search', 'POST', { target: { kind: 'season', showKey, season } })
 		expect((await searchSeason(-1)).status).toBe(400)
-		expect((await searchSeason(2)).status).toBe(404)
+		expect((await searchSeason(4)).status).toBe(404)
 		const seasonResult = await searchSeason(1)
 		expect(seasonResult.status).toBe(200)
 		expect(seasonResult.body).toMatchObject({
@@ -709,6 +777,9 @@ describe('Library acquisition API', () => {
 		expect(await request(fixture, '/media/adds', 'POST', seasonSelection)).toEqual(seasonAdd)
 		const seasonJob = await request<TorrentAddJob>(fixture, `/media/add-jobs/${seasonAdd.body.id}`)
 		expect(seasonJob).toMatchObject({ status: 200, body: { kind: 'media', state: 'added', hash: seasonId, savePath: showSavePath } })
+		const seriesAdd = await request<TorrentAddOutcome>(fixture, '/media/adds', 'POST', seriesSelection)
+		expect(seriesAdd).toMatchObject({ status: 200, body: { status: 'added', hash: seriesId, savePath: showSavePath } })
+		expect(observedAfterLocation.has(seriesId)).toBe(true)
 		const searchEpisode = () =>
 			request<TrackerSearchResponse>(fixture, '/media/tracker-search', 'POST', {
 				target: { kind: 'episode', showKey, episodeId: 502 },
@@ -748,8 +819,8 @@ describe('Library acquisition API', () => {
 		expect(job.status).toBe(200)
 		expect(job.body).toMatchObject({ state: 'added', kind: 'media', hash: torrentId, savePath: showSavePath, actions: [] })
 		const uploads = fetch.mock.calls.filter(([url]) => new URL(url).pathname.endsWith('/torrents/add'))
-		expect(uploads).toHaveLength(2)
-		expect(fetch.mock.calls.filter(([url]) => new URL(url).pathname.endsWith('/torrents/setLocation'))).toHaveLength(2)
+		expect(uploads).toHaveLength(3)
+		expect(fetch.mock.calls.filter(([url]) => new URL(url).pathname.endsWith('/torrents/setLocation'))).toHaveLength(3)
 		expect(fetch.mock.calls.some(([url]) => new URL(url).pathname.endsWith('/torrents/start'))).toBe(false)
 
 		const crossSeed = await request<TrackerSearchResponse>(fixture, '/media/tracker-search', 'POST', {
@@ -764,35 +835,33 @@ describe('Library acquisition API', () => {
 
 	it.each([
 		{
-			state: 'leaves a release stopped at the configured destination',
-			reportedPath: expectedSavePath,
+			state: 'leaves a mismatched release stopped',
+			reportedPath: '/remote/unexpected',
 			initialState: 'stoppedDL',
-			outcome: 'added',
+			outcome: 'stopped',
 		},
-		{ state: 'leaves a mismatched release stopped', reportedPath: '/remote/unexpected', initialState: 'stoppedDL', outcome: 'stopped' },
 		{
 			state: 'waits for qBittorrent to finish checking resume data',
-			reportedPath: expectedSavePath,
+			reportedPath: '/remote/movies',
 			initialState: 'checkingResumeData',
 			outcome: 'pending',
 		},
-	])('$state after previewing and adding a watchlist release', async ({ reportedPath, initialState, outcome }) => {
+	])('$state after adding a watchlist release', async ({ reportedPath, initialState, outcome }) => {
 		let installed = false
 		let torrentState = initialState
-		let magnetPath = '/unrelated'
+		const savePath = '/remote/movies'
+		const members = [originalMember, `${resultName}/Extras/Notes.nfo`]
+		const files = members.map((name) => ({ name }))
 		function qbittorrentResponse(url: URL, init?: RequestInit) {
 			expect(url.hostname).toBe(qbUrl.hostname)
 			const body = init?.body
 			switch (url.pathname) {
 				case '/qb/api/v2/torrents/parseMetadata': {
 					expect(body).toBeInstanceOf(FormData)
-					return Response.json([{ hash: torrentId, info: { files: [{ path: `${resultName}/${manifestFile}` }] } }])
+					return Response.json([{ hash: torrentId, info: { name: torrentMovieName, files: members.map((path) => ({ path })) } }])
 				}
 				case '/qb/api/v2/torrents/info': {
 					const hash = url.searchParams.get('hashes')
-					if (hash === null) {
-						return Response.json([{ hash: sourceId, has_metadata: false, save_path: magnetPath, download_path: '' }])
-					}
 					expect(hash).toBe(torrentId)
 					return Response.json(
 						installed
@@ -803,7 +872,7 @@ describe('Library acquisition API', () => {
 										state: torrentState,
 										auto_tmm: false,
 										download_path: '',
-										files: [{ name: manifestFile }],
+										files,
 									},
 								]
 							: []
@@ -812,14 +881,20 @@ describe('Library acquisition API', () => {
 				case '/qb/api/v2/torrents/add': {
 					expect(installed).toBe(false)
 					expect(Object.fromEntries((body as FormData).entries())).toMatchObject({
-						savepath: expectedSavePath,
+						savepath: savePath,
 						stopped: 'true',
 						autoTMM: 'false',
 						useDownloadPath: 'false',
-						contentLayout: 'NoSubfolder',
+						contentLayout: 'Original',
 					})
 					installed = true
 					return Response.json({ success_count: 1, added_torrent_ids: [torrentId] })
+				}
+				case '/qb/api/v2/torrents/setLocation': {
+					expect(installed).toBe(true)
+					expect(torrentState).toBe('stoppedDL')
+					expect(locationRequest(init)).toEqual({ hashes: torrentId, location: savePath })
+					return new Response('')
 				}
 				default:
 					throw new Error(`Unexpected fixture endpoint: ${url.pathname}`)
@@ -846,34 +921,26 @@ describe('Library acquisition API', () => {
 		})
 		expect(search.status).toBe(200)
 		expect(search.body.releases).toHaveLength(1)
-		const preview = await request<TorrentAddPreview>(service, '/media/add-previews', 'POST', { resultId: search.body.releases[0].id })
-		expect(preview.status).toBe(200)
-		expect(preview.body).toMatchObject({ savePath: expectedSavePath, paths: [`${expectedSavePath}/${manifestFile}`], existing: false })
-		expect(preview.serialized).not.toContain(rssToken)
-		expect(installed).toBe(false)
-
-		if (outcome === 'added') {
-			magnetPath = '/remote/movies'
-			const blocked = await request(service, '/media/adds', 'POST', { previewId: preview.body.id })
-			expect(blocked.status).toBe(502)
-			expect(installed).toBe(false)
-			magnetPath = '/unrelated'
-		}
-
-		const added = await request<TorrentAddOutcome>(service, '/media/adds', 'POST', { previewId: preview.body.id })
+		const selection = { resultId: search.body.releases[0].id }
+		const added = await request<TorrentAddOutcome>(service, '/media/adds', 'POST', selection)
 		expect(added.status).toBe(200)
-		expect(added.body).toMatchObject({ status: outcome, hash: torrentId, savePath: reportedPath })
-		if (outcome === 'added') {
-			expect(added.body.message).toContain('left stopped')
-		}
-		const retried = await request<TorrentAddOutcome>(service, '/media/adds', 'POST', { previewId: preview.body.id })
+		expect(added.body).toMatchObject({ id: expect.any(String), status: outcome, hash: torrentId, savePath: reportedPath })
+		expect(added.serialized).not.toContain(rssToken)
+		expect(fetch.mock.calls.some(([url]) => new URL(url).pathname.endsWith('/torrents/setLocation'))).toBe(false)
+		const retried = await request<TorrentAddOutcome>(service, '/media/adds', 'POST', selection)
 		expect(retried.body).toEqual(added.body)
 		if (outcome === 'pending') {
 			torrentState = 'stoppedDL'
-			const resumed = await request<TorrentAddOutcome>(service, '/media/adds', 'POST', { previewId: preview.body.id })
-			expect(resumed.body).toMatchObject({ status: 'added', hash: torrentId, savePath: expectedSavePath })
+			const resumed = await request<TorrentAddJob>(service, `/media/add-jobs/${added.body.id}/check`, 'POST')
+			expect(resumed).toMatchObject({
+				status: 200,
+				body: { id: added.body.id, state: 'added', hash: torrentId, savePath, message: expect.stringContaining('left stopped') },
+			})
 		}
 		expect(fetch.mock.calls.filter(([url]) => new URL(url).pathname.endsWith('/torrents/add'))).toHaveLength(1)
+		expect(fetch.mock.calls.filter(([url]) => new URL(url).pathname.endsWith('/torrents/setLocation'))).toHaveLength(
+			outcome === 'pending' ? 1 : 0
+		)
 		expect(fetch.mock.calls.some(([url]) => new URL(url).pathname.endsWith('/torrents/start'))).toBe(false)
 	})
 

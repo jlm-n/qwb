@@ -18,31 +18,24 @@ This is a template for creating applications using Vite and NextUI (v2).
 To clone the project, run the following command:
 
 ```bash
-git clone https://github.com/nextui-org/vite-template.git
+git clone https://github.com/jlm-n/qwb.git
+cd qwb
 ```
 
 ### Install dependencies
 
-Use the Node.js version pinned in `.node-version`.
-
-You can use one of them `npm`, `yarn`, `pnpm`, `bun`, Example using `npm`:
+Use the Node.js version pinned in `.node-version` and the pnpm version pinned in `package.json`.
 
 ```bash
-npm install
+pnpm install
 ```
 
 ### Run the development server
 
-```bash
-npm run dev
-```
-
-### Run the dev proxy
-
-Copy the sample to `tools/.env` and set `QBITTORRENT_INSTANCE_URL` to the qBittorrent WebUI base URL. Set `QBITTORRENT_API_TOKEN` to the API key from qBittorrent's WebUI settings (qBittorrent 5.2.0 or later).
+Copy the sample to `tools/.env`. Set `QBITTORRENT_INSTANCE_URL` to your qBittorrent WebUI URL and `QBITTORRENT_API_TOKEN` to the API token from its WebUI settings (qBittorrent 5.2 or newer). Set `BETTER_AUTH_SECRET` to the output of `openssl rand -hex 32`, then choose `QWB_ADMIN_USERNAME` and `QWB_ADMIN_PASSWORD` for the first QWB administrator.
 
 ```bash
-cp tools/.env.sample tools/.env
+test -e tools/.env || cp tools/.env.sample tools/.env
 ```
 
 After editing `tools/.env`, start the proxy.
@@ -51,15 +44,11 @@ After editing `tools/.env`, start the proxy.
 pnpm proxy
 ```
 
-Open `http://127.0.0.1:5173` and leave the app's server base URL blank so its API requests go through the proxy.
-
-### Use QWB as an alternate qBittorrent WebUI
-
-Keep the native login files from your qBittorrent version in the alternate WebUI's `public/` directory, and place the contents of the QWB build in `private/`. Open the qBittorrent WebUI address and sign in there. qBittorrent then serves QWB using the same session. Leave the QWB server URL blank to use that origin. [qBittorrent alternate WebUI layout](https://github.com/qbittorrent/qBittorrent/wiki/Developing-alternate-WebUIs-%28WIP%29)
+Open `http://localhost:5173` and sign in with the QWB administrator account. Add a passkey for future sign-ins, or generate an invitation to let another user enroll their first passkey. [Account setup and deployment](docs/docker.md#configure-authentication)
 
 ### Deploy with Docker
 
-The Docker image runs the production web UI and API together. Follow the [Docker deployment guide](docs/docker.md) to build and publish the image. Use the [Authelia example](docs/authelia.md) to deploy on Docker or Unraid with MFA and passkey sign-in.
+The Docker image runs the QWB web app, authenticated API, and MCP endpoint together. Follow the [Docker deployment guide](docs/docker.md) to build and publish the image or deploy on Docker and Unraid with passkey sign-in.
 
 ### Connect an MCP client
 
@@ -69,22 +58,24 @@ QWB includes a Model Context Protocol server for torrent analysis and control, t
 
 1. Enable `QWB_LIBRARY_ENABLED=1` in `tools/.env` and set `QBITTORRENT_API_TOKEN` for the same qBittorrent 5.2+ instance used by the proxy.
 2. Give the QWB process read access to `/tvshows` and `/movies`. If the library is mounted elsewhere, set `QWB_LIBRARY_TVSHOWS_DIR` and `QWB_LIBRARY_MOVIES_DIR` to the local mounts and use the `*_QBITTORRENT_PATH` settings for the corresponding paths in qBittorrent. The optional marker files in [the environment sample](tools/.env.sample) let the scanner verify a remounted volume. Keep the SQLite database on a writable volume outside the media roots.
-3. Run `pnpm proxy` for development or `pnpm build` followed by `pnpm serve` for the built app. Open `http://127.0.0.1:5173` and choose **Files** from the **QWB** menu. Open **Refresh** beside the search box. Choose **Refresh movie files** or **Refresh TV show files** to index one media folder, or **Refresh torrent state** to update associations from qBittorrent. Expand a folder row to browse its files and subfolders. Each folder reports totals for its indexed files, including its subfolders. Use **Unassociated** to find groups where every file lacks a torrent link. Search by path, torrent name, or hash, and filter by root and file type. Use **Search for torrent** on a folder or file to search trackers by name. **Delete** previews the exact files before permanently removing them.
+3. Run `pnpm proxy` for development or `pnpm build` followed by `pnpm serve` for the built app. Sign in at `http://localhost:5173` and choose **Files** from the **QWB** menu. Open **Refresh** beside the search box. Choose **Refresh movie files** or **Refresh TV show files** to index one media folder, or **Refresh torrent state** to update associations from qBittorrent. Expand a folder row to browse its files and subfolders. Each folder reports totals for its indexed files, including its subfolders. Use **Unassociated** to find groups where every file lacks a torrent link. Search by path, torrent name, or hash, and filter by root and file type. Use **Search for torrent** on a folder or file to search trackers by name. **Delete** previews the exact files before permanently removing them.
 
-Exact paths and matching hardlink identity can link a local file to multiple torrent members. For hardlinks whose torrent source lives outside the media roots, mount that source read-only and add a `QWB_LIBRARY_PATH_MAPPINGS` entry. The server saves the last filesystem, torrent, and metadata results in SQLite and reads them again on restart. The **Refresh** menu shows the last refresh time for each source and flags stale data. Filesystem data is flagged stale after one hour for each media root, torrent data after 15 minutes, and metadata after six hours. A refresh error can flag data stale sooner. If a mount or an upstream service becomes unavailable, QWB keeps the results it could previously verify. A source with no saved evidence can still show unknown status. An upgraded database records its first separate torrent timestamp when qBittorrent is refreshed.
+Exact paths and matching hardlink identity can link a local file to multiple torrent members. For hardlinks whose torrent source lives outside the media roots, mount that source read-only and add a `QWB_LIBRARY_PATH_MAPPINGS` entry. The server saves the last filesystem, torrent, and metadata results in SQLite and reads them again on restart. The **Refresh** menu shows the last refresh time for each source and flags stale data. Filesystem data is flagged stale after one hour for each media root, torrent data after 15 minutes, and metadata after six hours by default. A refresh error can flag data stale sooner. If a mount or an upstream service becomes unavailable, QWB keeps the results it could previously verify. A source with no saved evidence can still show unknown status. An upgraded database records its first separate torrent timestamp when qBittorrent is refreshed.
 
 Set `QWB_LIBRARY_MOVIES_SCAN_INTERVAL_SECONDS` and `QWB_LIBRARY_TVSHOWS_SCAN_INTERVAL_SECONDS` to control automatic film and series scans independently. Each defaults to `QWB_LIBRARY_SCAN_INTERVAL_SECONDS`, which also sets the torrent inventory interval and defaults to `300`. Set an interval to `0` to refresh that source on demand only. The first automatic refresh waits for the configured interval.
+
+Set `QWB_LIBRARY_TVDB_REFRESH_INTERVAL_SECONDS` for series metadata and `QWB_LIBRARY_TMDB_REFRESH_INTERVAL_SECONDS` for movie and watchlist metadata. Each value controls its provider’s automatic schedule in seconds. Use `0` for on-demand refresh only. When unset, QWB checks for due metadata every `QWB_LIBRARY_SCAN_INTERVAL_SECONDS` and refreshes cached metadata after six hours. Metadata refreshes use the existing library inventory.
 
 If QWB cannot read a subdirectory, the scan publishes the files it could read and marks previously indexed files in the skipped path as stale. Check the skipped paths in **Files** or the server logs. Once the QWB process has read and directory traversal access, refresh the corresponding media root.
 
 During a scan, the Files view shows the current phase, files found, and torrent files checked. The server logs each scan's trigger, root results, qBittorrent status, and final association counts. Longer scans log progress every ten seconds.
 
-The local server listens on loopback by default. For network access, use an authenticated reverse proxy that preserves the browser-facing Host header and configure `QWB_ORIGIN` to that origin. If you host QWB under a subpath, strip the prefix before forwarding to QWB and route `/api/v2` at the origin root to the same QWB server.
+The local server listens on loopback by default. For network access, use an HTTPS reverse proxy that preserves the browser-facing Host header and configure `QWB_ORIGIN` to that origin. QWB checks the browser's session for both APIs. [Secure browser access](docs/docker.md#secure-browser-access)
 
 ### Match movies and TV shows
 
 1. Set `TMDB_ACCESS_TOKEN` to the TMDB API Read Access Token and `TVDB_API_KEY` to your TheTVDB project key in `tools/.env`. Set `TVDB_PIN` if your TVDB access requires a subscriber PIN. Restart the local server to load the credentials. [TMDB API access](https://developer.themoviedb.org/docs/faq) · [TheTVDB API access](https://thetvdb.com/api-information)
-2. Open **Movies** or **TV Shows** from the **QWB** menu. After indexing the folders, select **Refresh metadata** to match titles by name and year. Matched rows show the provider poster when available. Use **Unmatched** to find rows without a metadata match or candidates to review. Right-click a row or use its actions menu to choose or change a match. Matches and TVDB episodes are saved in the library database. When several folders match the same title, open its detail page to choose the preferred download folder.
+2. Open **Movies** or **TV Shows** from the **QWB** menu. After indexing the folders, select **Refresh TMDB metadata** for movies or **Refresh TVDB metadata** for series. Matched rows show the provider poster when available. Use **Unmatched** to find rows without a metadata match or candidates to review. Right-click a row or use its actions menu to choose or change a match. Matches and TVDB episodes are saved in the library database. When several folders match the same series, open its detail page to choose the preferred download folder.
 3. Open a matched show to browse episodes in TVDB aired order with separate local file and torrent columns. **Calendar** shows past and upcoming air dates for matched shows in the library. Adjust the date range or search by show, episode name, or episode number.
 
 In **TV Shows**, use **Add TV show** to search TVDB and start tracking a series before downloading episodes. On a show’s details page, **Delete show** removes it from TV Shows and Calendar. Select **Also delete files and folders** to review and permanently delete the listed local paths. Select **Also remove linked torrents from qBittorrent** to review the torrent names and remove those entries. Local data deletion is controlled separately by the files and folders option. Add the series again to resume tracking it.
@@ -101,11 +92,11 @@ For an unmatched movie with verified file links, **Refresh metadata** also check
 
 To enable AnimeZ, set `QWB_ANIMEZ_USERNAME` to your username or email, `QWB_ANIMEZ_PASSWORD` to your password, and `QWB_ANIMEZ_PID` to the Personal ID under **Settings > Passkey (PID)**. AnimeZ requires Member rank or above and download permission. QWB connects directly to AnimeZ's JSON API. AnimeZ issues one API token per account, so authenticating in QWB replaces any token issued to Prowlarr or Jackett. [AnimeZ API reference](https://github.com/Prowlarr/Prowlarr/issues/2620)
 
-Episode and season downloads use the matched show’s base folder. Downloads from movie details use the movie’s library folder. Downloads from **Files** and from individual movie files use the selected folder or file’s parent. QWB sets and verifies these locations in qBittorrent. Watchlist downloads use qBittorrent’s default save location.
+Episode and season downloads use the matched show’s base folder. Movie and watchlist downloads use the same naming rule as the **Set location** wand. A flat movie torrent gets a folder based on its normalized torrent name under the configured movie root. A torrent that has its own folder uses the movie root directly. Downloads from **Files** and from individual movie files use the selected folder or file’s parent. QWB sets and verifies these locations in qBittorrent.
 
 Matched movies use their TMDB ID on UNIT3D trackers and C411. UNIT3D trackers use the TVDB ID with season and episode numbers when available. C411 uses the show title with season and episode numbers for individual episodes, and a season marker in the title query for season searches. AnimeZ checks release names and linked titles against the library title and its aliases. For TV, it checks season and episode labels and uses absolute episode numbers when available. Entering a release name refines the search. The server logs each tracker request's search mode, available IDs, results, errors, and elapsed time. The same search ID follows the release into preview and add logs.
 
-For movies and individual episodes, **Preview** shows the library destination and file layout before you choose **Add stopped**. QWB checks for destination collisions before submission.
+For individual episodes, **Preview** shows the library destination and file layout before you choose **Add stopped**. QWB checks for destination collisions before submission.
 
 ### Cross-seed an existing torrent
 
@@ -115,23 +106,11 @@ For movies and individual episodes, **Preview** shows the library destination an
 
 Cross-seeding uses paths reported by qBittorrent, including save paths outside the library mounts. QWB checks qBittorrent's incomplete-file and preallocation settings before submitting a cross-seed because those settings can rename or resize shared files.
 
-In the Torrents table, **Group copies** collapses same-name completed torrents. Expand the copies to select and manage each torrent individually. When Torrents and the Library use the same client, torrent links in the Library open the exact copy in Torrents.
-
-### Connect to a separate qBittorrent client
-
-Hover over or select the **QWB** logo to open the menu for Torrents and the Library views. The current view’s search box is beside the logo. Torrents works independently with a Server URL set in **App Settings**. Select **Connect** to commit the change. Clear the Server URL and connect to use the built-in `/api/v2` connection. The Library always uses the API server's configured qBittorrent instance.
+In the Torrents table, **Group copies** collapses same-name completed torrents. Expand the copies to select and manage each torrent individually. Torrent links in the Library open the exact copy in Torrents.
 
 ### Review torrent adds
 
 Open **Add history** from the **QWB** menu to view confirmed media downloads and cross-seed rechecks. QWB keeps the verification status across restarts. A job that needs review shows the recovery actions available for its current state. On the built-in connection, the manual add drawer can also preview a single `.torrent` file targeting a configured library mount.
-
-### Setup pnpm (optional)
-
-Use the pnpm version pinned in `package.json` and run:
-
-```bash
-pnpm install
-```
 
 ## License
 

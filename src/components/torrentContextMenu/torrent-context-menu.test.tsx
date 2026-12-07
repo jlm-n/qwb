@@ -2,8 +2,7 @@ import { LibraryLayout } from '@/components/library/LibraryLayout'
 import { TrackerSearchDialog } from '@/components/library/TrackerSearchButton'
 import { SettingsProvider } from '@/contexts/SettingsProvider'
 import type { QBittorrentTorrent } from '@/types/QBittorrentTorrent'
-import { cleanup, fireEvent, render, renderHook, screen, waitFor, within, act } from '@testing-library/react'
-import { useServerBaseUrl } from '@/hooks/useServerBaseUrl'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, expect, test, vi } from 'vitest'
 import { TorrentContextMenu } from './TorrentContextMenu.tsx'
@@ -21,8 +20,7 @@ afterEach(() => {
 	localStorage.clear()
 })
 
-async function openActions(hashes: string[], crossSeedAvailable?: boolean, serverBaseUrl = '') {
-	localStorage.setItem('serverBaseUrl', JSON.stringify(serverBaseUrl))
+async function openActions(hashes: string[], crossSeedAvailable?: boolean) {
 	const fetchRequest = vi.fn<typeof fetch>().mockImplementation((input) => {
 		const path = new URL(String(input)).pathname
 		if (path === '/api/library/v1/status') {
@@ -97,9 +95,8 @@ test.each([
 	{ case: 'an incomplete torrent', hashes: [incompleteHash], crossSeedAvailable: true },
 	{ case: 'multiple selected hashes', hashes: [completedHash, incompleteHash], crossSeedAvailable: true },
 	{ case: 'a library without tracker search', hashes: [completedHash], crossSeedAvailable: undefined },
-	{ case: 'a custom qBittorrent URL', hashes: [completedHash], crossSeedAvailable: true, serverBaseUrl: 'https://remote.example' },
-])('hides cross-seed search for $case', async ({ hashes, crossSeedAvailable, serverBaseUrl }) => {
-	const fetchRequest = await openActions(hashes, crossSeedAvailable, serverBaseUrl)
+])('hides cross-seed search for $case', async ({ hashes, crossSeedAvailable }) => {
+	const fetchRequest = await openActions(hashes, crossSeedAvailable)
 	expect(screen.queryByRole('menuitem', { name: 'Cross-seed search' })).toBeNull()
 	expect(fetchRequest).toHaveBeenCalledTimes(1)
 })
@@ -123,21 +120,4 @@ test('removes only the hashes confirmed before the selection changed', async () 
 	await waitFor(() => expect(deleteRequest).toHaveBeenCalledTimes(1))
 	expect(deleteRequest.mock.calls[0][0]).toBe('/api/v2/torrents/delete')
 	expect(String(deleteRequest.mock.calls[0][1]?.body)).toBe(`deleteFiles=true&hashes=${completedHash}`)
-})
-
-test('invalidates an open torrent confirmation when the active client changes', async () => {
-	const request = vi.fn<typeof fetch>()
-	vi.stubGlobal('fetch', request)
-	const { result } = renderHook(useServerBaseUrl)
-	render(
-		<MemoryRouter>
-			<TorrentContextMenu torrentHashes={[completedHash]} torrents={torrents} tags={[]} />
-		</MemoryRouter>
-	)
-	fireEvent.keyDown(screen.getByRole('button', { name: 'Torrent actions' }), { key: 'ArrowDown' })
-	fireEvent.click(await screen.findByRole('menuitem', { name: 'Remove' }))
-	await screen.findByRole('dialog')
-	act(() => result.current[1]('https://other.example'))
-	await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-	expect(request).not.toHaveBeenCalled()
 })

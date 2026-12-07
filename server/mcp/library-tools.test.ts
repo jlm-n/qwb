@@ -78,7 +78,9 @@ describe('MCP library tools', () => {
 		['movies', '/refresh/filesystem/movies'],
 		['tvshows', '/refresh/filesystem/tvshows'],
 		['filesystem', '/refresh/filesystem'],
-	])('routes a %s refresh to the corresponding filesystem endpoint', async (source, path) => {
+		['tvdb', '/refresh/metadata/tvdb'],
+		['tmdb', '/refresh/metadata/tmdb'],
+	])('routes a %s refresh to its endpoint', async (source, path) => {
 		const result = await client.callTool({ name: 'qwb_refresh_library', arguments: { source } })
 		expect(result.structuredContent).toEqual({ ok: true })
 		expect(library).toHaveBeenCalledExactlyOnceWith(path, { method: 'POST' })

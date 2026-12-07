@@ -7,7 +7,8 @@ export function MediaPoster({
 	url,
 	alt = '',
 	size = 'small',
-}: { kind: MediaKind; url?: string | null; alt?: string; size?: 'small' | 'large' }) {
+	className,
+}: { kind: MediaKind; url?: string | null; alt?: string; size?: 'small' | 'large'; className?: string }) {
 	const [failedUrl, setFailedUrl] = useState<string>()
 	const Placeholder = kind === 'movie' ? IconMovie : IconDeviceTv
 	const large = size === 'large'
@@ -18,7 +19,7 @@ export function MediaPoster({
 			data-media-poster=""
 			className={`grid shrink-0 place-items-center overflow-hidden bg-default-100 text-default-400 ${
 				large ? 'aspect-[2/3] w-20 rounded-medium ring-1 ring-divider sm:w-28 lg:w-32' : 'h-[60px] w-10 rounded-small'
-			}`}
+			}${className ? ` ${className}` : ''}`}
 		>
 			{url && url !== failedUrl ? (
 				<img

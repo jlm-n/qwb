@@ -1,7 +1,7 @@
 import { useLibraryMedia, useLibraryMediaAction } from '@/api/libraryMedia'
 import { useMediaMatch } from '@/api/useMediaMatch'
 import { AddShowControl } from '@/components/library/AddShowControl'
-import { DeleteMediaTitleButton } from '@/components/library/DeleteMediaTitleButton'
+import { DeleteMediaTitleDialog } from '@/components/library/DeleteMediaTitleDialog'
 import { FolderDeleteDialog, folderLocation } from '@/components/library/FolderDeleteDialog'
 import { LibraryTablePage, useLibraryCapabilities, useLibraryRefreshes } from '@/components/library/LibraryLayout'
 import { MediaDetailsHeader } from '@/components/library/MediaDetailsHeader'
@@ -30,7 +30,8 @@ import {
 import { useLibraryTablePreference } from '@/hooks/useLibraryTablePreference'
 import type { LibraryFile } from '@/types/library-inventory'
 import type { MediaKind, MediaTitle, MediaTitleDetail, MediaTitlesResponse, ShowFilesystemRefreshResult } from '@/types/library-media'
-import { Button, ButtonGroup, Spinner } from '@heroui/react'
+import { Button, ButtonGroup, Dropdown, DropdownItem, DropdownMenu, DropdownTrigger, Spinner } from '@heroui/react'
+import { IconChevronDown } from '@tabler/icons-react'
 import prettyBytes from 'pretty-bytes'
 import { type ReactNode, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
@@ -390,49 +391,169 @@ export function LibraryMediaPage({ kind }: { kind: MediaKind }) {
 	)
 }
 
-function ProviderLink({ title }: { title: MediaTitle }) {
+function providerUrl(title: MediaTitle) {
 	const metadata = title.metadata
 	if (!metadata) {
-		return <MetadataMatchStatus status={title.matchStatus} />
+		return undefined
 	}
-	let href = `https://www.themoviedb.org/movie/${metadata.id}`
 	if (title.kind === 'show') {
-		href = metadata.slug
+		return metadata.slug
 			? `https://www.thetvdb.com/series/${encodeURIComponent(metadata.slug)}`
 			: `https://www.thetvdb.com/dereferrer/series/${metadata.id}`
 	}
+	return `https://www.themoviedb.org/movie/${metadata.id}`
+}
+
+type TitleAction = {
+	key: string
+	label: string
+	href?: string
+	onPress?: () => void
+	pending?: boolean
+	danger?: boolean
+}
+
+function TitleActionButtons({ actions, menuLabel }: { actions: TitleAction[]; menuLabel: string }) {
+	const disabledKeys = actions.filter((action) => action.pending).map((action) => action.key)
+
 	return (
-		<a className="text-small text-primary underline" href={href} target="_blank" rel="noreferrer">
-			{title.kind === 'movie' ? 'View on TMDB' : 'View on TVDB'}
-		</a>
+		<>
+			<div className="hidden min-w-0 flex-wrap items-center gap-x-3 gap-y-2 sm:flex">
+				{actions.map((action) =>
+					action.href ? (
+						<a
+							key={action.key}
+							className="text-small text-primary underline"
+							href={action.href}
+							target="_blank"
+							rel="noreferrer"
+						>
+							{action.label}
+						</a>
+					) : (
+						<Button
+							key={action.key}
+							size="sm"
+							color={action.danger ? 'danger' : 'default'}
+							variant={action.danger ? 'light' : 'flat'}
+							onPress={action.onPress}
+							isLoading={action.pending}
+						>
+							{action.label}
+						</Button>
+					)
+				)}
+			</div>
+			<Dropdown placement="bottom-start">
+				<DropdownTrigger>
+					<Button
+						size="sm"
+						variant="flat"
+						className="min-h-11 sm:hidden"
+						endContent={
+							disabledKeys.length > 0 ? (
+								<Spinner size="sm" aria-label="Refreshing" />
+							) : (
+								<IconChevronDown aria-hidden={true} size={16} />
+							)
+						}
+					>
+						Actions
+					</Button>
+				</DropdownTrigger>
+				<DropdownMenu aria-label={menuLabel} disabledKeys={disabledKeys}>
+					{actions.map((action) => (
+						<DropdownItem
+							key={action.key}
+							className="min-h-11"
+							color={action.danger ? 'danger' : 'default'}
+							href={action.href}
+							target={action.href ? '_blank' : undefined}
+							rel={action.href ? 'noreferrer' : undefined}
+							onPress={action.onPress}
+						>
+							{action.label}
+						</DropdownItem>
+					))}
+				</DropdownMenu>
+			</Dropdown>
+		</>
 	)
 }
 
-function RefreshTitleButton({
-	title,
-	source,
-	onRefreshed,
-}: { title: MediaTitle; source: 'filesystem' | 'metadata'; onRefreshed: () => void }) {
+function useTitleRefresh(key: string, source: 'filesystem' | 'metadata', onRefreshed: () => void) {
 	const refresh = useLibraryMediaAction<ShowFilesystemRefreshResult | MediaTitleDetail>()
-	const isMetadata = source === 'metadata'
-	if (!(isMetadata || title.folder || title.preferredFolder || title.observedFolders?.some(Boolean))) {
-		return null
-	}
-	async function refreshTitle() {
-		if (await refresh.run(`titles/${encodeURIComponent(title.key)}/refresh-${source}`, 'POST')) {
+	async function run() {
+		if (await refresh.run(`titles/${encodeURIComponent(key)}/refresh-${source}`, 'POST')) {
 			onRefreshed()
 		}
 	}
+	return { pending: refresh.pending, completed: Boolean(refresh.data), error: refresh.error, run }
+}
 
-	const label = isMetadata ? 'Refresh metadata' : `Refresh ${title.kind} files`
-	const confirmation = isMetadata ? 'Metadata refreshed.' : `${title.kind === 'movie' ? 'Movie' : 'Show'} files refreshed.`
+function TitleRefreshFeedback({ refresh, message }: { refresh: ReturnType<typeof useTitleRefresh>; message: string }) {
 	return (
 		<>
-			<Button size="sm" variant="flat" onPress={refreshTitle} isLoading={refresh.pending}>
-				{label}
-			</Button>
 			<MediaError message={refresh.error} />
-			{refresh.data && <output className="sr-only">{confirmation}</output>}
+			{refresh.completed && <output className="sr-only">{message}</output>}
+		</>
+	)
+}
+
+function MediaTitleActions({
+	title,
+	canMatch,
+	canSearch,
+	onFilesRefreshed,
+	onMetadataRefreshed,
+	onMatch,
+	onDelete,
+}: {
+	title: MediaTitle
+	canMatch: boolean
+	canSearch: boolean
+	onFilesRefreshed: () => void
+	onMetadataRefreshed: () => void
+	onMatch: () => void
+	onDelete: () => void
+}) {
+	const files = useTitleRefresh(title.key, 'filesystem', onFilesRefreshed)
+	const metadata = useTitleRefresh(title.key, 'metadata', onMetadataRefreshed)
+	const href = providerUrl(title)
+	const kindLabel = title.kind === 'movie' ? 'Movie' : 'TV show'
+
+	const actions: TitleAction[] = []
+	if (href) {
+		actions.push({ key: 'provider', href, label: title.kind === 'movie' ? 'View on TMDB' : 'View on TVDB' })
+	}
+	if (title.folder || title.preferredFolder || title.observedFolders?.some(Boolean)) {
+		actions.push({ key: 'files', label: `Refresh ${title.kind} files`, onPress: files.run, pending: files.pending })
+	}
+	if (canMatch && title.metadata) {
+		actions.push({ key: 'metadata', label: 'Refresh metadata', onPress: metadata.run, pending: metadata.pending })
+	}
+	if (canMatch) {
+		actions.push({ key: 'match', label: title.metadata ? 'Change match' : 'Match title', onPress: onMatch })
+	}
+	actions.push({ key: 'delete', label: `Delete ${title.kind}`, onPress: onDelete, danger: true })
+
+	return (
+		<>
+			{!href && <MetadataMatchStatus status={title.matchStatus} />}
+			{canSearch && title.metadata && (
+				<TrackerSearchButton
+					target={
+						title.kind === 'show'
+							? { kind: 'show', showKey: title.key }
+							: { kind: 'movie', tmdbId: title.metadata.id, movieKey: title.key }
+					}
+					label={title.title}
+					className="max-sm:min-h-11"
+				/>
+			)}
+			<TitleActionButtons actions={actions} menuLabel={`${kindLabel} actions`} />
+			<TitleRefreshFeedback refresh={files} message={`${kindLabel} files refreshed.`} />
+			<TitleRefreshFeedback refresh={metadata} message="Metadata refreshed." />
 		</>
 	)
 }
@@ -454,7 +575,7 @@ function TitleOverview({
 				metadataRevision={metadataRevision}
 				folder={displayFolder(title)}
 				actions={children}
-				settings={title.metadata && <PreferredMediaFolder title={title} onSaved={onSettingsSaved} />}
+				settings={title.kind === 'show' && title.metadata && <PreferredMediaFolder title={title} onSaved={onSettingsSaved} />}
 			/>
 		</>
 	)
@@ -467,6 +588,7 @@ function TitleContent({
 	onDeleted,
 }: { detail: MediaTitleDetail; onMatched: (detail: MediaTitleDetail) => void; onChanged: () => void; onDeleted: () => void }) {
 	const [matchOpen, setMatchOpen] = useState(false)
+	const [deleteOpen, setDeleteOpen] = useState(false)
 	const [metadataRevision, setMetadataRevision] = useState(0)
 	const { title } = detail
 	const { saveState, save } = useMediaMatch((next) => {
@@ -480,27 +602,18 @@ function TitleContent({
 	return (
 		<>
 			<TitleOverview detail={detail} metadataRevision={metadataRevision} onSettingsSaved={onChanged}>
-				<ProviderLink title={title} />
-				<RefreshTitleButton title={title} source="filesystem" onRefreshed={onChanged} />
-				{canMatch && title.metadata && (
-					<RefreshTitleButton
-						title={title}
-						source="metadata"
-						onRefreshed={() => {
-							setMetadataRevision((value) => value + 1)
-							onChanged()
-						}}
-					/>
-				)}
-				{canSearch && title.kind === 'movie' && title.metadata && (
-					<TrackerSearchButton target={{ kind: 'movie', tmdbId: title.metadata.id, movieKey: title.key }} label={title.title} />
-				)}
-				{canMatch && (
-					<Button size="sm" variant="flat" onPress={() => setMatchOpen(true)}>
-						{title.metadata ? 'Change match' : 'Match title'}
-					</Button>
-				)}
-				<DeleteMediaTitleButton title={title} onDeleted={onDeleted} onFilesChanged={onChanged} />
+				<MediaTitleActions
+					title={title}
+					canMatch={canMatch}
+					canSearch={canSearch}
+					onFilesRefreshed={onChanged}
+					onMetadataRefreshed={() => {
+						setMetadataRevision((value) => value + 1)
+						onChanged()
+					}}
+					onMatch={() => setMatchOpen(true)}
+					onDelete={() => setDeleteOpen(true)}
+				/>
 			</TitleOverview>
 			{!matchOpen && <MediaMatchSaveNotice saveState={saveState} />}
 			{!canMatch && (
@@ -521,6 +634,14 @@ function TitleContent({
 					onClose={() => setMatchOpen(false)}
 					onSave={(id) => save(title, id)}
 					saveState={saveState}
+				/>
+			)}
+			{deleteOpen && (
+				<DeleteMediaTitleDialog
+					title={title}
+					onClose={() => setDeleteOpen(false)}
+					onDeleted={onDeleted}
+					onFilesChanged={onChanged}
 				/>
 			)}
 		</>

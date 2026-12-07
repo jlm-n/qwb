@@ -29,7 +29,7 @@ export interface QwbClient {
 	torrent<T = unknown>(path: string, options?: TorrentOptions): Promise<T>
 }
 
-function parseBaseUrl(value: string) {
+export function parseQwbBaseUrl(value: string) {
 	const url = URL.parse(value)
 	if (!(url && ['http:', 'https:'].includes(url.protocol)) || url.username || url.password || url.search || url.hash) {
 		throw new Error('QWB_MCP_URL must be an HTTP(S) base URL without credentials, a query, or a fragment.')
@@ -100,7 +100,7 @@ function requestInit({ method = 'GET', body, form }: LibraryOptions & TorrentOpt
 }
 
 export function createQwbClient({ baseUrl, bearerToken, timeoutMs = 60_000, fetch: fetchRequest = fetch }: ClientOptions): QwbClient {
-	const base = parseBaseUrl(baseUrl)
+	const base = parseQwbBaseUrl(baseUrl)
 	const libraryApi = new URL('api/library/v1/', base)
 	const torrentApi = new URL('api/v2/', base)
 

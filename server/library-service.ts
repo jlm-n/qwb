@@ -56,6 +56,7 @@ interface LibraryConfig {
 	mappings: PathMapping[]
 	database: string
 	intervals: Record<InventorySource, number>
+	metadataIntervals: Partial<Record<MetadataProvider, number>>
 }
 
 interface StoredRoot {
@@ -86,6 +87,8 @@ interface ScanRun {
 
 const ROOT_IDS = ['tvshows', 'movies'] as const
 const INVENTORY_SOURCES = [...ROOT_IDS, 'torrents'] as const
+const METADATA_PROVIDERS = ['tvdb', 'tmdb'] as const
+type MetadataProvider = (typeof METADATA_PROVIDERS)[number]
 const DEFAULT_SCAN_INTERVAL = 'QWB_LIBRARY_SCAN_INTERVAL_SECONDS'
 const MEDIA_ROOTS = { show: 'tvshows', movie: 'movies' } as const
 const TITLE_FILES_REFRESH = /^\/media\/titles\/([A-Za-z0-9_-]+)\/refresh-filesystem$/
@@ -142,7 +145,7 @@ function parseMapping(value: unknown): PathMapping {
 	return { localPath: resolve(localPath), torrentPath: posix.resolve(torrentPath) }
 }
 
-function readScanInterval(value: string, name: string) {
+function readInterval(value: string, name: string) {
 	const interval = Number(value) * 1000
 	if (!Number.isSafeInteger(interval) || interval < 0 || interval > 2_147_483_647) {
 		throw new Error(`${name} must specify a valid nonnegative interval`)
@@ -182,16 +185,22 @@ function readConfig(env: NodeJS.ProcessEnv): LibraryConfig {
 		}
 		mappedPaths.set(mapping.torrentPath, mapping.localPath)
 	}
-	const torrentInterval = readScanInterval(env[DEFAULT_SCAN_INTERVAL] ?? '300', DEFAULT_SCAN_INTERVAL)
+	const torrentInterval = readInterval(env[DEFAULT_SCAN_INTERVAL] ?? '300', DEFAULT_SCAN_INTERVAL)
 	function rootInterval(id: LibraryRootId) {
 		const name = `QWB_LIBRARY_${id.toUpperCase()}_SCAN_INTERVAL_SECONDS`
 		const value = env[name]
-		return value === undefined ? torrentInterval : readScanInterval(value, name)
+		return value === undefined ? torrentInterval : readInterval(value, name)
+	}
+	function metadataInterval(provider: MetadataProvider) {
+		const name = `QWB_LIBRARY_${provider.toUpperCase()}_REFRESH_INTERVAL_SECONDS`
+		const value = env[name]
+		return value === undefined ? undefined : readInterval(value, name)
 	}
 	return {
 		roots,
 		mappings,
 		intervals: { torrents: torrentInterval, tvshows: rootInterval('tvshows'), movies: rootInterval('movies') },
+		metadataIntervals: { tvdb: metadataInterval('tvdb'), tmdb: metadataInterval('tmdb') },
 		database: resolve(env.QWB_LIBRARY_DATABASE || '.qwb-library/inventory.sqlite'),
 	}
 }
@@ -409,7 +418,15 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 	const store = createInventoryRefreshStore(database)
 	const providers = createMediaProviders(env)
 	const trackerSearch = createTrackerSearch(env)
-	const catalog = createMediaCatalog(database, providers, trackerSearch.trackers.length > 0 ? trackerSearch.lookupMovieTmdbId : undefined)
+	const catalog = createMediaCatalog(
+		database,
+		providers,
+		trackerSearch.trackers.length > 0 ? trackerSearch.lookupMovieTmdbId : undefined,
+		{
+			tvdb: config.metadataIntervals.tvdb || undefined,
+			tmdb: config.metadataIntervals.tmdb || undefined,
+		}
+	)
 	const status: LibraryStatus = { scanning: false, progress: null, lastScanAt: null, roots: [], torrentInventory: 'unavailable' }
 	const storedRoots = config.roots.map((root) => {
 		deleteChangedRoot.run(root.id, rootConfiguration(root))
@@ -557,6 +574,8 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 				tvshows,
 				torrents: refreshStatus(torrents, sourceRunning('torrents'), TORRENTS_MAX_AGE),
 				metadata: catalog.refreshStatus(),
+				tmdb: catalog.refreshStatus('tmdb'),
+				tvdb: catalog.refreshStatus('tvdb'),
 			},
 		}
 	}
@@ -922,7 +941,7 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 		)
 	}
 
-	async function runScan(scan: ScanRun, kind: RefreshKind, trigger: RefreshTrigger) {
+	async function runScan(scan: ScanRun, kind: RefreshKind) {
 		const startedAt = performance.now()
 		const previousAdds = new Set(addedSinceTorrentRefresh)
 		const requestedRoots = config.roots.filter(({ id }) => includesSource(kind, id))
@@ -941,7 +960,7 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 		scan.progress.phase = 'saving'
 		logScan(scan, 'Saving the inventory snapshot')
 		await publish(roots, files, scan, nextFilesystem, nextTorrents, received?.complete ? previousAdds : new Set())
-		updateCatalog(kind === 'combined' || (kind === 'torrents' && trigger === 'scheduled'))
+		updateCatalog(kind === 'combined')
 		const counts = { linked: 0, unassociated: 0, unknown: 0 }
 		for (const file of files) {
 			counts[file.association] += 1
@@ -1091,7 +1110,7 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 		status.progress = scan.progress
 		logScan(scan, `Refresh started (${trigger}, ${kind})`)
 		const progressLogger = setInterval(() => logProgress(scan), LOG_INTERVAL_MS).unref()
-		activeScan = runScan(scan, kind, trigger)
+		activeScan = runScan(scan, kind)
 			.catch((error: Error) => reportFailure(scan, kind, error))
 			.finally(() => {
 				clearInterval(progressLogger)
@@ -1326,6 +1345,12 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 					timers.push(setInterval(() => startScan(source, 'scheduled'), interval).unref())
 				}
 			}
+			for (const provider of METADATA_PROVIDERS) {
+				const interval = config.metadataIntervals[provider] ?? config.intervals.torrents
+				if (providers[provider] && interval > 0) {
+					timers.push(setInterval(() => catalog.refreshScheduled(provider), interval).unref())
+				}
+			}
 		},
 		async close() {
 			closing = true
@@ -1356,8 +1381,11 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 					startScan('combined', 'manual')
 					return sendJson(response, 202, currentStatus())
 				}
-				case 'POST /refresh/metadata': {
-					catalog.refresh(true)
+				case 'POST /refresh/metadata':
+				case 'POST /refresh/metadata/tmdb':
+				case 'POST /refresh/metadata/tvdb': {
+					const provider = posix.basename(url.pathname)
+					catalog.refresh(true, provider === 'tmdb' || provider === 'tvdb' ? provider : undefined)
 					return sendJson(response, 202, currentStatus())
 				}
 				case 'POST /refresh/filesystem': {

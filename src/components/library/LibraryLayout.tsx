@@ -1,5 +1,4 @@
 import { PageNavigation } from '@/components/layout/PageNavigation'
-import { useServerBaseUrl } from '@/hooks/useServerBaseUrl'
 import type { LibraryStatus } from '@/types/library-inventory'
 import { Button, Spinner } from '@heroui/react'
 import { type ReactNode, useState } from 'react'
@@ -20,6 +19,7 @@ const librarySections = [
 const torrentSection = { label: 'Torrents', path: '/' }
 const librarySection = { label: 'Library', path: '/library' }
 const aboutSection = { label: 'About', path: '/about' }
+const accountSection = { label: 'Account', path: '/account' }
 const trailingSlashes = /\/+$/
 
 interface LibraryCapabilities {
@@ -50,7 +50,7 @@ function LibraryHeader({
 	refreshMenu?: ReactNode
 	setSearchTarget: (target: HTMLDivElement | null) => void
 }) {
-	const links = [torrentSection, ...(libraryAvailable ? librarySections : [librarySection]), aboutSection]
+	const links = [torrentSection, ...(libraryAvailable ? librarySections : [librarySection]), aboutSection, accountSection]
 	return (
 		<header className="relative z-30 flex shrink-0 items-start gap-2 border-b border-divider bg-content1 px-3 py-2 text-small">
 			{title && <h1 className="sr-only">{title}</h1>}
@@ -66,10 +66,10 @@ function getPageTitle(pathname: string, isLibraryPage: boolean) {
 	return section?.label ?? (isLibraryPage ? 'Library' : 'Torrents')
 }
 
-function getCapabilities(status: LibraryStatus | undefined, serverBaseUrl: string): LibraryCapabilities {
+function getCapabilities(status: LibraryStatus | undefined): LibraryCapabilities {
 	return {
 		status,
-		sharedClient: Boolean(status) && !serverBaseUrl,
+		sharedClient: Boolean(status),
 		trackers: status?.trackerSearchAvailable ?? status?.crossSeedAvailable ?? false,
 		tmdb: status?.providers?.tmdb ?? false,
 		tvdb: status?.providers?.tvdb ?? false,
@@ -82,13 +82,14 @@ export function LibraryLayout() {
 	const pagePath = pathname.replace(trailingSlashes, '').toLowerCase()
 	const isLibraryTablePage = librarySections.some(({ path }) => path === pagePath)
 	const isAboutPage = Boolean(useMatch(aboutSection.path))
+	const isAccountPage = Boolean(useMatch(accountSection.path))
 	const isTvShowDetail = Boolean(useMatch('/library/tv/:key'))
 	const isMovieDetail = Boolean(useMatch('/library/movies/:key'))
-	const [serverBaseUrl] = useServerBaseUrl()
 	const [searchTarget, setSearchTarget] = useState<HTMLDivElement | null>(null)
 	const { status, revision, readError, actions, refresh, retry } = useLibraryConnection(isLibraryPage)
-	const context = { ...getCapabilities(status, serverBaseUrl), revision, searchTarget } satisfies LibraryOutletContext
-	const pageTitle = isAboutPage || isTvShowDetail || isMovieDetail ? undefined : getPageTitle(pathname, isLibraryPage)
+	const context = { ...getCapabilities(status), revision, searchTarget } satisfies LibraryOutletContext
+	const hasContentHeading = isAboutPage || isAccountPage || isTvShowDetail || isMovieDetail
+	const pageTitle = hasContentHeading ? undefined : getPageTitle(pathname, isLibraryPage)
 
 	return (
 		<>
@@ -101,7 +102,7 @@ export function LibraryLayout() {
 			/>
 			<main
 				data-library-root-table={isLibraryTablePage ? '' : undefined}
-				className={`min-h-0 flex-1 ${isLibraryPage || isAboutPage ? 'overflow-auto' : ''} ${isLibraryTablePage ? 'flex flex-col' : ''}`}
+				className={`min-h-0 flex-1 ${isLibraryPage || isAboutPage || isAccountPage ? 'overflow-auto' : ''} ${isLibraryTablePage ? 'flex flex-col' : ''}`}
 			>
 				{isLibraryPage && status && readError && (
 					<p role="alert" className="border-b border-divider bg-warning-50 px-3 py-2 text-small text-warning-700">

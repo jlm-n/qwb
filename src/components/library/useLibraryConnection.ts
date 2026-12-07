@@ -10,6 +10,8 @@ export const libraryRefreshSources = [
 	'tvshows',
 	'filesystem',
 	'torrents',
+	'tvdb',
+	'tmdb',
 	'metadata',
 ] as const satisfies readonly LibraryRefreshSource[]
 

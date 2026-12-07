@@ -12,6 +12,7 @@ import { createTorrentAddService } from './torrent-add-service.ts'
 
 const hash = 'a'.repeat(40)
 const movieFile = 'Fixture.Feature.2024.mkv'
+const movieSavePath = '/remote/movies/Fixture.Feature.2024'
 const mappedPath = '/remote/movies/Fixture Feature (2024)'
 const defaultPath = '/remote/downloads'
 const bytes = new TextEncoder().encode('d4:infodee')
@@ -94,10 +95,11 @@ describe('Durable torrent add jobs', () => {
 	it('resumes acknowledged media adds after restarting without uploading the torrent again', async () => {
 		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
 		qb.addStopped.mockImplementationOnce(() => {
-			qb.find.mockResolvedValue(installed('checkingResumeData'))
+			qb.find.mockResolvedValue(installed('checkingResumeData', movieSavePath))
 			return Promise.resolve()
 		})
 		const preview = await service.prepare(release, target, bytes)
+		expect(preview.savePath).toBe(movieSavePath)
 		expect((await service.add(preview.id)).status).toBe('pending')
 		expect(service.job(preview.id)).toMatchObject({ state: 'pending', kind: 'media', actions: ['check', 'cancel'] })
 		expect(qb.start).not.toHaveBeenCalled()
@@ -105,13 +107,13 @@ describe('Durable torrent add jobs', () => {
 		await service.close()
 		db.close()
 		startService()
-		qb.find.mockResolvedValue(installed('stoppedDL'))
+		qb.find.mockResolvedValue(installed('stoppedDL', movieSavePath))
 		const lookups = qb.find.mock.calls.length
 		service.resumeJobs()
 		await vi.advanceTimersByTimeAsync(3_000)
 		expect(qb.find.mock.calls.length).toBeGreaterThan(lookups)
 		await service.add(preview.id)
-		expect(service.listJobs().jobs).toMatchObject([{ id: preview.id, state: 'added', savePath: mappedPath, actions: [] }])
+		expect(service.listJobs().jobs).toMatchObject([{ id: preview.id, state: 'added', savePath: movieSavePath, actions: [] }])
 		expect(qb.addStopped).toHaveBeenCalledTimes(1)
 		expect(qb.start).not.toHaveBeenCalled()
 		expect(onMediaAdded).toHaveBeenCalledWith(hash, target.metadata)
@@ -174,7 +176,7 @@ describe('Durable torrent add jobs', () => {
 			qb.find.mockResolvedValue(atDefaultPath)
 			return Promise.resolve()
 		})
-		const prepare = vi.fn(() => service.prepareDefault(release, bytes, 'fixture-search', id, target.metadata))
+		const prepare = vi.fn(() => service.prepareDefault(release, bytes, 'fixture-search', id))
 		expect(await service.addRelease(id, prepare)).toMatchObject({ status: 'pending', id, savePath: defaultPath })
 
 		await service.close()
@@ -234,7 +236,7 @@ describe('Durable torrent add jobs', () => {
 		const again = await service.prepare(release, target, bytes)
 		expect(again.id).not.toBe(preview.id)
 		qb.addStopped.mockImplementationOnce(() => {
-			qb.find.mockResolvedValue(installed('stoppedDL'))
+			qb.find.mockResolvedValue(installed('stoppedDL', movieSavePath))
 			return Promise.resolve()
 		})
 		expect((await service.add(again.id)).status).toBe('added')
@@ -243,7 +245,7 @@ describe('Durable torrent add jobs', () => {
 
 	it('confirms an unacknowledged media upload on explicit retry and leaves it stopped', async () => {
 		qb.addStopped.mockImplementationOnce(() => {
-			qb.find.mockResolvedValue(installed('stoppedDL'))
+			qb.find.mockResolvedValue(installed('stoppedDL', movieSavePath))
 			return Promise.reject(new Error('fixture connection lost'))
 		})
 		const preview = await service.prepare(release, target, bytes)

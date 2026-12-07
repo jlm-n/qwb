@@ -4,7 +4,7 @@ import type { MovieWatchlistResponse, WatchlistMovie } from '../src/types/librar
 import { MediaCatalogError, type MetadataRefreshResult, type createMediaCatalog } from './media-catalog.ts'
 import { type MediaProvider, MediaProviderError, type MovieRelease } from './media-providers.ts'
 
-const REFRESH_INTERVAL = 6 * 60 * 60 * 1000
+const NOT_FOUND_RETRY_DELAY = 6 * 60 * 60 * 1000
 const RETRY_DELAY = 5 * 60 * 1000
 
 interface WatchlistRow {
@@ -74,7 +74,7 @@ export function createMovieWatchlist(
 		const status = failure?.status
 		result.error ??= status ? `TMDB watchlist returned HTTP ${status}.` : 'TMDB watchlist metadata is temporarily unavailable.'
 		const notFound = status === 404
-		const delay = notFound ? REFRESH_INTERVAL : Math.max(RETRY_DELAY, failure?.retryAfterMs ?? 0)
+		const delay = notFound ? NOT_FOUND_RETRY_DELAY : Math.max(RETRY_DELAY, failure?.retryAfterMs ?? 0)
 		retryAfter = Math.max(retryAfter, Date.now() + delay)
 		return !notFound
 	}
@@ -102,14 +102,14 @@ export function createMovieWatchlist(
 		return result
 	}
 
-	async function refreshReleases(force: boolean): Promise<MetadataRefreshResult> {
+	async function refreshReleases(force: boolean, maximumAge: number | null): Promise<MetadataRefreshResult> {
 		if (refresh) {
 			return refresh
 		}
 		if (!tmdb?.movieRelease || closing || (!force && Date.now() < retryAfter)) {
 			return { checked: false }
 		}
-		const due = storedRows().filter(({ refreshedAt }) => force || Date.now() - refreshedAt >= REFRESH_INTERVAL)
+		const due = storedRows().filter(({ refreshedAt }) => force || maximumAge === null || Date.now() - refreshedAt >= maximumAge)
 		if (due.length === 0) {
 			return { checked: force }
 		}
