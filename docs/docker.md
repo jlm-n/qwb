@@ -44,7 +44,7 @@ Set these variables in the runtime file or as Unraid container variables.
 | `QWB_ADMIN_USERNAME` | Initial QWB administrator username, such as `admin` |
 | `QWB_ADMIN_PASSWORD` | Unique password of 12–128 characters for bootstrapping the administrator account |
 | `QWB_AUTH_DATABASE` | Path to the authentication database. The image defaults to `/data/auth.sqlite`. |
-| `QWB_ORIGIN` | Exact browser origin, such as `https://qwb.example.net`. For local HTTP, use `http://localhost:5173` or its equivalent on your chosen port. |
+| `QWB_ORIGIN` | Exact browser origin, such as `https://qwb.example.net`, `http://localhost:5173`, or `http://unraid:5173`. |
 | `PUID` and `PGID` | Numeric IDs for the QWB server process inside the container. Both default to `1000`. |
 
 In a Compose runtime file, wrap values containing literal dollar signs in single quotes. [Compose environment file syntax](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/#env-file-syntax)
@@ -88,6 +88,12 @@ Set `QWB_LIBRARY_TVDB_REFRESH_INTERVAL_SECONDS` and `QWB_LIBRARY_TMDB_REFRESH_IN
 
 To reach qBittorrent on the same Docker network, use its service name and internal WebUI port, such as `http://qbittorrent:8080`. Otherwise use its reachable LAN address and published WebUI port. If qBittorrent sees the media under different container paths, set `QWB_LIBRARY_TVSHOWS_QBITTORRENT_PATH` and `QWB_LIBRARY_MOVIES_QBITTORRENT_PATH` to its paths. QWB still scans its own `/tvshows` and `/movies` mounts. [Docker Compose networking](https://docs.docker.com/compose/how-tos/networking/)
 
+### Direct HTTP access on a LAN
+
+Publish container port `5173/tcp` on your chosen LAN port. In Compose, set `QWB_HOST_BIND` to the Docker host's LAN IP and set `QWB_HOST_PORT` if you want to use a different port. In Unraid, use **Bridge** and add a TCP port mapping from your host port to `5173` in the container. Set `QWB_ORIGIN` to the exact address you open in the browser, for example `http://unraid:5173` or `http://192.168.1.20:5173`.
+
+Sign in with the QWB administrator username and password. HTTP transmits credentials and session cookies without encryption. Use HTTPS for access over the internet and for passkeys and invitation enrollment from other devices. [Web Authentication standard](https://www.w3.org/TR/webauthn-3/#sctn-api)
+
 ### Secure browser access
 
 Use an HTTPS reverse proxy that preserves the browser-facing Host header, cookies, and `Authorization` header. Set `QWB_ORIGIN` to the HTTPS origin used by the browser. QWB verifies Better Auth sessions before serving browser requests to `/api/v2` and `/api/library/v1`. Grant access only to users allowed to manage torrents and delete library files.
@@ -121,6 +127,6 @@ In **Docker → Add Container**, create a container named `qwb` using the follow
 | TV shows | Your TV share → `/tvshows`, read-only |
 | Movies | Your movies share → `/movies`, read-only |
 
-Add the [authentication variables](#configure-authentication) and `QWB_LIBRARY_ENABLED=1` as container variables. Add any metadata or tracker credentials you use from the environment sample. Use the same qBittorrent path settings as in Compose. Set `PUID` and `PGID` to the user and group that should manage the appdata and media paths. Replace a previous `--user` override in **Advanced View → Extra Parameters** with these variables. Give that identity read and traversal access to the media shares. Keep the existing appdata mount when updating and enable the same HTTPS forwarding described above.
+Add the [authentication variables](#configure-authentication) and `QWB_LIBRARY_ENABLED=1` as container variables. Add any metadata or tracker credentials you use from the environment sample. Use the same qBittorrent path settings as in Compose. Set `PUID` and `PGID` to the user and group that should manage the appdata and media paths. Replace a previous `--user` override in **Advanced View → Extra Parameters** with these variables. Give that identity read and traversal access to the media shares. Keep the existing appdata mount when updating. Follow the [LAN port mapping](#direct-http-access-on-a-lan) or [HTTPS forwarding](#secure-browser-access) instructions for your browser URL.
 
 For remote MCP access, add `QWB_MCP_HTTP_TOKEN` as a container variable and use `https://<QWB_HOSTNAME>/mcp` with the same Bearer header. Keep your previous token to preserve existing client credentials. [MCP client configuration](mcp.md#streamable-http)

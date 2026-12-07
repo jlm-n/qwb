@@ -3,7 +3,7 @@
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
-import { createServer } from 'node:http'
+import { type IncomingMessage, createServer, request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -34,7 +34,7 @@ async function close(server: ReturnType<typeof createServer>) {
 	})
 }
 
-test('requires a QWB session for browser APIs while HTTP and stdio MCP keep using a separate token', { timeout: 20_000 }, async () => {
+async function startProxy(hostname = 'localhost') {
 	const scratch = await mkdtemp(join(tmpdir(), 'qwb-auth-proxy-'))
 	const requests: { authorization?: string; cookie?: string }[] = []
 	const upstream = createServer((request, response) => {
@@ -47,10 +47,11 @@ test('requires a QWB session for browser APIs while HTTP and stdio MCP keep usin
 	const reservation = createServer()
 	const port = await listen(reservation)
 	await close(reservation)
-	const origin = `http://localhost:${port}`
+	const origin = `http://${hostname}:${port}`
 	const proxy = spawn(process.execPath, ['tools/dev-proxy.js', '--static'], {
 		env: {
 			...process.env,
+			NODE_ENV: 'production',
 			QWB_PORT: String(port),
 			QWB_BIND_HOST: '',
 			QWB_ORIGIN: origin,
@@ -88,19 +89,32 @@ test('requires a QWB session for browser APIs while HTTP and stdio MCP keep usin
 		startupLog += data
 	})
 	proxy.stdout.resume()
+	return {
+		port,
+		origin,
+		requests,
+		health() {
+			return fetch(`http://${host}:${port}/healthz`).then(
+				(response) => response.status,
+				() => startupLog
+			)
+		},
+		async close() {
+			proxy.kill()
+			await exited
+			await close(upstream)
+			await rm(scratch, { recursive: true, force: true })
+		},
+	}
+}
+
+test('requires a QWB session for browser APIs while HTTP and stdio MCP keep using a separate token', { timeout: 20_000 }, async () => {
+	const proxy = await startProxy()
+	const { port, origin, requests } = proxy
 	const httpClient = new Client({ name: 'qwb-http-fixture', version: '1.0.0' })
 	const stdioClient = new Client({ name: 'qwb-stdio-fixture', version: '1.0.0' })
 	try {
-		await expect
-			.poll(
-				() =>
-					fetch(`${origin}/healthz`).then(
-						(response) => response.status,
-						() => startupLog
-					),
-				{ timeout: 7500 }
-			)
-			.toBe(200)
+		await expect.poll(proxy.health, { timeout: 7500 }).toBe(200)
 		const torrentsUrl = `${origin}/api/v2/torrents/info`
 		const libraryUrl = `${origin}/api/library/v1/status`
 		const mcpUrl = new URL('/mcp', origin)
@@ -153,9 +167,46 @@ test('requires a QWB session for browser APIs while HTTP and stdio MCP keep usin
 		expect(stdioRead.structuredContent).toEqual(httpRead.structuredContent)
 	} finally {
 		await Promise.allSettled([httpClient.close(), stdioClient.close()])
-		proxy.kill()
-		await exited
-		await close(upstream)
-		await rm(scratch, { recursive: true, force: true })
+		await proxy.close()
+	}
+})
+
+test('signs the administrator in over HTTP on the configured LAN host only', { timeout: 20_000 }, async () => {
+	const proxy = await startProxy('qwb.lan.test')
+	const { origin, port } = proxy
+	const loginPath = '/api/auth/sign-in/username'
+	const torrentsPath = '/api/v2/torrents/info'
+	const credentials = JSON.stringify({ username: 'qwb-admin', password })
+
+	async function send(path: string, headers: Record<string, string> = {}, body?: string) {
+		// Send browser headers to loopback without DNS or a LAN listener.
+		const outgoing = request(`http://${host}:${port}${path}`, {
+			method: body ? 'POST' : 'GET',
+			headers: { Host: new URL(origin).host, Origin: origin, ...headers },
+		})
+		const response = once(outgoing, 'response')
+		outgoing.end(body)
+		const [incoming]: IncomingMessage[] = await response
+		const ended = once(incoming, 'end')
+		incoming.resume()
+		await ended
+		return { status: incoming.statusCode, cookies: incoming.headers['set-cookie'] }
+	}
+
+	try {
+		await expect.poll(proxy.health, { timeout: 7500 }).toBe(200)
+		expect((await send(torrentsPath)).status).toBe(401)
+		const login = await send(loginPath, { 'Content-Type': 'application/json' }, credentials)
+		expect(login.status).toBe(200)
+		const sessionCookie = login.cookies?.find((cookie) => cookie.startsWith('qwb.session_token='))
+		const attributes = sessionCookie?.split(';').map((attribute) => attribute.trim().toLowerCase())
+		expect(attributes).toEqual(expect.arrayContaining(['httponly', 'samesite=lax']))
+		expect(attributes).not.toContain('secure')
+		const Cookie = login.cookies?.map((cookie) => cookie.split(';', 1)[0]).join('; ') ?? ''
+		expect((await send(torrentsPath, { Cookie })).status).toBe(200)
+		expect((await send(torrentsPath, { Cookie, Origin: 'http://other.lan.test' })).status).toBe(403)
+		expect((await send(torrentsPath, { Cookie, Host: `other.lan.test:${port}` })).status).toBe(403)
+	} finally {
+		await proxy.close()
 	}
 })

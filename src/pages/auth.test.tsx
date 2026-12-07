@@ -1,10 +1,10 @@
-import { qwbFetch } from '@/api/qwbFetch'
 import App from '@/App'
+import { qwbFetch } from '@/api/qwbFetch'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { AccountPage, EnrollPage } from './auth.tsx'
+import { AccountPage, EnrollPage, LoginPage } from './auth.tsx'
 
 const auth = vi.hoisted(() => ({
 	useSession: vi.fn(),
@@ -46,6 +46,22 @@ it('gates private library routes before reading torrent or media data', async ()
 	fireEvent.click(passkey)
 	await waitFor(() => expect(auth.signIn.passkey).toHaveBeenCalledOnce())
 	expect(request).not.toHaveBeenCalled()
+})
+
+it('shows password sign-in directly when the browser is outside a secure context', async () => {
+	vi.stubGlobal('isSecureContext', false)
+	auth.signIn.username.mockResolvedValue({ error: null })
+	renderAt('/login', <LoginPage />)
+	const username = screen.getByLabelText('Username')
+	const password = screen.getByLabelText('Password')
+	expect(username.closest('details')).toBeNull()
+	expect(screen.queryByRole('button', { name: 'Sign in with a passkey' })).toBeNull()
+	expect(screen.getByText('Passkeys require HTTPS or a localhost address.')).toBeTruthy()
+	fireEvent.change(username, { target: { value: 'qwb-admin' } })
+	fireEvent.change(password, { target: { value: 'fixture-password' } })
+	fireEvent.submit(username.closest('form') as HTMLFormElement)
+	await waitFor(() => expect(refetch).toHaveBeenCalledOnce())
+	expect(auth.signIn.username).toHaveBeenCalledExactlyOnceWith({ username: 'qwb-admin', password: 'fixture-password' })
 })
 
 it.each(['/login', '/library/files', `/enroll?token=${invitation}`])('shows session diagnostics and a retry at %s', async (path) => {
@@ -95,6 +111,16 @@ it('stays on enrollment with guidance when an invitation has expired', async () 
 	expect(auth.passkey.addPasskey).not.toHaveBeenCalled()
 })
 
+it('leaves the invitation unused when the browser cannot register a passkey', () => {
+	vi.stubGlobal('isSecureContext', false)
+	const request = vi.fn()
+	vi.stubGlobal('fetch', request)
+	renderAt(`/enroll?token=${invitation}`, <EnrollPage />)
+	expect(screen.getByText('Passkeys require HTTPS or a localhost address.')).toBeTruthy()
+	expect(screen.queryByRole('button', { name: 'Create your passkey' })).toBeNull()
+	expect(request).not.toHaveBeenCalled()
+})
+
 it('asks the current user to sign out before accepting a new invitation', () => {
 	signInAs('admin')
 	const request = vi.fn()
@@ -127,5 +153,15 @@ it('offers passkeys and sign-out without invitation administration for ordinary 
 	renderAt('/account', <AccountPage />)
 	expect(screen.getByRole('button', { name: 'Add a passkey' })).toBeTruthy()
 	expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy()
+	expect(screen.queryByRole('button', { name: 'Create invitation' })).toBeNull()
+})
+
+it('keeps sign-out available without generating unusable invitation links over plain HTTP', () => {
+	vi.stubGlobal('isSecureContext', false)
+	signInAs('admin')
+	renderAt('/account', <AccountPage />)
+	expect(screen.getByText('Passkeys require HTTPS or a localhost address.')).toBeTruthy()
+	expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy()
+	expect(screen.queryByRole('button', { name: 'Add a passkey' })).toBeNull()
 	expect(screen.queryByRole('button', { name: 'Create invitation' })).toBeNull()
 })

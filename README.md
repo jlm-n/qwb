@@ -70,7 +70,7 @@ If QWB cannot read a subdirectory, the scan publishes the files it could read an
 
 During a scan, the Files view shows the current phase, files found, and torrent files checked. The server logs each scan's trigger, root results, qBittorrent status, and final association counts. Longer scans log progress every ten seconds.
 
-The local server listens on loopback by default. For network access, use an HTTPS reverse proxy that preserves the browser-facing Host header and configure `QWB_ORIGIN` to that origin. QWB checks the browser's session for both APIs. [Secure browser access](docs/docker.md#secure-browser-access)
+The local server listens on loopback by default. On a private LAN, you can configure `QWB_BIND_HOST` and an HTTP `QWB_ORIGIN` for administrator password sign-in. Use HTTPS for passkeys and browser access over the internet. QWB checks the browser's session for both APIs. [LAN access](docs/docker.md#direct-http-access-on-a-lan) · [HTTPS access](docs/docker.md#secure-browser-access)
 
 ### Match movies and TV shows
 

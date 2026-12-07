@@ -48,10 +48,8 @@ function useAuthAction() {
 	return { busy, error, run }
 }
 
-function assertPasskeyContext() {
-	if (window.isSecureContext === false) {
-		throw new Error('Passkeys require HTTPS or a localhost address.')
-	}
+function PasskeyContextNotice() {
+	return <p className="text-small text-default-600">Passkeys require HTTPS or a localhost address.</p>
 }
 
 export function LoginPage() {
@@ -61,9 +59,9 @@ export function LoginPage() {
 	const [username, setUsername] = useState('')
 	const [password, setPassword] = useState('')
 	const from = typeof state?.from === 'string' && internalPath.test(state.from) ? state.from : '/'
+	const canUsePasskeys = window.isSecureContext !== false
 
 	async function signInWithPasskey() {
-		assertPasskeyContext()
 		const result = await authClient.signIn.passkey()
 		if (result.error) {
 			throw new Error(result.error.message || 'Could not sign in with that passkey.')
@@ -96,36 +94,48 @@ export function LoginPage() {
 	if (session) {
 		return <Navigate to={from} replace={true} />
 	}
+	const passwordForm = (
+		<form className="flex flex-col gap-3" onSubmit={signInWithPassword}>
+			<Input
+				label="Username"
+				name="username"
+				autoComplete="username"
+				value={username}
+				onValueChange={setUsername}
+				isRequired={true}
+			/>
+			<Input
+				label="Password"
+				name="password"
+				type="password"
+				autoComplete="current-password"
+				value={password}
+				onValueChange={setPassword}
+				isRequired={true}
+			/>
+			<Button type="submit" variant="bordered" isDisabled={busy}>
+				Sign in with password
+			</Button>
+		</form>
+	)
 	return (
 		<AuthCard title="Sign in to QWB">
-			<Button color="primary" startContent={passkeyIcon} isDisabled={busy} onPress={() => run(signInWithPasskey)}>
-				Sign in with a passkey
-			</Button>
-			<details className="text-small">
-				<summary className="cursor-pointer text-default-600">Administrator sign-in</summary>
-				<form className="mt-3 flex flex-col gap-3" onSubmit={signInWithPassword}>
-					<Input
-						label="Username"
-						name="username"
-						autoComplete="username"
-						value={username}
-						onValueChange={setUsername}
-						isRequired={true}
-					/>
-					<Input
-						label="Password"
-						name="password"
-						type="password"
-						autoComplete="current-password"
-						value={password}
-						onValueChange={setPassword}
-						isRequired={true}
-					/>
-					<Button type="submit" variant="bordered" isDisabled={busy}>
-						Sign in with password
+			{canUsePasskeys ? (
+				<>
+					<Button color="primary" startContent={passkeyIcon} isDisabled={busy} onPress={() => run(signInWithPasskey)}>
+						Sign in with a passkey
 					</Button>
-				</form>
-			</details>
+					<details className="text-small">
+						<summary className="cursor-pointer text-default-600">Administrator sign-in</summary>
+						<div className="mt-3">{passwordForm}</div>
+					</details>
+				</>
+			) : (
+				<>
+					{passwordForm}
+					<PasskeyContextNotice />
+				</>
+			)}
 			<AuthError>{error}</AuthError>
 		</AuthCard>
 	)
@@ -139,7 +149,6 @@ export function EnrollPage() {
 	const { busy, error, run } = useAuthAction()
 
 	async function enroll(invitation: string) {
-		assertPasskeyContext()
 		const exchange = await fetch('/api/auth/qwb/enrollment', {
 			method: 'POST',
 			credentials: 'same-origin',
@@ -170,7 +179,9 @@ export function EnrollPage() {
 	return (
 		<AuthCard title="Join QWB">
 			{token ? (
-				session ? (
+				window.isSecureContext === false ? (
+					<PasskeyContextNotice />
+				) : session ? (
 					<Button
 						isLoading={busy}
 						onPress={() =>
@@ -278,10 +289,10 @@ export function AccountPage() {
 	const { data: session, refetch } = authClient.useSession()
 	const { busy, error, run } = useAuthAction()
 	const [notice, setNotice] = useState<string>()
+	const canUsePasskeys = window.isSecureContext !== false
 
 	async function addPasskey() {
 		setNotice(undefined)
-		assertPasskeyContext()
 		const result = await authClient.passkey.addPasskey()
 		if (result.error) {
 			throw new Error(result.error.message || 'Could not add the passkey.')
@@ -307,16 +318,19 @@ export function AccountPage() {
 				<p className="text-small text-default-600">{session.user.username ?? session.user.name}</p>
 			</div>
 			<div className="flex flex-wrap gap-2">
-				<Button color="primary" startContent={passkeyIcon} isDisabled={busy} onPress={() => run(addPasskey)}>
-					Add a passkey
-				</Button>
+				{canUsePasskeys && (
+					<Button color="primary" startContent={passkeyIcon} isDisabled={busy} onPress={() => run(addPasskey)}>
+						Add a passkey
+					</Button>
+				)}
 				<Button variant="bordered" isDisabled={busy} onPress={() => run(signOut)}>
 					Sign out
 				</Button>
 			</div>
+			{!canUsePasskeys && <PasskeyContextNotice />}
 			{notice && <output className="text-small">{notice}</output>}
 			<AuthError>{error}</AuthError>
-			{session.user.role === 'admin' && <Invitations />}
+			{canUsePasskeys && session.user.role === 'admin' && <Invitations />}
 		</section>
 	)
 }

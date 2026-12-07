@@ -134,11 +134,13 @@ function webauthnFixture(origin: string) {
 }
 
 describe('QWB self-hosted authentication', () => {
-	it('fails closed without a random server secret or a trustworthy origin', async () => {
+	it('fails closed without a random server secret', async () => {
 		await expect(createQwbAuthentication({ origin: 'http://localhost:5173', env: {} })).rejects.toThrow('BETTER_AUTH_SECRET')
-		await expect(createQwbAuthentication({ origin: 'http://qwb.invalid', env: { BETTER_AUTH_SECRET: secret } })).rejects.toThrow(
-			'QWB_ORIGIN'
-		)
+	})
+
+	const invalidOrigins = ['http://qwb.invalid/library', 'http://username@qwb.invalid', 'ftp://qwb.invalid']
+	it.each(invalidOrigins)('rejects invalid origin %s', async (origin) => {
+		await expect(createQwbAuthentication({ origin, env: {} })).rejects.toThrow('QWB_ORIGIN')
 	})
 
 	it('creates the initial administrator once and keeps credentials and sessions across restarts', async () => {

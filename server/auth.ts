@@ -25,8 +25,8 @@ const allowedRoutes = new Set([
 
 function authOrigin(origin: string) {
 	const url = URL.parse(origin)
-	if (url?.origin !== origin || (url.protocol !== 'https:' && origin !== `http://localhost${url.port ? `:${url.port}` : ''}`)) {
-		throw new Error('QWB_ORIGIN must be an HTTPS origin or an HTTP localhost origin for development.')
+	if (url?.origin !== origin || (url.protocol !== 'http:' && url.protocol !== 'https:')) {
+		throw new Error('QWB_ORIGIN must be an HTTP or HTTPS origin.')
 	}
 	return url
 }
