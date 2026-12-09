@@ -1,13 +1,16 @@
 import type { IncomingMessage } from 'node:http'
+import type { MediaTitle } from '../src/types/library-media.ts'
 import { MediaCatalogError, type createMediaCatalog } from './media-catalog.ts'
+import type { createShowRelocation } from './show-relocation.ts'
 
 const TITLE_ROUTE =
-	/^\/media\/titles\/([A-Za-z0-9_-]+)(?:\/(matches|match|match-from-trackers|preferred-folder|show-header|refresh-metadata))?$/
+	/^\/media\/titles\/([A-Za-z0-9_-]+)(?:\/(matches|match|match-from-trackers|preferred-folder|preferred-folder-preview|show-header|refresh-metadata))?$/
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/
+const RELOCATION_TOKEN = /^[a-f0-9]{64}$/
 const MAX_REQUEST_BODY = 4096
 const MAX_SHOW_QUERY = 200
 
-function readDay(value: string | null): string | null {
+export function readDay(value: string | null): string | null {
 	if (value === null) {
 		return null
 	}
@@ -56,7 +59,51 @@ async function readMatchId(request: IncomingMessage): Promise<number> {
 
 type MediaCatalog = ReturnType<typeof createMediaCatalog>
 
-async function titleResponse(catalog: MediaCatalog, request: IncomingMessage, url: URL, [, key, action]: RegExpExecArray) {
+interface MediaTitleActions {
+	showRelocation: ReturnType<typeof createShowRelocation>
+	onTitleDeleted: (title: MediaTitle) => void
+}
+
+async function savePreferredFolder(catalog: MediaCatalog, key: string, request: IncomingMessage, titleActions?: MediaTitleActions) {
+	const body = await readJsonBody(request)
+	if (!body || typeof body !== 'object' || !('folder' in body) || (body.folder !== null && typeof body.folder !== 'string')) {
+		throw new MediaCatalogError(400, 'Choose a folder or reset the preference.')
+	}
+	const relocate = 'relocate' in body ? body.relocate : false
+	if (typeof relocate !== 'boolean') {
+		throw new MediaCatalogError(400, 'Choose whether to relocate linked torrents.')
+	}
+	const previewToken = 'previewToken' in body ? body.previewToken : undefined
+	if (previewToken !== undefined && (typeof previewToken !== 'string' || !RELOCATION_TOKEN.test(previewToken) || !relocate)) {
+		throw new MediaCatalogError(400, 'Use a valid preview token to relocate linked torrents.')
+	}
+	if (titleActions && catalog.detail(key).title.kind === 'show') {
+		return titleActions.showRelocation.save(key, body.folder, relocate, previewToken)
+	}
+	if (relocate) {
+		throw new MediaCatalogError(400, 'Torrent relocation is available for TV shows.')
+	}
+	return catalog.setPreferredFolder(key, body.folder)
+}
+
+async function previewPreferredFolder(catalog: MediaCatalog, key: string, request: IncomingMessage, titleActions?: MediaTitleActions) {
+	if (!titleActions || catalog.detail(key).title.kind !== 'show') {
+		throw new MediaCatalogError(400, 'Torrent relocation is available for TV shows.')
+	}
+	const body = await readJsonBody(request)
+	if (!body || typeof body !== 'object' || !('folder' in body) || typeof body.folder !== 'string') {
+		throw new MediaCatalogError(400, 'Choose an explicit save path to relocate linked torrents.')
+	}
+	return titleActions.showRelocation.preview(key, body.folder)
+}
+
+async function titleResponse(
+	catalog: MediaCatalog,
+	request: IncomingMessage,
+	url: URL,
+	[, key, action]: RegExpExecArray,
+	titleActions?: MediaTitleActions
+) {
 	switch (`${request.method} ${action ?? 'title'}`) {
 		case 'GET title':
 			return catalog.detail(key)
@@ -64,21 +111,31 @@ async function titleResponse(catalog: MediaCatalog, request: IncomingMessage, ur
 			return catalog.showHeader(key)
 		case 'POST refresh-metadata':
 			return catalog.refreshTitleMetadata(key)
-		case 'DELETE title':
-			return catalog.removeTitle(key)
+		case 'DELETE title': {
+			const { title } = catalog.detail(key)
+			if (title.kind === 'show' && titleActions?.showRelocation.read(key).refreshing) {
+				throw new MediaCatalogError(409, 'Wait for the current torrent relocation to finish.')
+			}
+			const result = catalog.removeTitle(key)
+			titleActions?.onTitleDeleted(title)
+			return result
+		}
 		case 'GET matches':
 			return catalog.candidates(key, url.searchParams.get('q')?.trim())
 		case 'PUT match':
 			return catalog.match(key, await readMatchId(request))
 		case 'POST match-from-trackers':
 			return catalog.matchMovieFromTrackers(key)
-		case 'PUT preferred-folder': {
-			const body = await readJsonBody(request)
-			if (!body || typeof body !== 'object' || !('folder' in body) || (body.folder !== null && typeof body.folder !== 'string')) {
-				throw new MediaCatalogError(400, 'Choose an observed folder or reset the preference.')
+		case 'GET preferred-folder': {
+			if (titleActions && catalog.detail(key).title.kind === 'show') {
+				return titleActions.showRelocation.read(key)
 			}
-			return catalog.setPreferredFolder(key, body.folder)
+			throw new MediaCatalogError(405, 'Method not allowed for this media endpoint.')
 		}
+		case 'PUT preferred-folder':
+			return savePreferredFolder(catalog, key, request, titleActions)
+		case 'POST preferred-folder-preview':
+			return previewPreferredFolder(catalog, key, request, titleActions)
 		default:
 			throw new MediaCatalogError(405, 'Method not allowed for this media endpoint.')
 	}
@@ -93,7 +150,7 @@ function readTitles(catalog: MediaCatalog, query: URLSearchParams) {
 	return catalog.titles(kind, today ?? undefined)
 }
 
-async function readMediaResponse(catalog: MediaCatalog, request: IncomingMessage, url: URL) {
+async function readMediaResponse(catalog: MediaCatalog, request: IncomingMessage, url: URL, titleActions?: MediaTitleActions) {
 	switch (`${request.method} ${url.pathname}`) {
 		case 'GET /media/tvdb/languages':
 			return { status: 200, body: await catalog.tvdbLanguages() }
@@ -135,16 +192,16 @@ async function readMediaResponse(catalog: MediaCatalog, request: IncomingMessage
 		default: {
 			const title = TITLE_ROUTE.exec(url.pathname)
 			if (title) {
-				return { status: 200, body: await titleResponse(catalog, request, url, title) }
+				return { status: 200, body: await titleResponse(catalog, request, url, title, titleActions) }
 			}
 			throw new MediaCatalogError(404, 'Unknown media endpoint.')
 		}
 	}
 }
 
-export async function mediaResponse(catalog: MediaCatalog, request: IncomingMessage, url: URL) {
+export async function mediaResponse(catalog: MediaCatalog, request: IncomingMessage, url: URL, titleActions?: MediaTitleActions) {
 	try {
-		return await readMediaResponse(catalog, request, url)
+		return await readMediaResponse(catalog, request, url, titleActions)
 	} catch (error) {
 		if (error instanceof MediaCatalogError) {
 			return { status: error.status, body: { error: error.message } }

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
+import { normalizeTorrentSearchPrefill } from '../src/lib/search.ts'
 import type { CrossSeedSource, TrackerMetadataMatch, TrackerRelease, TrackerSearchTarget } from '../src/types/library-acquisition.ts'
 import { animeZReleaseFilter } from './animez-matching.ts'
 import { AnimeZApiError, type AnimeZItem, createAnimeZClient } from './animez.ts'
@@ -1188,7 +1189,7 @@ export function createTrackerSearch(env: NodeJS.ProcessEnv = process.env) {
 	}
 
 	async function runSearch(
-		kind: TrackerSearchTarget['kind'] | 'cross-seed' | 'folder' | 'file',
+		kind: TrackerSearchTarget['kind'] | 'cross-seed' | 'torrent' | 'folder' | 'file',
 		available: SearchTracker[],
 		requested: readonly string[] | undefined,
 		match: TrackerMetadataMatch | TrackerSearchTarget | undefined,
@@ -1231,6 +1232,18 @@ export function createTrackerSearch(env: NodeJS.ProcessEnv = process.env) {
 				undefined,
 				(log) => (tracker) => filterByMatch(tracker, log, undefined, name)
 			)
+		},
+		searchTorrent(title: string, query?: string, match?: TrackerMetadataMatch, requested?: readonly string[]) {
+			const source = title.trim()
+			const initial = query === undefined || query === source || query === normalizeTorrentSearchPrefill(source)
+			const name = normalizeTrackerQuery(
+				initial ? normalizeTorrentSearchPrefill(source.replace(releaseExtension, '')) : query.replace(releaseExtension, '')
+			)
+			return runSearch('torrent', trackers, name || match ? requested : [], match, (log) => (tracker) => {
+				const supportsId = tracker.kind === 'unit3d' || (tracker.kind === 'c411' && match?.kind === 'movie')
+				const byId = match && initial && supportsId
+				return filterByMatch(tracker, log, match, byId ? undefined : name, tracker.kind === 'unit3d' ? name : undefined)
+			})
 		},
 		searchCrossSeed(source: CrossSeedSource, query?: string, match?: TrackerMetadataMatch, requested?: readonly string[]) {
 			return runSearch('cross-seed', eligibleTrackers(source.trackerHosts), requested, match, (log) =>

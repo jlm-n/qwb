@@ -55,6 +55,7 @@ interface QbittorrentTorrentEntry {
 	hash: string
 	name: string
 	tracker?: string
+	totalSize?: number
 }
 
 export interface TorrentDestination {
@@ -118,7 +119,7 @@ function* torrentHashBatches(hashes: string[]) {
 	}
 }
 
-function readTorrentEntries(value: unknown, hashes: string[]): QbittorrentTorrentEntry[] {
+function readTorrentEntries(value: unknown, hashes: string[], includeTotalSize: boolean): QbittorrentTorrentEntry[] {
 	const expected = new Set(hashes)
 	const message = 'qBittorrent did not return valid entries for the requested torrents.'
 	if (!Array.isArray(value)) {
@@ -133,7 +134,8 @@ function readTorrentEntries(value: unknown, hashes: string[]): QbittorrentTorren
 			throw new QbittorrentAcquisitionError(message)
 		}
 		const tracker = torrentTrackerHostname(row.tracker)
-		return { hash, name: row.name, ...(tracker ? { tracker } : {}) }
+		const totalSize = includeTotalSize ? nonnegativeInteger(row.total_size) || nonnegativeInteger(row.size) : undefined
+		return { hash, name: row.name, ...(tracker ? { tracker } : {}), ...(totalSize ? { totalSize } : {}) }
 	})
 }
 
@@ -373,12 +375,12 @@ export function createQbittorrentAcquisition(target: URL, apiKey: string) {
 			return result
 		},
 
-		async listTorrentEntries(hashes: string[]): Promise<QbittorrentTorrentEntry[]> {
+		async listTorrentEntries(hashes: string[], { includeTotalSize = false } = {}): Promise<QbittorrentTorrentEntry[]> {
 			const entries: QbittorrentTorrentEntry[] = []
 			for (const batch of torrentHashBatches(hashes)) {
 				const params = new URLSearchParams({ hashes: batch.join('|') })
 				const value = await readJson(await request(`torrents/info?${params}`))
-				entries.push(...readTorrentEntries(value, batch))
+				entries.push(...readTorrentEntries(value, batch, includeTotalSize))
 			}
 			return entries
 		},

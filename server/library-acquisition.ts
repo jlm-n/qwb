@@ -12,16 +12,18 @@ import type {
 	TrackerSearchTarget,
 	TrackerTargetRef,
 } from '../src/types/library-acquisition.ts'
+import { TRACKER_QUERY_MAX_LENGTH } from '../src/types/library-acquisition.ts'
 import type { MediaEpisode } from '../src/types/library-media.ts'
 import type { TorrentAddPlan } from './cross-seed-add.ts'
 import { TORRENT_ID, createCrossSeedSources } from './cross-seed-sources.ts'
 import type { LibraryRoot } from './library-files.ts'
 import { isLibraryFolderPath, libraryFileDirectory } from './library-folder-path.ts'
-import { readJsonBody } from './media-api.ts'
+import { readDay, readJsonBody } from './media-api.ts'
 import { MediaCatalogError, type createMediaCatalog } from './media-catalog.ts'
 import type { createMediaProviders } from './media-providers.ts'
 import { createMovieWatchlist } from './movie-watchlist.ts'
 import { createQbittorrentAcquisition, safeMediaFolderName } from './qbittorrent-acquisition.ts'
+import { createShowWatchlist } from './show-watchlist.ts'
 import { createTorrentAddService } from './torrent-add-service.ts'
 import {
 	type IndexedRelease,
@@ -34,10 +36,9 @@ import {
 
 const ADD_JOB = /^\/media\/add-jobs\/([\da-f-]{36})(?:\/(check|retry|cancel))?$/
 const MAX_MANUAL_BYTES = 8 * 1024 * 1024
-const WATCHED_MOVIE = /^\/media\/watchlist\/(\d+)$/
+const WATCHED_TITLE = /^\/media\/watchlist\/(?:(shows)\/)?(\d+)$/
 const MEDIA_KEY = /^[A-Za-z0-9_-]{1,2048}$/
 const OPAQUE_ID = /^[\da-f-]{36}$/
-const MAX_QUERY_LENGTH = 200
 const RESULT_TTL = 30 * 60 * 1000
 const MAX_STORED_RESULTS = 2_500
 const MAX_TRACKER_PAGES = 20
@@ -45,6 +46,7 @@ const MAX_STORED_CONTINUATIONS = 750
 const ROUTES = new Set([
 	'/media/watchlist',
 	'/media/watchlist/movies',
+	'/media/watchlist/shows',
 	'/media/cross-seed-sources',
 	'/media/tracker-search',
 	'/media/add-previews',
@@ -54,12 +56,14 @@ const ROUTES = new Set([
 ])
 
 type CrossSeedRef = Extract<TrackerTargetRef, { kind: 'cross-seed' }>
+type TorrentRef = Extract<TrackerTargetRef, { kind: 'torrent' }>
 type ShowPackRef = Extract<TrackerTargetRef, { kind: 'show' | 'season' }>
 type MediaTargetRef = Extract<TrackerTargetRef, { kind: TrackerMediaTarget['kind'] }>
 type MovieRef = Extract<MediaTargetRef, { kind: 'movie' }>
 export type InventorySearchRef = Extract<TrackerTargetRef, { kind: 'folder' | 'file' }>
 type MediaSearchContext = { kind: 'media'; ref: MediaTargetRef; target: TrackerMediaTarget }
-type DirectSearchContext = MediaSearchContext | InventorySearchRef | (ShowPackRef & { tvdbId: number })
+type TorrentSearchContext = TorrentRef & { sourceSize?: number }
+type DirectSearchContext = MediaSearchContext | InventorySearchRef | TorrentSearchContext | (ShowPackRef & { tvdbId: number })
 type DownloadLocation = { root: LibraryRoot['id']; path: string }
 type SearchContext = (DirectSearchContext | CrossSeedRef) & {
 	traceId: string
@@ -77,6 +81,10 @@ interface SearchSession {
 	targetLabel: string
 	seen: Set<string>
 	expiresAt: number
+}
+
+function withoutSourceTorrent(releases: IndexedRelease[], context: SearchContext) {
+	return context.kind === 'torrent' ? releases.filter(({ infoHash }) => infoHash !== context.hash) : releases
 }
 
 interface MoreResults {
@@ -178,19 +186,24 @@ function searchRef(value: unknown): TrackerTargetRef {
 		if (value.kind === 'show' || value.kind === 'episode' || value.kind === 'season') {
 			return tvSearchRef(value, value.kind)
 		}
-		if (value.kind === 'cross-seed' && 'hash' in value && typeof value.hash === 'string' && TORRENT_ID.test(value.hash)) {
-			return { kind: 'cross-seed', hash: value.hash.toLowerCase() }
+		if (
+			(value.kind === 'cross-seed' || value.kind === 'torrent') &&
+			'hash' in value &&
+			typeof value.hash === 'string' &&
+			TORRENT_ID.test(value.hash)
+		) {
+			return { kind: value.kind, hash: value.hash.toLowerCase() }
 		}
 	}
-	throw new MediaCatalogError(400, 'Select a movie, TV show, episode, season, completed torrent, or library file or folder.')
+	throw new MediaCatalogError(400, 'Select a movie, TV show, episode, season, torrent, or library file or folder.')
 }
 
 function readQuery(value: unknown) {
 	if (value === undefined || value === null) {
 		return
 	}
-	if (typeof value !== 'string' || value.length > MAX_QUERY_LENGTH) {
-		throw new MediaCatalogError(400, `Enter a search query of up to ${MAX_QUERY_LENGTH} characters.`)
+	if (typeof value !== 'string' || value.length > TRACKER_QUERY_MAX_LENGTH) {
+		throw new MediaCatalogError(400, `Enter a search query of up to ${TRACKER_QUERY_MAX_LENGTH} characters.`)
 	}
 	return value.trim() || undefined
 }
@@ -219,8 +232,13 @@ function requestId(value: unknown) {
 	return value
 }
 
-function publicRelease({ tracker, name, size, seeders, completed, detailsUrl, sizeDifference }: IndexedRelease): TrackerRelease {
-	return { id: randomUUID(), tracker, name, size, seeders, completed, detailsUrl, sizeDifference }
+function publicRelease(
+	{ tracker, name, size, seeders, completed, detailsUrl, sizeDifference }: IndexedRelease,
+	context: SearchContext
+): TrackerRelease {
+	const sourceSize = context.kind === 'torrent' ? context.sourceSize : undefined
+	const difference = sourceSize !== undefined && size !== null && size > 0 ? size - sourceSize : sizeDifference
+	return { id: randomUUID(), tracker, name, size, seeders, completed, detailsUrl, sizeDifference: difference }
 }
 
 function label(target: TrackerSearchTarget) {
@@ -256,10 +274,12 @@ export function createLibraryAcquisition(
 	findInventoryTitle: (target: InventorySearchRef) => string | undefined
 ) {
 	const watchlist = createMovieWatchlist(database, providers.tmdb, catalog)
+	const showWatchlist = createShowWatchlist(database, catalog)
 	const sources = createCrossSeedSources(qbUrl, apiKey)
+	const qb = createQbittorrentAcquisition(qbUrl, apiKey)
 	const adds = createTorrentAddService(
 		database,
-		createQbittorrentAcquisition(qbUrl, apiKey),
+		qb,
 		roots,
 		onAdded,
 		isOccupied,
@@ -385,13 +405,13 @@ export function createLibraryAcquisition(
 			}
 		}
 		const projected: TrackerRelease[] = []
-		for (const release of releases) {
+		for (const release of withoutSourceTorrent(releases, session.context)) {
 			const key = trackerReleaseKey(release)
 			if (session.seen.has(key)) {
 				continue
 			}
 			session.seen.add(key)
-			const entry = publicRelease(release)
+			const entry = publicRelease(release, session.context)
 			const oldestId = results.keys().next().value
 			if (oldestId && results.size >= MAX_STORED_RESULTS) {
 				results.delete(oldestId)
@@ -469,6 +489,17 @@ export function createLibraryAcquisition(
 		return title
 	}
 
+	async function searchTorrent(ref: TorrentRef, query?: string, trackers?: string[]) {
+		const [source] = await qb.listTorrentEntries([ref.hash], { includeTotalSize: true }).catch(() => {
+			throw new MediaCatalogError(502, 'Could not load the selected torrent from qBittorrent.')
+		})
+		if (!source) {
+			throw new MediaCatalogError(404, 'The selected torrent is no longer in qBittorrent.')
+		}
+		const result = await trackerSearch.searchTorrent(source.name, query, catalog.trackerMatch(ref.hash), trackers)
+		return searchResponse(result, { ...ref, sourceSize: source.totalSize, traceId: result.traceId }, source.name)
+	}
+
 	async function search(ref: TrackerTargetRef, query?: string, trackers?: string[]): Promise<TrackerSearchResponse> {
 		if (trackerSearch.trackers.length === 0) {
 			throw new MediaCatalogError(503, 'Configure tracker credentials on the server to find torrents.')
@@ -477,6 +508,9 @@ export function createLibraryAcquisition(
 			const source = await sources.get(ref.hash)
 			const result = await trackerSearch.searchCrossSeed(source, query, crossSeedMatch(source), trackers)
 			return searchResponse(result, { ...ref, traceId: result.traceId }, source.name)
+		}
+		if (ref.kind === 'torrent') {
+			return searchTorrent(ref, query, trackers)
 		}
 		if (ref.kind === 'folder' || ref.kind === 'file') {
 			const title = inventoryTitle(ref)
@@ -529,7 +563,13 @@ export function createLibraryAcquisition(
 		return { metadata, location }
 	}
 
-	function directDownloadTarget(context: DirectSearchContext): { metadata?: TrackerMetadataMatch; location?: DownloadLocation } {
+	function directDownloadTarget(context: DirectSearchContext): {
+		metadata?: TrackerMetadataMatch
+		location?: DownloadLocation | 'normalize'
+	} {
+		if (context.kind === 'torrent') {
+			return { location: 'normalize' }
+		}
 		if (context.kind === 'folder' || context.kind === 'file') {
 			inventoryTitle(context)
 			const path = context.kind === 'file' ? libraryFileDirectory(context.path) : context.path
@@ -588,15 +628,17 @@ export function createLibraryAcquisition(
 		}
 	}
 
-	function changeWatchlist(method: string | undefined, id: number) {
+	function changeWatchlist(method: string | undefined, [, kind, rawId]: RegExpExecArray) {
+		const id = Number(rawId)
+		const watched = kind === 'shows' ? showWatchlist : watchlist
 		if (!validId(id)) {
-			throw new MediaCatalogError(400, 'Select a valid TMDB movie.')
+			throw new MediaCatalogError(400, kind === 'shows' ? 'Select a valid TVDB series.' : 'Select a valid TMDB movie.')
 		}
 		if (method === 'PUT') {
-			return watchlist.add(id)
+			return watched.add(id)
 		}
 		if (method === 'DELETE') {
-			return watchlist.remove(id)
+			return watched.remove(id)
 		}
 		throw new MediaCatalogError(405, 'Method not allowed for this media endpoint.')
 	}
@@ -633,9 +675,9 @@ export function createLibraryAcquisition(
 		if (job) {
 			return handleJob(request.method, job)
 		}
-		const watched = WATCHED_MOVIE.exec(url.pathname)
+		const watched = WATCHED_TITLE.exec(url.pathname)
 		if (watched) {
-			return changeWatchlist(request.method, Number(watched[1]))
+			return changeWatchlist(request.method, watched)
 		}
 		switch (`${request.method} ${url.pathname}`) {
 			case 'GET /media/add-jobs':
@@ -644,6 +686,8 @@ export function createLibraryAcquisition(
 				return prepareManual(request, url.searchParams)
 			case 'GET /media/watchlist':
 				return watchlist.list(trackerSearch.trackers)
+			case 'GET /media/watchlist/shows':
+				return showWatchlist.list(trackerSearch.trackers, readDay(url.searchParams.get('today')))
 			case 'GET /media/watchlist/movies': {
 				const query = readQuery(url.searchParams.get('q'))
 				if (!query) {
@@ -679,10 +723,13 @@ export function createLibraryAcquisition(
 	return {
 		crossSeedAvailable: trackerSearch.trackers.length > 0,
 		start: adds.resumeJobs,
-		async close() {
-			await Promise.all([adds.close(), watchlist.close()])
+		forgetWatchedShow(id: number) {
+			showWatchlist.forget(id)
 		},
-		matches: (pathname: string) => ROUTES.has(pathname) || WATCHED_MOVIE.test(pathname) || ADD_JOB.test(pathname),
+		async close() {
+			await Promise.all([adds.close(), watchlist.close(), showWatchlist.close()])
+		},
+		matches: (pathname: string) => ROUTES.has(pathname) || WATCHED_TITLE.test(pathname) || ADD_JOB.test(pathname),
 		async respond(request: IncomingMessage, url: URL) {
 			try {
 				return { status: 200, body: await handle(request, url) }

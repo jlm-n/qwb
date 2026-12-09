@@ -20,7 +20,7 @@ import {
 	TableRow,
 } from '@heroui/react'
 import type { CSSProperties, Key, MouseEvent, ReactNode, RefObject } from 'react'
-import { useLayoutEffect, useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { PageSearch } from './LibraryLayout.tsx'
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
@@ -33,18 +33,18 @@ export interface MediaColumn<Row> {
 	sort?: (row: Row) => string | number | null
 	sortable?: boolean
 	rowHeader?: boolean
-	compact?: { span?: 'half' | 'full'; showLabel?: boolean }
+	compact?: { span?: 'half' | 'three-quarters' | 'full'; showLabel?: boolean }
 }
 
 const compactTableSlots = {
-	table: 'max-md:block max-md:w-full',
-	thead: 'max-md:hidden',
-	tbody: 'max-md:flex max-md:flex-col max-md:gap-2 max-md:after:hidden',
-	tr: 'max-md:grid max-md:min-w-0 max-md:grid-cols-[minmax(0,1.15fr)_repeat(3,minmax(0,1fr))] max-md:items-start max-md:gap-x-2 max-md:gap-y-2 max-md:rounded-medium max-md:border max-md:border-divider max-md:px-2 max-md:py-2',
-	td: 'max-md:min-w-0 max-md:p-0 max-md:before:hidden max-md:[overflow-wrap:anywhere]',
-	emptyWrapper: 'max-md:block max-md:w-full max-md:py-4',
+	table: 'max-lg:block max-lg:w-full',
+	thead: 'max-lg:hidden',
+	tbody: 'max-lg:flex max-lg:flex-col max-lg:gap-2 max-lg:after:hidden',
+	tr: 'max-lg:grid max-lg:min-w-0 max-lg:grid-cols-[minmax(0,1.15fr)_repeat(3,minmax(0,1fr))] max-lg:items-start max-lg:gap-x-2 max-lg:gap-y-2 max-lg:rounded-medium max-lg:border max-lg:border-divider max-lg:px-2 max-lg:py-2',
+	td: 'max-lg:w-auto max-lg:min-w-0 max-lg:whitespace-normal max-lg:p-0 max-lg:before:hidden max-lg:[overflow-wrap:anywhere]',
+	emptyWrapper: 'max-lg:block max-lg:w-full max-lg:py-4',
 }
-const compactColumnSpan = { half: 'max-md:col-span-2', full: 'max-md:col-span-full' }
+const compactColumnSpan = { half: 'max-lg:col-span-2', 'three-quarters': 'max-lg:col-span-3', full: 'max-lg:col-span-full' }
 
 function compareValues(a: string | number | null, b: string | number | null, order: 1 | -1) {
 	if (a === null) {
@@ -82,19 +82,22 @@ function tableLayout(fillViewport: boolean, paginate: boolean, viewportHeight: n
 	}
 }
 
-function columnSizing(column: string, fillColumn: string | undefined) {
+function columnSizing(column: string, fillColumn: string | undefined, compactCards: boolean) {
 	if (fillColumn === undefined) {
 		return ''
 	}
-	return column === fillColumn ? 'min-w-40 [overflow-wrap:anywhere]' : 'w-px whitespace-nowrap px-2'
+	if (column === fillColumn) {
+		return `min-w-40 [overflow-wrap:anywhere] ${compactCards ? 'lg:max-xl:min-w-32' : ''}`
+	}
+	return `w-px whitespace-nowrap px-2 ${compactCards ? 'lg:max-xl:px-1' : ''}`
 }
 
 function renderMediaCell<Row>(column: MediaColumn<Row>, row: Row, fillColumn: string | undefined, compactCards: boolean) {
 	const compact = compactCards ? column.compact : undefined
 	const span = compact?.span ? compactColumnSpan[compact.span] : ''
 	return (
-		<TableCell key={column.key} className={`text-small ${columnSizing(column.key, fillColumn)} ${span}`}>
-			{compact?.showLabel && <span className="block text-tiny text-default-600 md:hidden">{column.label}</span>}
+		<TableCell key={column.key} className={`text-small ${columnSizing(column.key, fillColumn, compactCards)} ${span}`}>
+			{compact?.showLabel && <span className="block text-tiny text-default-600 lg:hidden">{column.label}</span>}
 			{column.cell(row)}
 		</TableCell>
 	)
@@ -166,9 +169,11 @@ function useMediaTablePaging<Row>(
 	paginate: boolean,
 	remote: RemoteTable | undefined,
 	rowKey: (row: Row) => Key,
+	pageResetKey: string | undefined,
 	findJumpTarget?: (rows: readonly Row[]) => Row | undefined
 ) {
 	const [view, setView] = useState<{ page: number; anchor?: Key }>()
+	const previousResetKey = useRef(pageResetKey)
 	const { pageSize, rowsPerPage, setRowsPerPage, tableRef, viewportHeight } = useTablePageSize(paginate ? tableId : undefined)
 	const pages = Math.max(1, Math.ceil(rows.length / pageSize))
 	const target = findJumpTarget?.(rows)
@@ -189,6 +194,14 @@ function useMediaTablePaging<Row>(
 			scrollToJumpRow(tableRef.current)
 		}
 	}, [anchor, anchorIndex, currentPage, tableRef, view])
+
+	useLayoutEffect(() => {
+		if (previousResetKey.current !== pageResetKey) {
+			previousResetKey.current = pageResetKey
+			setView({ page: 1 })
+			resetTableScroll(tableRef)
+		}
+	}, [pageResetKey, tableRef])
 
 	function setPage(page: number) {
 		setView({ page })
@@ -273,7 +286,7 @@ function CompactTableSort<Row>({
 	return (
 		<Dropdown placement="bottom-end">
 			<DropdownTrigger>
-				<Button aria-label={sortLabel} className="shrink-0 md:hidden" variant="flat">
+				<Button aria-label={sortLabel} className="shrink-0 lg:hidden" variant="flat">
 					Sort
 				</Button>
 			</DropdownTrigger>
@@ -315,8 +328,8 @@ type MediaTableProps<Row> = {
 	summary?: ReactNode
 	onRowContextMenu?: (row: Row, event: MouseEvent<HTMLTableRowElement>) => void
 } & (
-	| { tableId: string; initialSort: SortDescriptor; remote?: never; paginate?: boolean; rowJump?: RowJump<Row> }
-	| { tableId?: never; initialSort?: never; remote: RemoteTable; paginate?: never; rowJump?: never }
+	| { tableId: string; initialSort: SortDescriptor; remote?: never; paginate?: boolean; rowJump?: RowJump<Row>; pageResetKey?: string }
+	| { tableId?: never; initialSort?: never; remote: RemoteTable; paginate?: never; rowJump?: never; pageResetKey?: never }
 )
 
 export function MediaTable<Row>({
@@ -336,6 +349,7 @@ export function MediaTable<Row>({
 	remote,
 	paginate = true,
 	rowJump,
+	pageResetKey,
 	loading,
 	emptyContent,
 	controls,
@@ -366,11 +380,12 @@ export function MediaTable<Row>({
 		paginate,
 		remote,
 		rowKey,
+		pageResetKey,
 		rowJump?.find
 	)
 	const layout = tableLayout(fillViewport, paginate, viewportHeight)
 	const tableClasses = compactCards
-		? { ...layout.slots, ...compactTableSlots, wrapper: `${layout.slots.wrapper} max-md:border-0 max-md:bg-transparent max-md:p-0` }
+		? { ...layout.slots, ...compactTableSlots, wrapper: `${layout.slots.wrapper} max-lg:border-0 max-lg:bg-transparent max-lg:p-0` }
 		: layout.slots
 	const toolbar = tableControls(controls, rowJump?.label, canJump, jump)
 	const sortDescriptor = remote?.sort ?? sort
@@ -421,7 +436,7 @@ export function MediaTable<Row>({
 							key={column.key}
 							allowsSorting={Boolean(column.sort ?? column.sortable)}
 							isRowHeader={column.rowHeader}
-							className={`text-nowrap ${columnSizing(column.key, fillColumn)}`}
+							className={`text-nowrap ${columnSizing(column.key, fillColumn, compactCards)}`}
 						>
 							{column.label}
 						</TableColumn>

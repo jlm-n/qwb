@@ -18,6 +18,7 @@ import type {
 	TvShowHeader,
 	TvdbLanguageSettings,
 } from '../src/types/library-media.ts'
+import { libraryFileDirectory, libraryFolderContainsFile } from './library-folder-path.ts'
 import { createMediaIdentities, mediaIdentityKey, observedMediaKind } from './media-identities.ts'
 import {
 	type MediaGroup,
@@ -656,6 +657,103 @@ export function createMediaCatalog(
 		}
 	}
 
+	function preferredFolderForFile(path: string, folders: Map<string, CatalogGroup | null>): string {
+		let folder = libraryFileDirectory(path)
+		while (folder && !folders.has(folder)) {
+			folder = libraryFileDirectory(folder)
+		}
+		return folder
+	}
+
+	function acceptsPreferredFolderFile(group: CatalogGroup, owner: CatalogGroup, file: LibraryFile) {
+		const { taggedTitle } = parseEpisode(file.path)
+		const metadata = identities.get(owner.key)?.metadata
+		return !taggedTitle || Boolean(metadata && chooseMatch({ ...group, ...taggedTitle }, [metadata]))
+	}
+
+	function assignGroupFilesToPreferredFolders(
+		group: CatalogGroup,
+		byFolder: Map<string, CatalogGroup | null>,
+		claimed: Map<CatalogGroup, LibraryFile[]>
+	) {
+		const matched = identities.get(group.key)
+		const previousCount = group.files.length
+		group.files = group.files.filter((file) => {
+			const folder = preferredFolderForFile(file.path, byFolder)
+			const owner = byFolder.get(folder)
+			if (!owner || (owner !== group && (matched || !acceptsPreferredFolderFile(group, owner, file)))) {
+				return true
+			}
+			owner.folders = [...new Set([...(owner.folders ?? []), folder])]
+			owner.folder ||= folder
+			if (owner === group) {
+				return true
+			}
+			const files = claimed.get(owner) ?? []
+			files.push(file)
+			claimed.set(owner, files)
+			return false
+		})
+		return !matched && group.files.length < previousCount
+	}
+
+	function preferredShowFolders(shows: Iterable<CatalogGroup>) {
+		const byFolder = new Map<string, CatalogGroup | null>()
+		for (const group of shows) {
+			const folder = group.kind === 'show' && identities.preferredFolder(group.key)
+			if (folder) {
+				byFolder.set(folder, byFolder.has(folder) ? null : group)
+			}
+		}
+		return byFolder
+	}
+
+	function assignPreferredShowFolders(next: Map<string, CatalogGroup>) {
+		const byFolder = preferredShowFolders(next.values())
+		if (byFolder.size === 0) {
+			return
+		}
+		const claimed = new Map<CatalogGroup, LibraryFile[]>()
+		for (const group of next.values()) {
+			if (group.kind !== 'show' || !assignGroupFilesToPreferredFolders(group, byFolder, claimed)) {
+				continue
+			}
+			if (group.files.length === 0) {
+				next.delete(group.key)
+				continue
+			}
+			group.folders = group.folders?.filter((folder) => group.files.some(({ path }) => libraryFolderContainsFile(folder, path)))
+			group.folder = group.folders?.[0] ?? ''
+		}
+		for (const [owner, files] of claimed) {
+			owner.files.push(...files)
+		}
+	}
+
+	function ensureShowFolderAvailable(key: string, folder: string) {
+		for (const other of catalogGroups.values()) {
+			if (
+				other.kind === 'show' &&
+				other.key !== key &&
+				(identities.preferredFolder(other.key) === folder || (identities.get(other.key) && other.folders?.includes(folder)))
+			) {
+				throw new MediaCatalogError(409, 'This folder is already assigned to another TV show.')
+			}
+		}
+	}
+
+	function validatePreferredFolder(group: CatalogGroup, folder: string | null, allowNewShowFolder: boolean) {
+		if (!identities.get(group.key)) {
+			throw new MediaCatalogError(409, 'Match this title before choosing a preferred folder.')
+		}
+		if (folder !== null && !(allowNewShowFolder && group.kind === 'show') && !group.folders?.includes(folder)) {
+			throw new MediaCatalogError(400, 'Choose a folder observed for this title.')
+		}
+		if (folder && group.kind === 'show') {
+			ensureShowFolderAvailable(group.key, folder)
+		}
+	}
+
 	function rebuildGroups() {
 		groups = consolidateNestedShows()
 		const next = new Map<string, CatalogGroup>()
@@ -675,6 +773,7 @@ export function createMediaCatalog(
 			next.set(id, catalogGroup(id, kind, key, observed, metadata))
 		}
 		reassignMisfiledEpisodes(next)
+		assignPreferredShowFolders(next)
 		catalogGroups = next
 		candidateIndexes.movie = undefined
 		candidateIndexes.show = undefined
@@ -781,6 +880,16 @@ export function createMediaCatalog(
 		return { ...localFileEvidence(files, readable), ...torrentStatus(evidence, files, !ambiguous), libraryTitleKey: group?.key }
 	}
 
+	function titleSummary({ title, episodes }: MediaTitleDetail, today = new Date().toISOString().slice(0, 10)): MediaTitle {
+		if (title.kind !== 'show' || !title.metadata) {
+			return title
+		}
+		const missingEpisodeCount = episodes.filter(
+			({ season, airDate, localStatus }) => season >= 1 && airDate !== null && airDate < today && localStatus === 'absent'
+		).length
+		return { ...title, episodeCount: episodes.length, missingEpisodeCount }
+	}
+
 	function downloadFolder(kind: MediaKind, id: number): string | undefined {
 		const key = mediaIdentityKey(kind, id)
 		const preferred = identities.preferredFolder(key)
@@ -884,6 +993,36 @@ export function createMediaCatalog(
 			links.push(...torrentEvidenceIndex().movie(title.metadata, candidateIndex('movie')).explicit)
 		}
 		return [...new Set(links.map(({ hash }) => hash.toLowerCase()))]
+	}
+
+	function showRelocationTorrents({ title, files, episodes }: MediaTitleDetail) {
+		const torrents = new Map<string, { hash: string; name: string; indexes: Set<number>; explicit: boolean }>()
+		function add({ hash, name, index }: LibraryTorrentLink) {
+			hash = hash.toLowerCase()
+			const match = identities.getTorrentMatch(hash)
+			const explicit = match?.kind === 'episode' && match.tvdbId === title.metadata?.id
+			if (match && !explicit) {
+				return
+			}
+			let torrent = torrents.get(hash)
+			if (!torrent) {
+				torrent = { hash, name, indexes: new Set(), explicit }
+				torrents.set(hash, torrent)
+			}
+			torrent.indexes.add(index)
+		}
+		for (const { torrents } of [...files, ...episodes]) {
+			for (const link of torrents) {
+				add(link)
+			}
+		}
+		for (const { torrent } of torrentFiles) {
+			const match = identities.getTorrentMatch(torrent.hash)
+			if (match?.kind === 'episode' && match.tvdbId === title.metadata?.id) {
+				add(torrent)
+			}
+		}
+		return [...torrents.values()]
 	}
 
 	function trackerMatch(hash: string): TrackerMetadataMatch | undefined {
@@ -1589,16 +1728,18 @@ export function createMediaCatalog(
 			torrentIndex = undefined
 			rebuildGroups()
 		},
-		setPreferredFolder(key: string, folder: string | null) {
+		validatePreferredFolder(key: string, folder: string | null, allowNewShowFolder = false) {
+			validatePreferredFolder(getGroup(key), folder, allowNewShowFolder)
+		},
+		setPreferredFolder(key: string, folder: string | null, allowNewShowFolder = false) {
 			const group = getGroup(key)
-			if (!identities.get(group.key)) {
-				throw new MediaCatalogError(409, 'Match this title before choosing a preferred folder.')
-			}
-			if (folder !== null && !group.folders?.includes(folder)) {
-				throw new MediaCatalogError(400, 'Choose a folder observed for this title.')
-			}
+			validatePreferredFolder(group, folder, allowNewShowFolder)
 			identities.setPreferredFolder(group.key, folder)
-			details.delete(group.key)
+			if (group.kind === 'show') {
+				rebuildGroups()
+			} else {
+				details.delete(group.key)
+			}
 			return detail(group.key)
 		},
 		addTorrentMembers(members: MediaTorrentFile[]) {
@@ -1634,19 +1775,10 @@ export function createMediaCatalog(
 				...state(PROVIDERS[kind]),
 				titles: [...catalogGroups.values()]
 					.filter((group) => group.kind === kind)
-					.map((group) => {
-						const { title, episodes } = detail(group.key)
-						if (kind !== 'show' || !title.metadata) {
-							return title
-						}
-						const missingEpisodeCount = episodes.filter(
-							({ season, airDate, localStatus }) =>
-								season >= 1 && airDate !== null && airDate < today && localStatus === 'absent'
-						).length
-						return { ...title, episodeCount: episodes.length, missingEpisodeCount }
-					}),
+					.map((group) => titleSummary(detail(group.key), today)),
 			}
 		},
+		titleSummary,
 		detail,
 		showHeader(key: string): TvShowHeader | Promise<TvShowHeader> {
 			const group = getGroup(key)
@@ -1669,6 +1801,7 @@ export function createMediaCatalog(
 		},
 		addShow,
 		deletionTorrentHashes,
+		showRelocationTorrents,
 		removeTitle,
 		removeTitleWithFiles,
 		calendar(from: string | null, to: string | null): MediaCalendarResponse {

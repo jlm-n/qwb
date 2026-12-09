@@ -35,8 +35,7 @@ export function MediaDetailsHeader({
 	metadataRevision,
 	folder,
 	actions,
-	settings,
-}: { detail: MediaTitleDetail; metadataRevision: number; folder: string; actions: ReactNode; settings?: ReactNode }) {
+}: { detail: MediaTitleDetail; metadataRevision: number; folder: string; actions: ReactNode }) {
 	const isShow = title.kind === 'show'
 	const path = isShow && title.metadata ? `titles/${encodeURIComponent(title.key)}/show-header` : null
 	const { data } = useLibraryMedia<TvShowHeader>(path, metadataRevision, HEADER_POLL_MS)
@@ -68,9 +67,6 @@ export function MediaDetailsHeader({
 				<section className="flex flex-wrap items-center gap-2" aria-label={isShow ? 'TV show actions' : 'Movie actions'}>
 					{actions}
 				</section>
-				<div className="contents max-sm:[&_form>button]:min-h-11 max-sm:[&_form>label]:basis-full max-sm:[&_select]:min-h-11 max-sm:[&_select]:w-full max-sm:[&_select]:text-base">
-					{settings}
-				</div>
 			</div>
 		</header>
 	)

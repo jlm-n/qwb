@@ -1,6 +1,6 @@
 import { SettingsProvider } from '@/contexts/SettingsProvider'
 import { QBittorrentFilePriority, type QBittorrentTorrentFile } from '@/types/QBittorrentTorrentFile'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { TorrentDetailsFiles } from './TorrentDetailsFiles.tsx'
 
@@ -11,10 +11,10 @@ afterEach(() => {
 	localStorage.clear()
 })
 
-function file(name: string): QBittorrentTorrentFile {
+function file(name: string, index = 0): QBittorrentTorrentFile {
 	return {
 		availability: 1,
-		index: 0,
+		index,
 		is_seed: true,
 		name,
 		piece_range: [0, 0],
@@ -114,4 +114,154 @@ test('replaces breadcrumbs when a polled file with repeated path segments change
 
 	expect(screen.getByText('new.mkv')).toBeTruthy()
 	expect(screen.queryByText('old.mkv')).toBeNull()
+})
+
+const firstEpisode = 'Season 1/Episode.S01E02.mkv'
+const secondEpisode = 'Season 2/Episode.S02E03.mkv'
+const episodePattern = '^Episode\\.S(\\d+)E(\\d+)\\.mkv$'
+const episodeReplacement = 'Episode $1-$2.mkv'
+const batchRenameLabel = /Batch rename/
+
+function batchRenameFixture(episodeFiles: QBittorrentTorrentFile[]) {
+	localStorage.setItem('torrentFilesRefreshRate', '60000')
+	let files = episodeFiles
+	const rename = vi.fn((_fields: Record<string, string>) => Promise.resolve(new Response()))
+	const load = vi.fn((_fields: Record<string, string>) => Response.json(files))
+	const fetch = vi.fn<typeof globalThis.fetch>(async (url, init) => {
+		const fields = Object.fromEntries(new URLSearchParams(init?.body?.toString()))
+		if (String(url).endsWith('/torrents/files')) {
+			return load(fields)
+		}
+		if (String(url).endsWith('/torrents/renameFile')) {
+			const response = await rename(fields)
+			if (response.ok) {
+				files = files.map((entry) => (entry.name === fields.oldPath ? { ...entry, name: fields.newPath } : entry))
+			}
+			return response
+		}
+		throw new Error(`Unexpected fixture endpoint: ${url}`)
+	})
+	vi.stubGlobal('fetch', fetch)
+	render(<TorrentDetailsFiles torrentHash="fixture-torrent" />, { wrapper: SettingsProvider })
+	return {
+		rename,
+		load,
+		updateFiles(next: QBittorrentTorrentFile[]) {
+			files = next
+		},
+	}
+}
+
+async function openBatchRename() {
+	fireEvent.click(screen.getByRole('button', { name: batchRenameLabel }))
+	const dialog = within(await screen.findByRole('dialog', { name: 'Batch rename files' }))
+	fireEvent.change(dialog.getByLabelText('Regex pattern'), { target: { value: episodePattern } })
+	fireEvent.change(dialog.getByLabelText('Replacement'), { target: { value: episodeReplacement } })
+	return dialog
+}
+
+test('previews regex capture-group replacements and renames files in their original folders one at a time', async () => {
+	const initialFiles = [file(firstEpisode), file(secondEpisode, 1)]
+	const { rename, load } = batchRenameFixture(initialFiles)
+	let finishFirstRename: (response: Response) => void = () => undefined
+	rename.mockReturnValueOnce(
+		new Promise((resolve) => {
+			finishFirstRename = resolve
+		})
+	)
+	await screen.findByText('Episode.S02E03.mkv')
+	const grid = within(screen.getByRole('grid', { name: 'Files information' }))
+	const dialog = await openBatchRename()
+
+	expect(dialog.getByText('Season 1/Episode 01-02.mkv')).toBeTruthy()
+	expect(dialog.getByText('Season 2/Episode 02-03.mkv')).toBeTruthy()
+	expect(rename).not.toHaveBeenCalled()
+
+	const apply = dialog.getByRole('button', { name: 'Rename files' })
+	fireEvent.click(apply)
+	await waitFor(() =>
+		expect(rename).toHaveBeenCalledExactlyOnceWith({
+			hash: 'fixture-torrent',
+			oldPath: firstEpisode,
+			newPath: 'Season 1/Episode 01-02.mkv',
+		})
+	)
+	expect(load.mock.calls.length).toBeGreaterThanOrEqual(2)
+	fireEvent.click(apply)
+	expect(rename).toHaveBeenCalledTimes(1)
+
+	// qBittorrent can accept the rename before it reports the new path.
+	load.mockReturnValueOnce(Response.json(initialFiles))
+	await act(async () => finishFirstRename(new Response()))
+	await dialog.findByText('2 of 2 files renamed.')
+	await grid.findByText('Episode 02-03.mkv')
+	expect(rename).toHaveBeenNthCalledWith(2, {
+		hash: 'fixture-torrent',
+		oldPath: secondEpisode,
+		newPath: 'Season 2/Episode 02-03.mkv',
+	})
+	const verifications = load.mock.calls.flatMap(([fields], index) =>
+		fields.indexes === '0' ? [load.mock.invocationCallOrder[index]] : []
+	)
+	expect(verifications).toHaveLength(2)
+	expect(verifications[0]).toBeGreaterThan(rename.mock.invocationCallOrder[0])
+	expect(verifications[1]).toBeLessThan(rename.mock.invocationCallOrder[1])
+	expect(grid.getByText('Episode 01-02.mkv')).toBeTruthy()
+})
+
+test('limits the preview and rename request to selected file rows', async () => {
+	const { rename } = batchRenameFixture([file(firstEpisode), file(secondEpisode, 1)])
+	const selected = (await screen.findByText('Episode.S01E02.mkv')).closest('tr')
+	if (!selected) {
+		throw new Error('Expected the file name inside a table row.')
+	}
+	fireEvent.click(within(selected).getByText('0'))
+	expect(selected.getAttribute('aria-selected')).toBe('true')
+
+	const dialog = await openBatchRename()
+	expect(dialog.getByText('Season 1/Episode 01-02.mkv')).toBeTruthy()
+	expect(dialog.queryByText('Season 2/Episode 02-03.mkv')).toBeNull()
+	fireEvent.click(dialog.getByRole('button', { name: 'Rename files' }))
+	await waitFor(() =>
+		expect(rename).toHaveBeenCalledExactlyOnceWith({
+			hash: 'fixture-torrent',
+			oldPath: firstEpisode,
+			newPath: 'Season 1/Episode 01-02.mkv',
+		})
+	)
+})
+
+test('requires a new confirmation when qBittorrent reports that a file changed after the preview', async () => {
+	const { rename, updateFiles } = batchRenameFixture([file(firstEpisode), file(secondEpisode, 1)])
+	await screen.findByText('Episode.S01E02.mkv')
+	const dialog = await openBatchRename()
+	expect(dialog.getByText('Season 1/Episode 01-02.mkv')).toBeTruthy()
+	updateFiles([file('Season 1/Episode.S01E04.mkv'), file(secondEpisode, 1)])
+	fireEvent.click(dialog.getByRole('button', { name: 'Rename files' }))
+
+	await dialog.findByText('The file list changed. Review the updated preview before renaming.')
+	expect(dialog.getByText('Season 1/Episode 01-04.mkv')).toBeTruthy()
+	expect(rename).not.toHaveBeenCalled()
+
+	fireEvent.click(dialog.getByRole('button', { name: 'Rename files' }))
+	await dialog.findByText('2 of 2 files renamed.')
+	expect(rename).toHaveBeenNthCalledWith(1, expect.objectContaining({ oldPath: 'Season 1/Episode.S01E04.mkv' }))
+})
+
+test('stops after a rejected rename request and refreshes the files already renamed', async () => {
+	const thirdEpisode = 'Season 2/Episode.S02E04.mkv'
+	const { rename } = batchRenameFixture([file(firstEpisode), file(secondEpisode, 1), file(thirdEpisode, 2)])
+	rename.mockResolvedValueOnce(new Response()).mockResolvedValueOnce(new Response(null, { status: 409 }))
+	await screen.findByText('Episode.S01E02.mkv')
+	const grid = within(screen.getByRole('grid', { name: 'Files information' }))
+	const dialog = await openBatchRename()
+	fireEvent.click(dialog.getByRole('button', { name: 'Rename files' }))
+
+	await dialog.findByText('1 of 3 files renamed.')
+	expect(dialog.getByRole('alert').textContent).toContain(secondEpisode)
+	await grid.findByText('Episode 01-02.mkv')
+	expect(grid.getByText('Episode.S02E03.mkv')).toBeTruthy()
+	expect(grid.getByText('Episode.S02E04.mkv')).toBeTruthy()
+	expect(rename).toHaveBeenCalledTimes(2)
+	expect(rename).toHaveBeenNthCalledWith(2, expect.objectContaining({ oldPath: secondEpisode }))
 })

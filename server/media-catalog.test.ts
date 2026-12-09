@@ -1626,6 +1626,20 @@ describe('media catalog', () => {
 		expect(restored.downloadFolder('show', show.id)).toBeUndefined()
 	})
 
+	it('uses a chosen show folder to match indexed files after a relocation', async () => {
+		const { catalog } = open(providers())
+		await catalog.addShow(show.id)
+		catalog.setPreferredFolder('tvdb_67', 'Custom/Series folder', true)
+		const moved = file('tvshows', 'Custom/Series folder/Season 1/E01.mkv')
+		catalog.update({ ...data(), files: [moved], refreshMetadata: false })
+		expect(catalog.titles('show').titles).toHaveLength(1)
+		expect(catalog.detail('tvdb_67')).toMatchObject({
+			title: { preferredFolder: 'Custom/Series folder', observedFolders: ['Custom/Series folder'], fileCount: 1 },
+			files: [moved],
+		})
+		expect(catalog.detail('tvdb_67').episodes.find(({ number }) => number === 1)?.files).toContainEqual(moved)
+	})
+
 	it('keeps explicit torrent identity and last-known positive evidence through incomplete inventories', async () => {
 		const { catalog, database } = open(providers())
 		const other = { ...movie, id: 22, year: 2001 }

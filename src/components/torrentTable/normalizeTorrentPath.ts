@@ -15,7 +15,7 @@ export function normalizeMovieTorrentFolder(torrentName: string, firstFileName?:
 	return normalizeFileName(torrentName).replace(FILE_EXTENSION, '')
 }
 
-export function normalizeTorrentPath(torrentName: string, files: QBittorrentTorrentFile[] | undefined): string {
+export function normalizeTorrentFolder(torrentName: string, firstFileName?: string): { root: 'movies' | 'tvshows'; path: string } {
 	const normalizedName = normalizeFileName(torrentName)
 	const isEpisode = TV_EPISODE.test(normalizedName)
 
@@ -26,7 +26,7 @@ export function normalizeTorrentPath(torrentName: string, files: QBittorrentTorr
 		}
 
 		if (!isEpisode) {
-			return `/tvshows/${tvShowName}`
+			return { root: 'tvshows', path: tvShowName }
 		}
 
 		const seasonNumber = normalizedName.match(SEASON_NUMBER)?.[1]
@@ -40,12 +40,14 @@ export function normalizeTorrentPath(torrentName: string, files: QBittorrentTorr
 		}
 
 		const season = Number.parseInt(seasonNumber)
-		if (season === 0) {
-			return `/tvshows/${tvShowName}/Specials`
-		}
-		return `/tvshows/${tvShowName}/Season.${season.toString().padStart(2, '0')}`
+		const seasonFolder = season === 0 ? 'Specials' : `Season.${season.toString().padStart(2, '0')}`
+		return { root: 'tvshows', path: `${tvShowName}/${seasonFolder}` }
 	}
 
-	const folder = normalizeMovieTorrentFolder(torrentName, files?.[0]?.name)
-	return folder === undefined ? '/movies' : `/movies/${folder}`
+	return { root: 'movies', path: normalizeMovieTorrentFolder(torrentName, firstFileName) ?? '' }
+}
+
+export function normalizeTorrentPath(torrentName: string, files: QBittorrentTorrentFile[] | undefined): string {
+	const { root, path } = normalizeTorrentFolder(torrentName, files?.[0]?.name)
+	return path ? `/${root}/${path}` : `/${root}`
 }

@@ -5,7 +5,7 @@ import { DatabaseSync, type StatementSync } from 'node:sqlite'
 import { compileSearch } from '../src/lib/search.ts'
 import type { LibraryFolderDeleteResult, LibraryFolderRef, LibraryShowDeleteResult } from '../src/types/library-folder-actions.ts'
 import type { LibraryFile, LibraryRootId, LibraryScanProgress, LibraryStatus, LibraryTorrentLink } from '../src/types/library-inventory.ts'
-import type { MediaTitleDetail, ShowFilesystemRefreshResult } from '../src/types/library-media.ts'
+import type { MediaTitle, MediaTitleDetail, ShowFilesystemRefreshResult } from '../src/types/library-media.ts'
 import type { TorrentAddPlan } from './cross-seed-add.ts'
 import { type InventorySearchRef, createLibraryAcquisition } from './library-acquisition.ts'
 import {
@@ -49,6 +49,7 @@ import { type MediaTorrentFile, isMediaVideo } from './media-matching.ts'
 import { createMediaProviders } from './media-providers.ts'
 import { createQbittorrentAcquisition } from './qbittorrent-acquisition.ts'
 import { type TorrentInventory, readTorrentDestinationInventory, readTorrentInventory } from './qbittorrent-inventory.ts'
+import { createShowRelocation } from './show-relocation.ts'
 import { createTrackerSearch } from './tracker-search.ts'
 
 interface LibraryConfig {
@@ -686,7 +687,29 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 		updateCatalog(false, hashes)
 	}
 
-	const titleDeletion = createLibraryTitleDeletion(folderDeletion, createQbittorrentAcquisition(target, apiKey), forgetTorrentLinks)
+	const qb = createQbittorrentAcquisition(target, apiKey)
+	const titleDeletion = createLibraryTitleDeletion(folderDeletion, qb, forgetTorrentLinks)
+	const tvRoot = config.roots.find(({ id }) => id === 'tvshows')
+	if (!tvRoot) {
+		throw new Error('TV shows root is not configured.')
+	}
+	const showRelocation = createShowRelocation(
+		tvRoot,
+		catalog,
+		qb,
+		() => {
+			if (closing || inventoryBusy()) {
+				throw new MediaCatalogError(409, 'Wait for the current library operation to finish before relocating torrents.')
+			}
+		},
+		finishRelocation
+	)
+
+	function onTitleDeleted(title: MediaTitle) {
+		if (title.kind === 'show' && title.metadata) {
+			acquisition.forgetWatchedShow(title.metadata.id)
+		}
+	}
 
 	async function scanLibraryRoot(root: LibraryRoot, scan: ScanRun): Promise<RootScan> {
 		const startedAt = performance.now()
@@ -1051,7 +1074,7 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 
 	let closing = false
 	function inventoryBusy() {
-		return Boolean(activeKind || activeFolderDeletion || activeTitleRefresh)
+		return Boolean(activeKind || activeFolderDeletion || activeTitleRefresh || showRelocation.busy())
 	}
 
 	function resumeQueuedScan() {
@@ -1070,6 +1093,16 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 		}
 	}
 
+	function titleRefreshFolders(detail: MediaTitleDetail) {
+		const { title } = detail
+		const observed = title.observedFolders ?? []
+		const fallback = title.folder || title.preferredFolder
+		const known =
+			title.kind === 'show' ? [...observed, title.folder, title.preferredFolder] : observed.length > 0 ? observed : [fallback]
+		const indexed = [...new Set(known.filter((path): path is string => Boolean(path) && isLibraryFolderPath(path)))].sort()
+		return title.kind === 'movie' ? dedicatedFolders(detail, indexed) : indexed
+	}
+
 	function refreshTitleFiles(key: string) {
 		if (closing || inventoryBusy()) {
 			throw new MediaCatalogError(409, 'Wait for the current inventory operation to finish before refreshing this title.')
@@ -1079,10 +1112,7 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 		const rootId = MEDIA_ROOTS[title.kind]
 		const root = config.roots.find(({ id }) => id === rootId)
 		const previous = rootSelect.get(rootId) as StoredRoot | undefined
-		const observed = title.observedFolders ?? []
-		const known = observed.length > 0 ? observed : [title.folder || title.preferredFolder]
-		const indexed = [...new Set(known.filter((path): path is string => Boolean(path) && isLibraryFolderPath(path)))].sort()
-		const folders = title.kind === 'movie' ? dedicatedFolders(detail, indexed) : indexed
+		const folders = titleRefreshFolders(detail)
 		if (!(root && previous && folders.length > 0)) {
 			const message =
 				title.kind === 'movie'
@@ -1095,6 +1125,23 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 			resumeQueuedScan()
 		})
 		return activeTitleRefresh
+	}
+
+	async function finishRelocation(key: string, moved: number) {
+		if (closing) {
+			return
+		}
+		if (moved === 0) {
+			resumeQueuedScan()
+			return
+		}
+		// Reconcile the changed directories first, then refresh qBittorrent's path evidence.
+		try {
+			await refreshTitleFiles(key)
+		} catch (error) {
+			process.stderr.write(`[library] Could not refresh relocated title folders: ${(error as Error).message}\n`)
+		}
+		startScan('torrents', 'manual')
 	}
 
 	function startScan(kind: RefreshKind, trigger: RefreshTrigger) {
@@ -1301,10 +1348,14 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 				throw new MediaCatalogError(400, 'Confirm a title deletion preview.')
 			}
 			const id = body.id
+			const { title } = catalog.detail(key)
 			const result = await runInventoryDeletion(() => {
 				const scope = titleDeletionScope(key)
 				return catalog.removeTitleWithFiles(scope.key, () => titleDeletion.confirm(scope, id))
 			})
+			if (result.deleted) {
+				onTitleDeleted(title)
+			}
 			return sendJson(response, 200, result)
 		} catch (error) {
 			if (error instanceof MediaCatalogError) {
@@ -1332,7 +1383,9 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 				return sendJson(response, 500, { error: 'Could not save this title’s filesystem refresh.' })
 			}
 		}
-		const result = await (acquisition.matches(url.pathname) ? acquisition.respond(request, url) : mediaResponse(catalog, request, url))
+		const result = await (acquisition.matches(url.pathname)
+			? acquisition.respond(request, url)
+			: mediaResponse(catalog, request, url, { showRelocation, onTitleDeleted }))
 		sendJson(response, result.status, result.body)
 	}
 
@@ -1357,6 +1410,7 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 			for (const timer of timers) {
 				clearInterval(timer)
 			}
+			await showRelocation.close()
 			await Promise.allSettled([activeScan, activeFolderDeletion, activeTitleRefresh])
 			await acquisition.close()
 			await catalog.close()

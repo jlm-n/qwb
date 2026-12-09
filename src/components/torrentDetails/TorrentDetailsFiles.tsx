@@ -2,10 +2,11 @@ import type { QBittorrentTorrentFile } from '@/types/QBittorrentTorrentFile'
 import type { Selection, SortDescriptor } from '@heroui/react'
 
 import { useGetTorrentFiles } from '@/api/useGetTorrentFiles'
-import { useRenameFile } from '@/api/useRenameFile'
+import { renameAndConfirmTorrentFile, useRenameFile } from '@/api/useRenameFile'
 import { useRenameFolder } from '@/api/useRenameFolder'
 import { useSetFilePriority } from '@/api/useSetFilePriority'
 import { useSettings } from '@/hooks/useSettings'
+import type { FileRename } from '@/lib/torrentFileRename'
 
 import { QBittorrentFilePriority } from '@/types/QBittorrentTorrentFile'
 import {
@@ -31,6 +32,7 @@ import prettyBytes from 'pretty-bytes'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { TorrentProgressCell } from '../torrentTable/cells/TorrentProgressCell.tsx'
 import { normalizeFileName } from '../torrentTable/normalizeTorrentName.ts'
+import { BatchRenameDialog } from './BatchRenameDialog.tsx'
 
 const PRIORITY_TO_STRING: Record<QBittorrentFilePriority, string> = {
 	[QBittorrentFilePriority.DO_NOT_DOWNLOAD]: 'Do not download',
@@ -145,9 +147,10 @@ function TorrentFileList({
 	const [renameFile, renameFileLoading] = useRenameFile()
 	const [selectedKeys, setSelectedKeys] = useState<Selection>(new Set([]))
 	const [isRenamePopoverOpen, setIsRenamePopoverOpen] = useState(false)
+	const [batch, setBatch] = useState<{ files: QBittorrentTorrentFile[]; indexes: number[] }>()
 	const { torrentFilesRefreshRate } = useSettings()
 	const [files, setFiles] = useState<QBittorrentTorrentFile[] | undefined>()
-	const refreshTorrentFiles = useRef<() => Promise<void>>()
+	const refreshTorrentFiles = useRef<(signal?: AbortSignal) => Promise<QBittorrentTorrentFile[] | undefined>>()
 
 	useEffect(() => {
 		if (!torrentHash) {
@@ -158,13 +161,16 @@ function TorrentFileList({
 		let isActive = true
 		let latestRequestId = 0
 
-		const refresh = async () => {
+		const refresh = async (signal?: AbortSignal) => {
 			clearTimeout(timeout)
 			const requestId = ++latestRequestId
-			const nextFiles = await getTorrentFiles(torrentHash)
+			const nextFiles = await getTorrentFiles(torrentHash, signal)
 			if (isActive && requestId === latestRequestId) {
-				setFiles(nextFiles)
+				if (nextFiles) {
+					setFiles(nextFiles)
+				}
 				timeout = setTimeout(refresh, torrentFilesRefreshRate)
+				return nextFiles
 			}
 		}
 
@@ -219,8 +225,23 @@ function TorrentFileList({
 		}
 	}, [torrentHash, oldPath, renameFile, renameFolder, newName, fullPath])
 
+	const reloadBatchFiles = useCallback((signal: AbortSignal) => {
+		const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(15_000)])
+		return refreshTorrentFiles.current?.(requestSignal) ?? Promise.resolve(undefined)
+	}, [])
+	const renameBatchFile = useCallback(
+		(change: FileRename, signal: AbortSignal) =>
+			torrentHash ? renameAndConfirmTorrentFile(torrentHash, change, signal) : Promise.reject(new Error('Select a torrent first.')),
+		[torrentHash]
+	)
+	const hasSelection = selectedKeys === 'all' || selectedKeys.size > 0
+	const targetFiles =
+		selectedKeys === 'all' || selectedKeys.size === 0
+			? (files ?? [])
+			: (files ?? []).filter(({ index }) => selectedKeys.has(index) || selectedKeys.has(String(index)))
+
 	const sortedFiles = useMemo(() => {
-		return files?.sort((a, b) => {
+		return files?.slice().sort((a, b) => {
 			if (!sortDescriptor?.column) {
 				return 0
 			}
@@ -232,6 +253,19 @@ function TorrentFileList({
 
 	return (
 		<>
+			{torrentHash && files && files.length > 0 && (
+				<div className="sticky left-0 flex flex-wrap items-center gap-2 px-4 py-2">
+					<Button
+						size="sm"
+						variant="flat"
+						isDisabled={targetFiles.length === 0 || renameFileLoading || renameFolderLoading}
+						onPress={() => setBatch({ files, indexes: targetFiles.map(({ index }) => index) })}
+					>
+						Batch rename
+					</Button>
+					{hasSelection && <span className="text-small text-default-600">{targetFiles.length} selected</span>}
+				</div>
+			)}
 			<Table
 				aria-label="Files information"
 				isHeaderSticky={true}
@@ -239,6 +273,7 @@ function TorrentFileList({
 				className="px-4"
 				selectionMode="multiple"
 				selectionBehavior="replace"
+				showSelectionCheckboxes={true}
 				selectedKeys={selectedKeys}
 				onSelectionChange={setSelectedKeys}
 				sortDescriptor={sortDescriptor}
@@ -325,6 +360,9 @@ function TorrentFileList({
 					</Button>
 				</PopoverContent>
 			</Popover>
+			{batch && (
+				<BatchRenameDialog {...batch} reload={reloadBatchFiles} rename={renameBatchFile} onClose={() => setBatch(undefined)} />
+			)}
 		</>
 	)
 }

@@ -149,8 +149,3 @@ export function useLibraryRefreshes() {
 	const context = useOutletContext<LibraryOutletContext | null>()
 	return { status: context?.status, revision: context?.revision ?? 0 }
 }
-
-export function useLibraryCrossSeedAvailability() {
-	const capabilities = useLibraryCapabilities()
-	return capabilities.sharedClient && capabilities.status?.crossSeedAvailable === true
-}

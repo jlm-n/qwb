@@ -88,6 +88,31 @@ export interface ShowFilesystemRefreshResult {
 	lastRefreshedAt: string
 }
 
+export interface ShowRelocationPreviewItem {
+	hash: string
+	name: string
+	currentPath: string | null
+	newPath: string | null
+	state: 'move' | 'skip' | 'blocked'
+	reason?: string
+}
+
+export interface ShowRelocationPreview {
+	token: string
+	torrents: ShowRelocationPreviewItem[]
+}
+
+export interface ShowRelocationProgress {
+	id: string
+	state: 'running' | 'complete'
+	total: number
+	completed: number
+	moved: number
+	skipped: number
+	failed: { name: string; message: string }[]
+	current?: string
+}
+
 export interface MediaCalendarEpisode extends MediaEpisode {
 	showKey: string
 	showTitle: string

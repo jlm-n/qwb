@@ -2,6 +2,8 @@ import { LibraryLayout } from '@/components/library/LibraryLayout'
 import { TrackerSearchDialog } from '@/components/library/TrackerSearchButton'
 import { SettingsProvider } from '@/contexts/SettingsProvider'
 import type { QBittorrentTorrent } from '@/types/QBittorrentTorrent'
+import { TRACKER_QUERY_MAX_LENGTH, type TrackerRelease } from '@/types/library-acquisition'
+import type { LibraryStatus } from '@/types/library-inventory'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, expect, test, vi } from 'vitest'
@@ -9,9 +11,12 @@ import { TorrentContextMenu } from './TorrentContextMenu.tsx'
 
 const completedHash = 'a'.repeat(40)
 const incompleteHash = 'b'.repeat(40)
+const completedName = 'Fixture.Show.2024.S02E03.2160p.WEB-DL.DV.HEVC-RELEASE'
+const incompleteName = '/[Fixture]--Incomplete. (release)'
+const incompleteQuery = '/[Fixture] Incomplete release'
 const torrents = new Map([
-	[completedHash, { hash: completedHash, name: 'Completed release', progress: 1 } as QBittorrentTorrent],
-	[incompleteHash, { hash: incompleteHash, name: 'Incomplete release', progress: 0.5 } as QBittorrentTorrent],
+	[completedHash, { hash: completedHash, name: completedName, progress: 1 } as QBittorrentTorrent],
+	[incompleteHash, { hash: incompleteHash, name: incompleteName, progress: 0.5 } as QBittorrentTorrent],
 ])
 
 afterEach(() => {
@@ -20,14 +25,31 @@ afterEach(() => {
 	localStorage.clear()
 })
 
-async function openActions(hashes: string[], crossSeedAvailable?: boolean) {
+async function openActions(
+	hashes: string[],
+	capabilities: Pick<LibraryStatus, 'crossSeedAvailable' | 'trackerSearchAvailable'>,
+	releases: TrackerRelease[] = []
+) {
 	const fetchRequest = vi.fn<typeof fetch>().mockImplementation((input) => {
 		const path = new URL(String(input)).pathname
 		if (path === '/api/library/v1/status') {
-			return Promise.resolve(Response.json({ roots: [], scanning: false, torrentInventory: 'ready', crossSeedAvailable }))
+			return Promise.resolve(Response.json({ roots: [], scanning: false, torrentInventory: 'ready', ...capabilities }))
 		}
 		if (path === '/api/library/v1/media/tracker-search') {
-			return Promise.resolve(Response.json({ targetLabel: 'Completed release', releases: [], errors: [] }))
+			return Promise.resolve(
+				Response.json({
+					targetLabel: torrents.get(hashes[0])?.name,
+					releases,
+					errors: [],
+					trackers: ['Aither', 'Blutopia'],
+					more: releases.length > 0 ? [{ tracker: 'Aither', id: 'aither-page' }] : [],
+				})
+			)
+		}
+		if (path === '/api/library/v1/media/adds') {
+			return Promise.resolve(
+				Response.json({ status: 'added', hash: 'c'.repeat(40), savePath: '/downloads', message: 'Added stopped' })
+			)
 		}
 		return Promise.reject(new Error(`Unexpected request for ${path}`))
 	})
@@ -52,18 +74,111 @@ async function openActions(hashes: string[], crossSeedAvailable?: boolean) {
 	return fetchRequest
 }
 
-test('opens the shared cross-seed search for the selected completed torrent hash', async () => {
-	const fetchRequest = await openActions([completedHash], true)
+test('prefills a completed torrent’s title, year and episode for Find alternatives before searching', async () => {
+	const fetchRequest = await openActions([completedHash], { crossSeedAvailable: true, trackerSearchAvailable: true })
+	expect(screen.queryByRole('menuitem', { name: 'Cross-seed search' })).toBeNull()
+
+	fireEvent.click(screen.getByRole('menuitem', { name: 'Find alternatives' }))
+	const panel = within(await screen.findByRole('dialog'))
+	await panel.findByText('Press Search to find releases.')
+	const cleanQuery = 'Fixture Show 2024 S02E03'
+	expect(panel.getByLabelText<HTMLInputElement>('Tracker search query').value).toBe(cleanQuery)
 	expect(fetchRequest).toHaveBeenCalledTimes(1)
 
-	fireEvent.click(screen.getByRole('menuitem', { name: 'Cross-seed search' }))
-	await screen.findByRole('dialog')
-	await screen.findByText('Find cross-seed candidates')
-	await screen.findByText('No releases found.')
-
+	fireEvent.click(panel.getByRole('button', { name: 'Search' }))
+	await panel.findByText('No releases found.')
 	expect(fetchRequest.mock.calls).toHaveLength(2)
 	expect(new URL(String(fetchRequest.mock.calls[1][0])).pathname).toBe('/api/library/v1/media/tracker-search')
-	expect(JSON.parse(String(fetchRequest.mock.calls[1][1]?.body))).toEqual({ target: { kind: 'cross-seed', hash: completedHash } })
+	expect(JSON.parse(String(fetchRequest.mock.calls[1][1]?.body))).toEqual({
+		target: { kind: 'torrent', hash: completedHash },
+		query: cleanQuery,
+	})
+})
+
+test('prefills the normalized name of an incomplete torrent and waits for Search before finding alternatives', async () => {
+	localStorage.setItem('library.trackerPattern.torrent-tracker-releases', JSON.stringify('/^unrelated$/'))
+	const release = { tracker: 'Aither', seeders: null, detailsUrl: null }
+	const entries = [
+		{ ...release, id: 'hd', name: 'Fixture.1080p', size: 2000, sizeDifference: -2000, completed: 12 },
+		{ ...release, id: 'uhd', name: 'Fixture.2160p', size: 4500, sizeDifference: 500, completed: 4 },
+	]
+	const fetchRequest = await openActions([incompleteHash], { crossSeedAvailable: true, trackerSearchAvailable: true }, entries)
+	const target = { kind: 'torrent', hash: incompleteHash }
+	expect(screen.queryByRole('menuitem', { name: 'Cross-seed search' })).toBeNull()
+	fireEvent.click(screen.getByRole('menuitem', { name: 'Find alternatives' }))
+	const panel = within(await screen.findByRole('dialog'))
+	expect(panel.getByText('Find torrents')).toBeTruthy()
+	const input = panel.getByLabelText<HTMLInputElement>('Tracker search query')
+	expect(input.value).toBe(incompleteQuery)
+	await panel.findByText('Press Search to find releases.')
+	expect(fetchRequest).toHaveBeenCalledTimes(1)
+	const search = panel.getByRole<HTMLButtonElement>('button', { name: 'Search' })
+	expect(search.disabled).toBe(false)
+	fireEvent.click(search)
+	await panel.findByText(entries[0].name)
+	expect(panel.getByText(entries[1].name)).toBeTruthy()
+	expect(panel.getByRole('button', { name: 'All trackers' })).toBeTruthy()
+	expect(panel.getByRole('button', { name: 'More from Aither' })).toBeTruthy()
+	expect(fetchRequest.mock.calls).toHaveLength(2)
+	expect(JSON.parse(String(fetchRequest.mock.calls[1][1]?.body))).toEqual({ target, query: incompleteQuery })
+	const table = within(panel.getByRole('grid', { name: 'Tracker releases' }))
+	const sizeDifference = table.getByRole('columnheader', { name: 'Size difference' })
+	expect(
+		within(table.getByRole('rowheader', { name: entries[0].name }).closest('tr') as HTMLTableRowElement).getByText('-2 kB')
+	).toBeTruthy()
+	expect(
+		within(table.getByRole('rowheader', { name: entries[1].name }).closest('tr') as HTMLTableRowElement).getByText('+500 B')
+	).toBeTruthy()
+	expect(table.getByRole('columnheader', { name: 'Completed' }).getAttribute('aria-sort')).toBe('descending')
+	fireEvent.keyDown(panel.getByRole('button', { name: 'Sort tracker releases' }), { key: 'ArrowDown' })
+	const sortMenu = within(await screen.findByRole('menu', { name: 'Sort tracker releases' }))
+	fireEvent.click(sortMenu.getByRole('menuitemradio', { name: 'Size difference ascending' }))
+	await waitFor(() => {
+		expect(sizeDifference.getAttribute('aria-sort')).toBe('ascending')
+		expect(table.getAllByRole('rowheader').map((cell) => cell.textContent)).toEqual([entries[1].name, entries[0].name])
+	})
+	expect(panel.queryByRole('button', { name: `Preview cross-seed for ${entries[1].name}` })).toBeNull()
+	expect(panel.queryByRole('button', { name: `Preview download of ${entries[1].name}` })).toBeNull()
+	expect(panel.queryByRole('button', { name: 'Recheck and seed' })).toBeNull()
+
+	fireEvent.change(input, { target: { value: '/2160p$' } })
+	expect(panel.queryByText(entries[0].name)).toBeNull()
+	expect(panel.getByText(entries[1].name)).toBeTruthy()
+	expect(fetchRequest).toHaveBeenCalledTimes(2)
+	fireEvent.change(input, { target: { value: '' } })
+	expect(input.value).toBe('')
+	const editedQuery = 'Edited.Query-(720p)'
+	fireEvent.change(input, { target: { value: editedQuery } })
+	fireEvent.click(panel.getByRole('button', { name: 'Search' }))
+	await panel.findByText(entries[0].name)
+	expect(JSON.parse(String(fetchRequest.mock.calls[2][1]?.body))).toEqual({ target, query: editedQuery })
+
+	fireEvent.click(panel.getByRole('button', { name: `Download ${entries[1].name} stopped` }))
+	expect(await panel.findByRole('button', { name: `Added stopped for ${entries[1].name}` })).toBeTruthy()
+	expect(new URL(String(fetchRequest.mock.calls[3][0])).pathname).toBe('/api/library/v1/media/adds')
+	expect(JSON.parse(String(fetchRequest.mock.calls[3][1]?.body))).toEqual({ resultId: entries[1].id })
+})
+
+test('keeps a long torrent name visible and searches by hash on explicit submission', async () => {
+	const name = 'x'.repeat(TRACKER_QUERY_MAX_LENGTH + 1)
+	const target = { kind: 'torrent', hash: completedHash } as const
+	const fetchRequest = vi
+		.fn<typeof fetch>()
+		.mockImplementation(() => Promise.resolve(Response.json({ targetLabel: name, releases: [], errors: [] })))
+	vi.stubGlobal('fetch', fetchRequest)
+	render(
+		<MemoryRouter>
+			<TrackerSearchDialog target={target} label={name} onClose={() => undefined} />
+		</MemoryRouter>
+	)
+	await screen.findByText('Press Search to find releases.')
+	expect(screen.getByLabelText<HTMLInputElement>('Tracker search query').value).toBe(name)
+	expect(fetchRequest).not.toHaveBeenCalled()
+	const search = screen.getByRole<HTMLButtonElement>('button', { name: 'Search' })
+	expect(search.disabled).toBe(false)
+	fireEvent.click(search)
+	await screen.findByText('No releases found.')
+	expect(fetchRequest.mock.calls.map(([, request]) => JSON.parse(String(request?.body)))).toEqual([{ target }])
 })
 
 test('filters loaded tracker releases with a regex without starting a new tracker request', async () => {
@@ -92,12 +207,19 @@ test('filters loaded tracker releases with a regex without starting a new tracke
 })
 
 test.each([
-	{ case: 'an incomplete torrent', hashes: [incompleteHash], crossSeedAvailable: true },
-	{ case: 'multiple selected hashes', hashes: [completedHash, incompleteHash], crossSeedAvailable: true },
-	{ case: 'a library without tracker search', hashes: [completedHash], crossSeedAvailable: undefined },
-])('hides cross-seed search for $case', async ({ hashes, crossSeedAvailable }) => {
-	const fetchRequest = await openActions(hashes, crossSeedAvailable)
-	expect(screen.queryByRole('menuitem', { name: 'Cross-seed search' })).toBeNull()
+	{
+		case: 'multiple selected hashes',
+		hashes: [completedHash, incompleteHash],
+		capabilities: { crossSeedAvailable: true, trackerSearchAvailable: true },
+	},
+	{
+		case: 'a library without tracker search',
+		hashes: [completedHash],
+		capabilities: { crossSeedAvailable: false, trackerSearchAvailable: false },
+	},
+])('hides Find alternatives for $case', async ({ hashes, capabilities }) => {
+	const fetchRequest = await openActions(hashes, capabilities)
+	expect(screen.queryByRole('menuitem', { name: 'Find alternatives' })).toBeNull()
 	expect(fetchRequest).toHaveBeenCalledTimes(1)
 })
 
@@ -111,11 +233,13 @@ test('removes only the hashes confirmed before the selection changed', async () 
 	)
 	const { rerender } = render(menu([completedHash]))
 	fireEvent.keyDown(screen.getByRole('button', { name: 'Torrent actions' }), { key: 'ArrowDown' })
-	fireEvent.click(await screen.findByRole('menuitem', { name: 'Remove w. Files' }))
+	const remove = await screen.findByRole('menuitem', { name: 'Remove w. Files' })
+	expect(screen.queryByRole('menuitem', { name: 'Find alternatives' })).toBeNull()
+	fireEvent.click(remove)
 	const dialog = await screen.findByRole('dialog')
-	expect(within(dialog).getByText('Completed release')).toBeTruthy()
+	expect(within(dialog).getByText(completedName)).toBeTruthy()
 	rerender(menu([incompleteHash]))
-	expect(within(dialog).queryByText('Incomplete release')).toBeNull()
+	expect(within(dialog).queryByText(incompleteName)).toBeNull()
 	fireEvent.click(within(dialog).getByRole('button', { name: 'Remove torrent & files' }))
 	await waitFor(() => expect(deleteRequest).toHaveBeenCalledTimes(1))
 	expect(deleteRequest.mock.calls[0][0]).toBe('/api/v2/torrents/delete')

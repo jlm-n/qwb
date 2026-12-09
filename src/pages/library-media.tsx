@@ -1,6 +1,5 @@
 import { useLibraryMedia, useLibraryMediaAction } from '@/api/libraryMedia'
 import { useMediaMatch } from '@/api/useMediaMatch'
-import { AddShowControl } from '@/components/library/AddShowControl'
 import { DeleteMediaTitleDialog } from '@/components/library/DeleteMediaTitleDialog'
 import { FolderDeleteDialog, folderLocation } from '@/components/library/FolderDeleteDialog'
 import { LibraryTablePage, useLibraryCapabilities, useLibraryRefreshes } from '@/components/library/LibraryLayout'
@@ -257,7 +256,6 @@ function useLibraryMediaFilters(kind: MediaKind) {
 }
 
 export function LibraryMediaPage({ kind }: { kind: MediaKind }) {
-	const navigate = useNavigate()
 	const [revision, setRevision] = useState(0)
 	const [menuKey, setMenuKey] = useState<string>()
 	const [matchTitle, setMatchTitle] = useState<MediaTitle>()
@@ -357,21 +355,15 @@ export function LibraryMediaPage({ kind }: { kind: MediaKind }) {
 					<div className="flex flex-wrap items-center gap-2">
 						<MetadataMatchFilters kind={kind} titles={data?.titles} value={matchFilter} onChange={setMatchFilter} />
 						{kind === 'show' ? (
-							<>
-								<Button
-									size="sm"
-									variant="flat"
-									aria-pressed={onlyMissingEpisodes}
-									color={onlyMissingEpisodes ? 'primary' : 'default'}
-									onPress={() => setOnlyMissingEpisodes(!onlyMissingEpisodes)}
-								>
-									Missing episodes
-								</Button>
-								<AddShowControl
-									enabled={canMatch}
-									onAdded={({ title }) => navigate(`${libraryPath.show}/${encodeURIComponent(title.key)}`)}
-								/>
-							</>
+							<Button
+								size="sm"
+								variant="flat"
+								aria-pressed={onlyMissingEpisodes}
+								color={onlyMissingEpisodes ? 'primary' : 'default'}
+								onPress={() => setOnlyMissingEpisodes(!onlyMissingEpisodes)}
+							>
+								Missing episodes
+							</Button>
 						) : (
 							<MediaAvailabilityFilter value={availability} onChange={setAvailability} />
 						)}
@@ -504,7 +496,8 @@ function MediaTitleActions({
 	title,
 	canMatch,
 	canSearch,
-	onFilesRefreshed,
+	onChanged,
+	onSetFolder,
 	onMetadataRefreshed,
 	onMatch,
 	onDelete,
@@ -512,12 +505,13 @@ function MediaTitleActions({
 	title: MediaTitle
 	canMatch: boolean
 	canSearch: boolean
-	onFilesRefreshed: () => void
+	onChanged: () => void
+	onSetFolder?: () => void
 	onMetadataRefreshed: () => void
 	onMatch: () => void
 	onDelete: () => void
 }) {
-	const files = useTitleRefresh(title.key, 'filesystem', onFilesRefreshed)
+	const files = useTitleRefresh(title.key, 'filesystem', onChanged)
 	const metadata = useTitleRefresh(title.key, 'metadata', onMetadataRefreshed)
 	const href = providerUrl(title)
 	const kindLabel = title.kind === 'movie' ? 'Movie' : 'TV show'
@@ -528,6 +522,9 @@ function MediaTitleActions({
 	}
 	if (title.folder || title.preferredFolder || title.observedFolders?.some(Boolean)) {
 		actions.push({ key: 'files', label: `Refresh ${title.kind} files`, onPress: files.run, pending: files.pending })
+	}
+	if (onSetFolder) {
+		actions.push({ key: 'download-folder', label: 'Set download folder', onPress: onSetFolder })
 	}
 	if (canMatch && title.metadata) {
 		actions.push({ key: 'metadata', label: 'Refresh metadata', onPress: metadata.run, pending: metadata.pending })
@@ -562,21 +559,14 @@ function TitleOverview({
 	detail,
 	children,
 	metadataRevision,
-	onSettingsSaved,
-}: { detail: MediaTitleDetail; children: ReactNode; metadataRevision: number; onSettingsSaved: () => void }) {
+}: { detail: MediaTitleDetail; children: ReactNode; metadataRevision: number }) {
 	const { title } = detail
 	return (
 		<>
 			<Link className="text-small text-primary hover:underline" to={libraryPath[title.kind]}>
 				Back to {libraryLabel[title.kind]}
 			</Link>
-			<MediaDetailsHeader
-				detail={detail}
-				metadataRevision={metadataRevision}
-				folder={displayFolder(title)}
-				actions={children}
-				settings={title.kind === 'show' && title.metadata && <PreferredMediaFolder title={title} onSaved={onSettingsSaved} />}
-			/>
+			<MediaDetailsHeader detail={detail} metadataRevision={metadataRevision} folder={displayFolder(title)} actions={children} />
 		</>
 	)
 }
@@ -589,6 +579,7 @@ function TitleContent({
 }: { detail: MediaTitleDetail; onMatched: (detail: MediaTitleDetail) => void; onChanged: () => void; onDeleted: () => void }) {
 	const [matchOpen, setMatchOpen] = useState(false)
 	const [deleteOpen, setDeleteOpen] = useState(false)
+	const [folderOpen, setFolderOpen] = useState<boolean>()
 	const [metadataRevision, setMetadataRevision] = useState(0)
 	const { title } = detail
 	const { saveState, save } = useMediaMatch((next) => {
@@ -601,12 +592,13 @@ function TitleContent({
 	const canSearch = !capabilities.status || capabilities.trackers
 	return (
 		<>
-			<TitleOverview detail={detail} metadataRevision={metadataRevision} onSettingsSaved={onChanged}>
+			<TitleOverview detail={detail} metadataRevision={metadataRevision}>
 				<MediaTitleActions
 					title={title}
 					canMatch={canMatch}
 					canSearch={canSearch}
-					onFilesRefreshed={onChanged}
+					onChanged={onChanged}
+					onSetFolder={title.kind === 'show' && title.metadata ? () => setFolderOpen(true) : undefined}
 					onMetadataRefreshed={() => {
 						setMetadataRevision((value) => value + 1)
 						onChanged()
@@ -643,6 +635,9 @@ function TitleContent({
 					onDeleted={onDeleted}
 					onFilesChanged={onChanged}
 				/>
+			)}
+			{folderOpen !== undefined && (
+				<PreferredMediaFolder title={title} isOpen={folderOpen} onSaved={onChanged} onClose={() => setFolderOpen(false)} />
 			)}
 		</>
 	)

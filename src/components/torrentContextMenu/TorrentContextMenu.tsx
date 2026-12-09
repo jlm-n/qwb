@@ -9,7 +9,7 @@ import { useSetTorrentBottomPrio } from '@/api/useSetTorrentBottomPrio'
 import { useSetTorrentTopPrio } from '@/api/useSetTorrentTopPrio'
 import { useStartTorrents } from '@/api/useStartTorrent'
 import { useStopTorrents } from '@/api/useStopTorrent'
-import { useLibraryCrossSeedAvailability } from '@/components/library/LibraryLayout'
+import { useLibraryCapabilities } from '@/components/library/LibraryLayout'
 import { TrackerSearchDialog } from '@/components/library/TrackerSearchButton'
 import { Button, Dropdown, DropdownItem, DropdownMenu, DropdownSection, DropdownTrigger, Spinner } from '@heroui/react'
 import {
@@ -131,9 +131,11 @@ export const TorrentContextMenu = memo(
 		const [decreaseTorrentPrio, isDecreaseTorrentPrioLoading] = useDecreaseTorrentPrio()
 
 		const [pending, setPending] = useState<TorrentConfirmation>()
-		const [crossSeedSearch, setCrossSeedSearch] = useState<{ target: { kind: 'cross-seed'; hash: string }; label: string }>()
+		const [alternativeSearch, setAlternativeSearch] = useState<{ target: { kind: 'torrent'; hash: string }; label: string }>()
 		const selectedTorrent = torrents?.get(torrentHashes[0])
-		const crossSeedAvailable = useLibraryCrossSeedAvailability()
+		const singleTorrent = torrentHashes.length === 1 ? selectedTorrent : undefined
+		const { sharedClient, trackers } = useLibraryCapabilities()
+		const alternativesAvailable = sharedClient && trackers
 
 		function prepare(kind: ConfirmAction) {
 			if (torrentHashes.length === 0) {
@@ -152,8 +154,6 @@ export const TorrentContextMenu = memo(
 		function closeConfirmation() {
 			setPending(undefined)
 		}
-
-		const crossSeedSource = crossSeedAvailable && torrentHashes.length === 1 && selectedTorrent?.progress === 1 ? selectedTorrent : null
 
 		return (
 			<>
@@ -301,21 +301,21 @@ export const TorrentContextMenu = memo(
 							>
 								Re-announce
 							</DropdownItem>
-							{crossSeedSource && (
+							{alternativesAvailable && singleTorrent ? (
 								<DropdownItem
-									key="cross-seed"
+									key="find-alternatives"
 									closeOnSelect={true}
 									startContent={<IconSearch aria-hidden={true} width={16} />}
 									onPress={() =>
-										setCrossSeedSearch({
-											target: { kind: 'cross-seed', hash: crossSeedSource.hash },
-											label: crossSeedSource.name,
+										setAlternativeSearch({
+											target: { kind: 'torrent', hash: singleTorrent.hash },
+											label: singleTorrent.name,
 										})
 									}
 								>
-									Cross-seed search
+									Find alternatives
 								</DropdownItem>
-							)}
+							) : null}
 						</DropdownSection>
 						<DropdownItem
 							key="export"
@@ -328,8 +328,8 @@ export const TorrentContextMenu = memo(
 					</DropdownMenu>
 				</Dropdown>
 				{pending && <TorrentConfirmationDialog confirmation={pending} tags={tags} onClose={closeConfirmation} />}
-				{crossSeedAvailable && crossSeedSearch && (
-					<TrackerSearchDialog {...crossSeedSearch} onClose={() => setCrossSeedSearch(undefined)} />
+				{alternativesAvailable && alternativeSearch && (
+					<TrackerSearchDialog {...alternativeSearch} onClose={() => setAlternativeSearch(undefined)} />
 				)}
 			</>
 		)

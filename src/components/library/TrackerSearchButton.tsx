@@ -2,17 +2,28 @@ import { useLibraryMedia, useLibraryMediaAction } from '@/api/libraryMedia'
 import { TrackerChip } from '@/components/trackerChips/TrackerChip'
 import { useLibraryTablePreference } from '@/hooks/useLibraryTablePreference'
 import { useTrackerDownloads } from '@/hooks/useTrackerDownloads'
-import { compileSearchPattern } from '@/lib/search'
-import type {
-	TorrentAddJob,
-	TorrentAddOutcome,
-	TorrentAddPreview,
-	TrackerRelease,
-	TrackerSearchResponse,
-	TrackerTargetRef,
+import { useTrackerResultPages } from '@/hooks/useTrackerResultPages'
+import { compileSearchPattern, normalizeTorrentSearchPrefill } from '@/lib/search'
+import {
+	crossSeedOpportunityIds,
+	trackerReleaseCodecs,
+	trackerReleaseGroup,
+	trackerReleaseResolution,
+	trackerReleaseType,
+	trackerReleaseVideoFormats,
+} from '@/lib/trackerReleaseTags'
+import {
+	TRACKER_QUERY_MAX_LENGTH,
+	type TorrentAddJob,
+	type TorrentAddOutcome,
+	type TorrentAddPreview,
+	type TrackerRelease,
+	type TrackerSearchResponse,
+	type TrackerTargetRef,
 } from '@/types/library-acquisition'
 import {
 	Button,
+	Checkbox,
 	Drawer,
 	DrawerBody,
 	DrawerContent,
@@ -32,7 +43,9 @@ import prettyBytes from 'pretty-bytes'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { type MediaColumn, MediaTable } from './MediaTable.tsx'
+import { type ReleaseTag, ReleaseTagChip } from './ReleaseTagChip.tsx'
 import { MediaError } from './mediaStatus.tsx'
+import { codecLabels, releaseTypeLabels, useTrackerReleaseFilters, videoFormatLabels } from './trackerReleaseFilters.tsx'
 
 function trackerLink(url: string | null): URL | undefined {
 	try {
@@ -45,39 +58,98 @@ function trackerLink(url: string | null): URL | undefined {
 	}
 }
 
-const releaseColumns: MediaColumn<TrackerRelease>[] = [
-	{
-		key: 'name',
-		label: 'Release',
-		rowHeader: true,
-		compact: { span: 'full' },
-		sort: (release) => release.name,
-		cell: (release) => (
-			<span className="block font-medium [overflow-wrap:anywhere] max-md:leading-snug md:min-w-52 md:break-all">{release.name}</span>
-		),
-	},
-	{
-		key: 'tracker',
-		label: 'Tracker',
-		sort: (release) => release.tracker,
-		cell: (release) => {
-			const link = trackerLink(release.detailsUrl)
-			const chip = <TrackerChip tracker={release.tracker} />
-			return link ? (
-				<a
-					href={link.href}
-					target="_blank"
-					rel="noreferrer"
-					aria-label={`View ${release.name} on ${release.tracker}`}
-					className="whitespace-nowrap text-primary hover:underline"
-				>
-					{chip}
-				</a>
-			) : (
-				chip
-			)
+type ReleaseTagSelection = Pick<ReturnType<typeof useTrackerReleaseFilters>, 'selected' | 'toggle'>
+
+function releaseTags(name: string): ReleaseTag[] {
+	const resolution = trackerReleaseResolution(name)
+	const type = trackerReleaseType(name)
+	const tags: ReleaseTag[] = [{ filter: 'resolution', key: resolution, label: resolution === 'other' ? 'Other' : resolution }]
+	for (const codec of trackerReleaseCodecs(name)) {
+		tags.push({ filter: 'codec', key: codec, label: codecLabels[codec] })
+	}
+	if (type) {
+		tags.push({ filter: 'type', key: type, label: releaseTypeLabels[type] })
+	}
+	for (const format of trackerReleaseVideoFormats(name)) {
+		tags.push({ filter: 'format', key: format, label: videoFormatLabels[format] })
+	}
+	return tags
+}
+
+function ReleaseTagButton({ tag, filters }: { tag: ReleaseTag; filters: ReleaseTagSelection }) {
+	return (
+		<ReleaseTagChip
+			tag={tag}
+			selected={filters.selected[tag.filter].includes(tag.key)}
+			onToggle={() => filters.toggle(tag.filter, tag.key)}
+		/>
+	)
+}
+
+function ReleaseTags({ name, filters }: { name: string; filters: ReleaseTagSelection }) {
+	return (
+		<div className="flex flex-nowrap gap-1 whitespace-nowrap max-xl:-m-1 max-xl:overflow-x-auto max-xl:p-1 lg:w-max lg:max-xl:max-w-36">
+			{releaseTags(name).map((tag) => (
+				<ReleaseTagButton key={tag.key} tag={tag} filters={filters} />
+			))}
+		</div>
+	)
+}
+
+function releaseSearchFields({ name, tracker }: TrackerRelease) {
+	return [
+		name,
+		tracker,
+		trackerReleaseGroup(name) ?? '',
+		...releaseTags(name).flatMap(({ filter, key, label }) => {
+			if (key === 'dolby-vision') {
+				return [label, 'Dolby Vision']
+			}
+			return filter === 'resolution' ? key : label
+		}),
+	]
+}
+
+function releaseColumns(filters: ReleaseTagSelection): MediaColumn<TrackerRelease>[] {
+	return [
+		{
+			key: 'name',
+			label: 'Release',
+			rowHeader: true,
+			compact: { span: 'full' },
+			sort: (release) => release.name,
+			cell: (release) => <span className="font-medium max-md:leading-snug">{release.name}</span>,
 		},
-	},
+		{
+			key: 'tags',
+			label: 'Tags',
+			compact: { span: 'three-quarters' },
+			sort: (release) =>
+				releaseTags(release.name)
+					.map(({ label }) => label)
+					.join(' '),
+			cell: (release) => <ReleaseTags name={release.name} filters={filters} />,
+		},
+		{
+			key: 'group',
+			label: 'Release group',
+			sort: (release) => trackerReleaseGroup(release.name) ?? null,
+			cell: ({ name }) => {
+				const group = trackerReleaseGroup(name)
+				return group ? (
+					<div className="max-w-full lg:max-w-24 xl:max-w-32">
+						<ReleaseTagButton tag={{ filter: 'group', key: group.toLowerCase(), label: group }} filters={filters} />
+					</div>
+				) : (
+					<span className="max-lg:hidden">—</span>
+				)
+			},
+		},
+		...releaseMetricColumns,
+	]
+}
+
+const releaseMetricColumns: MediaColumn<TrackerRelease>[] = [
 	{
 		key: 'size',
 		label: 'Size',
@@ -104,17 +176,37 @@ const releaseColumns: MediaColumn<TrackerRelease>[] = [
 const sizeDifferenceColumn: MediaColumn<TrackerRelease> = {
 	key: 'size-difference',
 	label: 'Size difference',
-	compact: { span: 'half', showLabel: true },
+	compact: { showLabel: true },
 	sort: (row) => (row.sizeDifference === undefined ? null : Math.abs(row.sizeDifference)),
 	cell: (row) => {
 		const delta = row.sizeDifference
 		if (delta === undefined) {
 			return 'Unknown'
 		}
-		return (
-			<span className="whitespace-nowrap" title={`${delta.toLocaleString()} bytes`}>
-				{delta === 0 ? 'Exact size' : prettyBytes(delta, { signed: true })}
-			</span>
+		return <span title={`${delta.toLocaleString()} bytes`}>{delta === 0 ? 'Exact size' : prettyBytes(delta, { signed: true })}</span>
+	},
+}
+
+const trackerColumn: MediaColumn<TrackerRelease> = {
+	key: 'tracker',
+	label: 'Tracker',
+	compact: { span: 'half' },
+	sort: (release) => release.tracker,
+	cell: (release) => {
+		const link = trackerLink(release.detailsUrl)
+		const chip = <TrackerChip tracker={release.tracker} />
+		return link ? (
+			<a
+				href={link.href}
+				target="_blank"
+				rel="noreferrer"
+				aria-label={`View ${release.name} on ${release.tracker}`}
+				className="whitespace-nowrap text-primary hover:underline"
+			>
+				{chip}
+			</a>
+		) : (
+			chip
 		)
 	},
 }
@@ -159,7 +251,7 @@ function ReleaseDownloadButton({
 	}, [job, release.id, settle])
 
 	return (
-		<div className="flex min-w-32 flex-col items-start gap-1 max-md:min-w-0 max-md:items-stretch">
+		<div className="flex min-w-32 flex-col items-start gap-1 max-lg:min-w-0 max-lg:items-stretch">
 			<Button
 				aria-label={outcome ? `${label} for ${release.name}` : `${label} ${release.name} stopped`}
 				aria-busy={isLoading}
@@ -182,9 +274,9 @@ function releaseActionColumn(crossSeed: boolean, { onPreview, downloads }: Relea
 	return {
 		key: 'action',
 		label: crossSeed ? 'Cross-seed' : 'Download',
-		compact: { span: crossSeed ? 'half' : 'full' },
+		compact: { span: 'half' },
 		cell: (row) => (
-			<div className="flex flex-wrap items-start gap-2 max-md:flex-nowrap max-md:[&>*]:flex-1">
+			<div className="flex flex-wrap items-start gap-2 max-lg:[&>*]:flex-auto">
 				{onPreview && (
 					<Button
 						aria-label={`${action} ${row.name}`}
@@ -202,18 +294,69 @@ function releaseActionColumn(crossSeed: boolean, { onPreview, downloads }: Relea
 	}
 }
 
+function emptyReleaseMessage({
+	waitingForSearch,
+	searchError,
+	tagsFiltered,
+	opportunitiesOnly,
+}: {
+	waitingForSearch: boolean
+	searchError?: string
+	tagsFiltered: boolean
+	opportunitiesOnly: boolean
+}) {
+	if (waitingForSearch) {
+		return 'Press Search to find releases.'
+	}
+	if (searchError) {
+		return 'Tracker search unavailable.'
+	}
+	if (tagsFiltered) {
+		return 'No releases match these filters.'
+	}
+	return opportunitiesOnly ? 'No cross-seed opportunities in the loaded releases.' : 'No releases found.'
+}
+
 function TrackerReleaseTable({
+	kind,
 	tableId,
-	crossSeed,
+	waitingForSearch,
+	checkingPages,
 	search,
+	releases,
+	filters,
+	regex,
 	onPreview,
 	downloads,
 }: {
+	kind: TrackerTargetRef['kind']
 	tableId: string
-	crossSeed: boolean
+	waitingForSearch: boolean
+	checkingPages: boolean
 	search: { data?: TrackerSearchResponse; pending: boolean; error?: string }
+	releases: TrackerRelease[]
+	filters: ReturnType<typeof useTrackerReleaseFilters>
+	regex: ReturnType<typeof compileSearchPattern>
 } & ReleaseActions) {
-	const columns = [...releaseColumns, ...(crossSeed ? [sizeDifferenceColumn] : [])]
+	const crossSeed = kind === 'cross-seed'
+	const showSizeDifference = crossSeed || kind === 'torrent'
+	const [opportunitiesOnly, setOpportunitiesOnly] = useLibraryTablePreference<boolean>(
+		tableId,
+		'crossSeedOpportunities',
+		false,
+		(value): value is boolean => typeof value === 'boolean'
+	)
+	// Find counterparts across all loaded pages before applying the display filters.
+	const opportunities = opportunitiesOnly
+		? crossSeedOpportunityIds(releases, crossSeed ? search.data?.targetLabel : undefined)
+		: undefined
+	const rows = releases.filter(
+		(release) =>
+			(!opportunities || opportunities.has(release.id)) &&
+			filters.matches(release) &&
+			(!regex || releaseSearchFields(release).some(regex.matches))
+	)
+	const columns = [...releaseColumns(filters), ...(showSizeDifference ? [sizeDifferenceColumn] : []), trackerColumn]
 	if (onPreview || downloads) {
 		columns.push(releaseActionColumn(crossSeed, { onPreview, downloads }))
 	}
@@ -229,17 +372,32 @@ function TrackerReleaseTable({
 				tableId={tableId}
 				compactCards={true}
 				fillViewport={true}
+				fillColumn="name"
 				label="Tracker releases"
 				columns={columns}
-				rows={search.data?.releases ?? []}
+				rows={rows}
 				rowKey={(row) => row.id}
+				pageResetKey={JSON.stringify([filters.selected, opportunitiesOnly, search.data?.traceId])}
 				searchLabel="Filter releases"
-				searchFields={(row) => [row.name, row.tracker]}
+				searchFields={releaseSearchFields}
+				controls={
+					<div className="flex min-w-0 flex-wrap items-center gap-2">
+						{filters.controls}
+						<Checkbox size="sm" isSelected={opportunitiesOnly} onValueChange={setOpportunitiesOnly}>
+							Cross-seed opportunities
+						</Checkbox>
+					</div>
+				}
 				initialSort={
 					crossSeed ? { column: 'size-difference', direction: 'ascending' } : { column: 'completed', direction: 'descending' }
 				}
-				loading={search.pending}
-				emptyContent={search.error ? 'Tracker search unavailable.' : 'No releases found.'}
+				loading={search.pending || (checkingPages && rows.length === 0)}
+				emptyContent={emptyReleaseMessage({
+					waitingForSearch,
+					searchError: search.error,
+					tagsFiltered: filters.active,
+					opportunitiesOnly,
+				})}
 			/>
 		</>
 	)
@@ -301,6 +459,7 @@ const releaseTableId: Record<TrackerTargetRef['kind'], string> = {
 	'cross-seed': 'cross-seed-releases',
 	folder: 'folder-tracker-releases',
 	file: 'file-tracker-releases',
+	torrent: 'torrent-tracker-releases',
 }
 const previewKinds: readonly TrackerTargetRef['kind'][] = ['episode', 'cross-seed']
 const compactDrawerStyles = {
@@ -312,54 +471,81 @@ const compactDrawerStyles = {
 	previewFooter: 'max-md:flex-wrap max-md:px-3 max-md:pb-[max(1rem,env(safe-area-inset-bottom))]',
 	resultsFooter: 'max-md:hidden',
 }
-type LoadedTrackerPage = { requestedId: string; data: TrackerSearchResponse }
+function initialTrackerLookup(query: string | undefined) {
+	// The server can look up the original torrent by hash even when its name exceeds the explicit query limit.
+	return query && query.length <= TRACKER_QUERY_MAX_LENGTH ? query : undefined
+}
 
-function mergeTrackerPages(initial: TrackerSearchResponse | undefined, pages: LoadedTrackerPage[]) {
-	const nextPages = new Map((initial?.more ?? []).map((entry) => [entry.id, entry]))
-	const releases = new Map((initial?.releases ?? []).map((entry) => [entry.id, entry]))
-	for (const { requestedId, data } of pages) {
-		nextPages.delete(requestedId)
-		for (const next of data.more ?? []) {
-			nextPages.set(next.id, next)
-		}
-		for (const entry of data.releases) {
-			releases.set(entry.id, entry)
-		}
-	}
-	return { releases, nextPages }
+function TrackerContinuationControls({
+	nextPages,
+	loadingTracker,
+	errors,
+	loadMore,
+	checkingPages,
+}: Pick<ReturnType<typeof useTrackerResultPages>, 'nextPages' | 'loadingTracker' | 'errors' | 'loadMore'> & { checkingPages: boolean }) {
+	return (
+		<>
+			{checkingPages && <output className="shrink-0 text-small text-default-600">Checking remaining tracker pages…</output>}
+			{errors.map(({ tracker, message }) => (
+				<MediaError key={tracker} message={`${tracker} — ${message}`} />
+			))}
+			{nextPages.length > 0 && (
+				<div className="flex shrink-0 flex-wrap gap-2 max-md:max-h-20 max-md:overflow-y-auto">
+					{nextPages.map((page) => (
+						<Button
+							key={page.id}
+							size="sm"
+							variant="flat"
+							isLoading={loadingTracker === page.tracker}
+							isDisabled={Boolean(loadingTracker && loadingTracker !== page.tracker)}
+							onPress={() => loadMore(page)}
+						>
+							More from {page.tracker}
+						</Button>
+					))}
+				</div>
+			)}
+		</>
+	)
 }
 
 function TrackerResults({
 	target,
+	label,
 	hidden,
 	onPreview,
 }: {
 	target: TrackerTargetRef
+	label: string
 	hidden: boolean
 	onPreview?: ReleaseActions['onPreview']
 }) {
 	const search = useLibraryMediaAction<TrackerSearchResponse>()
-	const more = useLibraryMediaAction<TrackerSearchResponse>()
 	const downloads = useTrackerDownloads()
-	const [pages, setPages] = useState<LoadedTrackerPage[]>([])
-	const [loadingTracker, setLoadingTracker] = useState<string>()
-	const [lookupQuery, setLookupQuery] = useState('')
+	const [lookupQuery, setLookupQuery] = useState<string>()
 	const [availableTrackers, setAvailableTrackers] = useState<string[]>()
 	const searchRequest = search.run
 	const crossSeed = target.kind === 'cross-seed'
+	const manualSearch = target.kind === 'torrent'
 	const tableId = releaseTableId[target.kind]
+	const pages = useTrackerResultPages(search.data)
+	const { loadNext, hasMoreToLoad, loadingTracker } = pages
+	const filters = useTrackerReleaseFilters(tableId, pages.releases)
 	const [pattern, setPattern] = useLibraryTablePreference(tableId, 'trackerPattern', '', isTrackerPattern)
 	const [savedTrackers, rememberTrackers] = useLibraryTablePreference(tableId, 'trackerSources', null, isTrackerSelection)
 	const [trackerSelection, setTrackerSelection] = useState(savedTrackers)
 	const initialTrackers = useRef(savedTrackers)
 	const selectedTrackers = availableTrackers?.filter((tracker) => trackerSelection === null || trackerSelection.includes(tracker))
 	const trackersToSearch = selectedTrackers?.length === availableTrackers?.length ? undefined : selectedTrackers
-	const query = pattern || lookupQuery
-	const regex = compileSearchPattern(query)
-	const { nextPages, releases } = mergeTrackerPages(search.data, pages)
-	const visible = [...releases.values()].filter((release) => !regex || regex.matches(release.name) || regex.matches(release.tracker))
+	const initialQuery = manualSearch ? normalizeTorrentSearchPrefill(label) : undefined
+	const initialLookup = initialTrackerLookup(initialQuery)
+	const activePattern = initialQuery === undefined || lookupQuery !== undefined ? pattern : ''
+	const query = activePattern || (lookupQuery ?? initialQuery ?? '')
+	const regex = compileSearchPattern(activePattern)
 	const trackerSelectionChanged = trackerSelection !== savedTrackers
-	const canSearch = !(search.pending || more.pending || selectedTrackers?.length === 0 || (regex && !trackerSelectionChanged))
+	const waitingForSearch = manualSearch && !search.pending && !search.data && !search.error
+	const canSearch = !(search.pending || selectedTrackers?.length === 0 || (regex && !trackerSelectionChanged && !waitingForSearch))
+	const checkingPages = filters.active && hasMoreToLoad && !hidden && !search.pending
 
 	const runSearch = useCallback(
 		async (trackers?: string[], query?: string) => {
@@ -389,19 +575,16 @@ function TrackerResults({
 		setLookupQuery(nextPattern ? '' : value)
 	}
 
-	async function loadMore(tracker: string, id: string) {
-		if (loadingTracker) {
-			return
+	useEffect(() => {
+		if (checkingPages && !loadingTracker) {
+			loadNext()
 		}
-		setLoadingTracker(tracker)
-		const data = await more.run('tracker-search', 'POST', { continuationId: id })
-		if (data) {
-			setPages((current) => [...current, { requestedId: id, data }])
-		}
-		setLoadingTracker(undefined)
-	}
+	}, [checkingPages, loadingTracker, loadNext])
 
 	useEffect(() => {
+		if (manualSearch) {
+			return
+		}
 		let cancelled = false
 		queueMicrotask(() => {
 			if (!cancelled) {
@@ -411,7 +594,7 @@ function TrackerResults({
 		return () => {
 			cancelled = true
 		}
-	}, [runSearch])
+	}, [manualSearch, runSearch])
 
 	return (
 		<div className={hidden ? 'hidden' : 'flex min-h-0 min-w-0 flex-1 flex-col gap-3 max-md:gap-2'}>
@@ -422,12 +605,12 @@ function TrackerResults({
 					if (!canSearch) {
 						return
 					}
-					setPages([])
-					more.reset()
+					pages.reset()
 					const selection = trackersToSearch ?? (availableTrackers ? null : trackerSelection)
 					setTrackerSelection(selection)
 					rememberTrackers(selection)
-					runSearch(selection ?? undefined, regex ? undefined : query.trim() || undefined)
+					const submittedQuery = lookupQuery === undefined ? initialLookup : lookupQuery.trim() || undefined
+					runSearch(selection ?? undefined, submittedQuery)
 				}}
 			>
 				<Input
@@ -455,27 +638,16 @@ function TrackerResults({
 					Search
 				</Button>
 			</form>
-			<MediaError message={more.error} />
-			{nextPages.size > 0 && (
-				<div className="flex shrink-0 flex-wrap gap-2 max-md:max-h-20 max-md:overflow-y-auto">
-					{[...nextPages.values()].map(({ tracker, id }) => (
-						<Button
-							key={id}
-							size="sm"
-							variant="flat"
-							isLoading={loadingTracker === tracker}
-							isDisabled={more.pending && loadingTracker !== tracker}
-							onPress={() => loadMore(tracker, id)}
-						>
-							More from {tracker}
-						</Button>
-					))}
-				</div>
-			)}
+			<TrackerContinuationControls {...pages} checkingPages={checkingPages} />
 			<TrackerReleaseTable
+				kind={target.kind}
 				tableId={tableId}
-				crossSeed={crossSeed}
-				search={{ ...search, data: search.data && { ...search.data, releases: visible } }}
+				waitingForSearch={waitingForSearch}
+				checkingPages={checkingPages}
+				search={search}
+				releases={pages.releases}
+				filters={filters}
+				regex={regex}
 				onPreview={onPreview}
 				downloads={crossSeed ? undefined : downloads}
 			/>
@@ -546,6 +718,7 @@ export function TrackerSearchDialog({ target, label, onClose }: SearchProps & { 
 					<TrackerResults
 						key={JSON.stringify(target)}
 						target={target}
+						label={label}
 						hidden={Boolean(selection)}
 						onPreview={previewKinds.includes(target.kind) ? selectRelease : undefined}
 					/>

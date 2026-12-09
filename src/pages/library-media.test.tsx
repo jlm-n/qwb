@@ -7,6 +7,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, expect, test, vi } from 'vitest'
 import { LibraryMediaPage, LibraryMediaTitlePage } from './library-media.tsx'
+import { LibraryWatchlistPage } from './library-watchlist.tsx'
 
 const api = '/api/library/v1/media'
 const moviePoster = 'https://image.tmdb.org/t/p/w185/fixture.jpg'
@@ -41,6 +42,10 @@ function candidate(id: number, title: string, posterUrl?: string | null): MediaC
 function titlesResponse(titles: MediaTitle[]): Response {
 	const payload: MediaTitlesResponse = { titles, refreshing: false, providers: { tmdb: true, tvdb: true } }
 	return Response.json(payload)
+}
+
+function showSavePathResponse() {
+	return Response.json({ root: '/tvshows', folder: null, relocation: null, refreshing: false })
 }
 
 function showLibrary(kind: MediaKind, respond: (url: URL, init?: RequestInit) => Response | Promise<Response>) {
@@ -394,7 +399,7 @@ test('shows observed movie folders and keeps torrent search available with a sav
 	expect(actions.getByRole('link', { name: 'View on TMDB' }).getAttribute('href')).toBe('https://www.themoviedb.org/movie/12')
 	expect(actions.getByRole('button', { name: 'Change match' })).toBeTruthy()
 	expect(actions.getByRole('button', { name: `Find torrents for ${title.title}` })).toBeTruthy()
-	expect(header.queryByRole('combobox', { name: 'Preferred download folder' })).toBeNull()
+	expect(header.queryByLabelText('Save path')).toBeNull()
 	expect(fetchRequest.mock.calls.some(([url]) => new URL(String(url)).pathname.endsWith('/show-header'))).toBe(false)
 })
 
@@ -603,6 +608,8 @@ test.each([
 					)
 				case detailPath:
 					return Promise.resolve(Response.json({ title, files: [first, second, first], episodes: [] }))
+				case `${detailPath}/preferred-folder`:
+					return Promise.resolve(showSavePathResponse())
 				case `${detailPath}/show-header`:
 					return pendingHeader
 				case `${api}/tracker-search`: {
@@ -634,8 +641,22 @@ test.each([
 		expect(showHeader.getByRole('button', { name: 'Refresh show files' })).toBeTruthy()
 		expect(await showHeader.findByRole('button', { name: 'Change match' })).toBeTruthy()
 		expect(showHeader.getByRole('button', { name: 'Delete show' })).toBeTruthy()
-		expect(showHeader.getByRole('combobox', { name: 'Preferred download folder' })).toBeTruthy()
-		expect(showHeader.getByRole('option', { name: '/tvshows/Other/Fixture Show' })).toBeTruthy()
+		expect(showHeader.queryByLabelText('Save path')).toBeNull()
+		expect(fetchRequest.mock.calls.some(([url]) => new URL(String(url)).pathname === `${detailPath}/preferred-folder`)).toBe(false)
+		if (status === 'ended') {
+			fireEvent.click(showHeader.getByRole('button', { name: 'Set download folder' }))
+		} else {
+			fireEvent.keyDown(showHeader.getByRole('button', { name: 'Actions' }), { key: 'Enter' })
+			const actions = within(await screen.findByRole('menu', { name: 'Actions' }))
+			fireEvent.click(actions.getByRole('menuitem', { name: 'Set download folder' }))
+		}
+		const folderDialog = within(await screen.findByRole('dialog', { name: 'Download folder' }))
+		const savePath = folderDialog.getByLabelText('Save path')
+		const suggestions = document.getElementById(savePath.getAttribute('list') ?? '')
+		expect(suggestions?.querySelector('option[value="Other/Fixture Show"]')).toBeTruthy()
+		expect(folderDialog.getByText('Choose a download folder before adding torrents for this title.')).toBeTruthy()
+		fireEvent.click(folderDialog.getByRole('button', { name: 'Close' }))
+		await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Download folder' })).toBeNull())
 		await waitFor(() =>
 			expect(fetchRequest.mock.calls.some(([url]) => new URL(String(url)).pathname === `${detailPath}/show-header`)).toBe(true)
 		)
@@ -753,18 +774,21 @@ test.each([
 			return Promise.resolve(Response.json(details(updatedTitle)))
 		}
 		expect(init?.method).toBe('GET')
-		if (pathname === showHeaderPath) {
-			expect(kind).toBe('show')
-			const header: TvShowHeader = {
-				posterUrl: null,
-				startYear: 2020,
-				endYear: refreshed ? 2025 : null,
-				status: refreshed ? 'ended' : 'continuing',
+		switch (pathname) {
+			case showHeaderPath: {
+				expect(kind).toBe('show')
+				const header: TvShowHeader = {
+					posterUrl: null,
+					startYear: 2020,
+					...(refreshed ? { endYear: 2025, status: 'ended' } : { endYear: null, status: 'continuing' }),
+				}
+				return Promise.resolve(Response.json(header))
 			}
-			return Promise.resolve(Response.json(header))
+			default: {
+				expect(pathname).toBe(detailPath)
+				return Promise.resolve(Response.json(details(refreshed ? updatedTitle : title)))
+			}
 		}
-		expect(pathname).toBe(detailPath)
-		return Promise.resolve(Response.json(details(refreshed ? updatedTitle : title)))
 	})
 	vi.stubGlobal('fetch', fetchRequest)
 	render(
@@ -952,6 +976,7 @@ test('opens the TVDB match action from an unmatched row’s ellipsis', async () 
 	})
 
 	const row = rowFor(await screen.findByRole('link', { name: show.title }))
+	expect(screen.queryByRole('button', { name: 'Add TV show' })).toBeNull()
 	fireEvent.click(within(row).getByRole('button', { name: `Actions for ${show.title}` }))
 	fireEvent.click(await screen.findByRole('menuitem', { name: 'Match title' }))
 	const dialog = await screen.findByRole('dialog', { name: 'Choose a TVDB match' })
@@ -960,7 +985,7 @@ test('opens the TVDB match action from an unmatched row’s ellipsis', async () 
 	expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([`${api}/titles`, `${api}/titles/${show.key}/matches`])
 })
 
-test('adds a TVDB series without local files, then removes it from TV Shows after confirmation', async () => {
+test('adds a TVDB series from Watchlist, then removes it from TV Shows after confirmation', async () => {
 	const selected = candidate(75, 'Fixture Series', showPoster)
 	const show = {
 		...mediaTitle('show', 'tvdb_75', selected.title, selected),
@@ -971,11 +996,16 @@ test('adds a TVDB series without local files, then removes it from TV Shows afte
 		torrentStatus: 'none' as const,
 	}
 	const detail = { title: show, files: [], episodes: [] }
+	const watched = { ...show, metadata: selected, addedAt: '2024-12-01T00:00:00Z' }
 	let tracked = false
 	let deletionAttempts = 0
 	const fetchRequest = vi.fn<typeof fetch>().mockImplementation((input, init) => {
 		const url = new URL(String(input))
 		switch (url.pathname) {
+			case `${api}/watchlist`:
+				return Promise.resolve(Response.json({ movies: [], tmdb: true, trackers: [] }))
+			case `${api}/watchlist/shows`:
+				return Promise.resolve(Response.json({ shows: tracked ? [watched] : [], tvdb: true, trackers: [] }))
 			case `${api}/titles`:
 				return Promise.resolve(titlesResponse(tracked ? [show] : []))
 			case `${api}/shows/search`: {
@@ -983,11 +1013,11 @@ test('adds a TVDB series without local files, then removes it from TV Shows afte
 				expect(url.searchParams.get('q')).toBe('Fixture')
 				return Promise.resolve(Response.json({ candidates: [selected] }))
 			}
-			case `${api}/shows`: {
-				expect(init?.method).toBe('POST')
-				expect(JSON.parse(String(init?.body))).toEqual({ id: selected.id })
+			case `${api}/watchlist/shows/${selected.id}`: {
+				expect(init?.method).toBe('PUT')
+				expect(init?.body).toBeUndefined()
 				tracked = true
-				return Promise.resolve(Response.json(detail))
+				return Promise.resolve(Response.json({ show: watched }))
 			}
 			case `${api}/titles/${show.key}`: {
 				if (init?.method === 'DELETE') {
@@ -1003,25 +1033,33 @@ test('adds a TVDB series without local files, then removes it from TV Shows afte
 			}
 			case `${api}/titles/${show.key}/show-header`:
 				return Promise.resolve(Response.json({ posterUrl: null, startYear: 2024, endYear: null, status: 'unknown' }))
+			case `${api}/titles/${show.key}/preferred-folder`:
+				return Promise.resolve(showSavePathResponse())
 			default:
 				throw new Error(`Unexpected fixture endpoint: ${url.pathname}`)
 		}
 	})
 	vi.stubGlobal('fetch', fetchRequest)
 	render(
-		<MemoryRouter initialEntries={['/library/tv']}>
+		<MemoryRouter initialEntries={['/library/watchlist']}>
 			<Routes>
+				<Route element={<LibraryWatchlistPage />} path="/library/watchlist" />
 				<Route element={<LibraryMediaPage kind="show" />} path="/library/tv" />
 				<Route element={<LibraryMediaTitlePage />} path="/library/tv/:key" />
 			</Routes>
 		</MemoryRouter>
 	)
-	fireEvent.click(await screen.findByRole('button', { name: 'Add TV show' }))
-	const addDialog = within(await screen.findByRole('dialog', { name: 'Add TV show' }))
+	fireEvent.click(screen.getByRole('button', { name: 'TV shows' }))
+	await screen.findByText('No TV shows on your watchlist.')
+	const addShow = await screen.findByRole<HTMLButtonElement>('button', { name: 'Add TV show' })
+	await waitFor(() => expect(addShow.disabled).toBe(false))
+	fireEvent.click(addShow)
+	const addDialog = within(await screen.findByRole('dialog', { name: 'Add TV show to watchlist' }))
 	fireEvent.change(addDialog.getByRole('textbox', { name: 'TV show title' }), { target: { value: 'Fixture' } })
 	fireEvent.click(addDialog.getByRole('button', { name: 'Search TVDB' }))
 	fireEvent.click(await addDialog.findByRole('button', { name: 'Add Fixture Series (2024)' }))
 
+	fireEvent.click(await screen.findByRole('link', { name: show.title }))
 	expect(await screen.findByText('No local folder indexed')).toBeTruthy()
 	fireEvent.click(await screen.findByRole('button', { name: 'Delete show' }))
 	const deleteDialog = () => within(screen.getByRole('dialog', { name: 'Delete Fixture Series?' }))
@@ -1039,6 +1077,51 @@ test('adds a TVDB series without local files, then removes it from TV Shows afte
 	await screen.findByRole('grid', { name: 'TV Shows' })
 	expect(screen.queryByRole('link', { name: show.title })).toBeNull()
 	expect(tracked).toBe(false)
+})
+
+test('switches between movie and TV wishlists and removes just the selected series entry', async () => {
+	const metadata = candidate(75, 'Fixture Series', showPoster)
+	const watched = {
+		...mediaTitle('show', 'tvdb_75', metadata.title, metadata),
+		addedAt: '2024-12-01T00:00:00Z',
+		missingEpisodeCount: 2,
+		nextEpisode: { id: 150, season: 2, number: 1, title: 'The Return', airDate: '2099-12-02' },
+	}
+	const movie = { metadata: candidate(73, 'Fixture Movie'), releaseDate: null, localStatus: 'absent', torrentStatus: 'none' }
+	let shows = [watched]
+	const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation((input, init) => {
+		const { pathname, searchParams } = new URL(String(input))
+		switch (pathname) {
+			case `${api}/watchlist`:
+				return Promise.resolve(Response.json({ movies: [movie], tmdb: true, trackers: [] }))
+			case `${api}/watchlist/shows`: {
+				expect(searchParams.get('today')).toBe(localDateKey())
+				return Promise.resolve(Response.json({ shows, tvdb: true, trackers: ['Fixture'] }))
+			}
+			case `${api}/watchlist/shows/75`: {
+				expect(init?.method).toBe('DELETE')
+				shows = []
+				return Promise.resolve(Response.json({ removed: true }))
+			}
+			default:
+				throw new Error(`Unexpected watchlist endpoint: ${pathname}`)
+		}
+	})
+	vi.stubGlobal('fetch', fetch)
+	render(
+		<MemoryRouter>
+			<LibraryWatchlistPage />
+		</MemoryRouter>
+	)
+	await screen.findByRole('link', { name: 'Fixture Movie (2024)' })
+	fireEvent.click(screen.getByRole('button', { name: 'TV shows' }))
+	const link = await screen.findByRole('link', { name: 'Fixture Series' })
+	expect(link.getAttribute('href')).toBe('/library/tv/tvdb_75')
+	expect(screen.getByText('S02E01 · The Return')).toBeTruthy()
+	fireEvent.click(screen.getByRole('button', { name: 'Remove Fixture Series from watchlist' }))
+	await screen.findByText('No TV shows on your watchlist.')
+	fireEvent.click(screen.getByRole('button', { name: 'Movies' }))
+	await screen.findByRole('link', { name: 'Fixture Movie (2024)' })
 })
 
 test('requires a preview and confirms only the selected TV show files and folders', async () => {

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { posix } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 
+import { normalizeTorrentFolder } from '../src/components/torrentTable/normalizeTorrentPath.ts'
 import type {
 	TorrentAddJob,
 	TorrentAddJobAction,
@@ -20,6 +21,7 @@ import {
 	type TorrentDestination,
 	TorrentDestinationError,
 	type TorrentDownloadTarget,
+	type TorrentManifest,
 	type createQbittorrentAcquisition,
 	libraryTorrentFolder,
 	movieTorrentFolder,
@@ -51,6 +53,7 @@ interface PreparedAdd {
 }
 
 type PreviewEntry = PreparedAdd | { expiresAt: number; torrent: QbittorrentAddedTorrent }
+type DefaultDownloadFolder = Pick<LibraryFolderRef, 'root' | 'path'> | 'normalize'
 
 type MappedDestination = {
 	plan: TorrentDestination
@@ -152,6 +155,14 @@ function clientError(error: unknown) {
 		return new MediaCatalogError(502, error.message)
 	}
 	return error
+}
+
+function normalizedTorrentFolder(manifest: TorrentManifest, releaseName: string) {
+	try {
+		return normalizeTorrentFolder(manifest.name ?? releaseName, manifest.files[0])
+	} catch {
+		throw new TorrentDestinationError('Could not determine a library folder from the selected torrent name.')
+	}
 }
 
 function dateLabel(value?: number) {
@@ -327,22 +338,39 @@ export function createTorrentAddService(
 		}
 	}
 
+	function defaultDownloadLocation(
+		manifest: TorrentManifest,
+		releaseName: string,
+		folder?: DefaultDownloadFolder,
+		metadata?: TrackerMetadataMatch
+	) {
+		if (folder === 'normalize') {
+			try {
+				const { root, path } = normalizedTorrentFolder(manifest, releaseName)
+				return libraryTorrentFolder(rootFor(root), path)
+			} catch (error) {
+				throw clientError(error)
+			}
+		}
+		const mappedFolder =
+			folder ?? (metadata?.kind === 'movie' ? { root: 'movies' as const, path: movieTorrentFolder(manifest) } : undefined)
+		return mappedFolder ? libraryTorrentFolder(rootFor(mappedFolder.root), mappedFolder.path) : undefined
+	}
+
 	async function prepareDefault(
 		release: TrackerRelease,
 		bytes: Uint8Array,
 		traceId: string,
 		confirmationId: string,
 		metadata?: TrackerMetadataMatch,
-		folder?: Pick<LibraryFolderRef, 'root' | 'path'>
+		folder?: DefaultDownloadFolder
 	): Promise<TorrentAddPreview> {
 		if (closed) {
 			throw new MediaCatalogError(503, 'The library server is shutting down.')
 		}
 		const manifest = await qb.parse(bytes)
 		const { hash, files } = manifest
-		const mappedFolder =
-			folder ?? (metadata?.kind === 'movie' ? { root: 'movies' as const, path: movieTorrentFolder(manifest) } : undefined)
-		const location = mappedFolder ? libraryTorrentFolder(rootFor(mappedFolder.root), mappedFolder.path) : undefined
+		const location = defaultDownloadLocation(manifest, release.name, folder, metadata)
 		const pending = confirmedDownload(release, hash, location, true)
 		if (pending) {
 			return pending

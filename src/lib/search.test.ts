@@ -1,5 +1,32 @@
 import { describe, expect, it } from 'vitest'
-import { compileSearch, parseSearchPattern } from './search.ts'
+import { compileSearch, normalizeTorrentSearchPrefill, parseSearchPattern } from './search.ts'
+
+describe('torrent search prefill', () => {
+	it.each([
+		['Fixture.Feature(2027).2160p-HOME.mkv', 'Fixture Feature 2027'],
+		['Fixture.Show.2024.S02E03.2160p.WEB-DL.DV.HEVC-RELEASE', 'Fixture Show 2024 S02E03'],
+		['The Show [2024] S02.E03 [WEB-DL] [AV01] - GROUP.torrent', 'The Show 2024 S02 E03'],
+		['Movie (2024 UHD Blu-ray DTS-HD - GROUP)', 'Movie 2024'],
+		['A.Proper.Man.2024.1080p-GRP', 'A Proper Man 2024'],
+		['Proper.2024.1080p-GRP', 'Proper 2024'],
+		['The.HDR.Story.2024.1080p-GRP', 'The HDR Story 2024'],
+		['Movie.2024.MULTi.Director’s.Cut.UHD.BluRay-GRP', 'Movie 2024'],
+		['The.Show.S02E03.FRENCH.WEBRip-GRP', 'The Show S02E03'],
+		['The.Show.S02E03.French.Connection.1080p-GRP', 'The Show S02E03 French Connection'],
+		['Movie.2024-TEAM', 'Movie 2024'],
+		['Movie (2024 - TEAM)', 'Movie 2024'],
+		['Show.S01E02-TEAM', 'Show S01E02'],
+		['Show.S01E02-E05-TEAM', 'Show S01E02 E05'],
+		['Show.S01E02-E05', 'Show S01E02 E05'],
+		['Spider-Man', 'Spider Man'],
+		['Spider-Man (2002)', 'Spider Man 2002'],
+		['X-Men.The.Last.Stand', 'X Men The Last Stand'],
+		['/[Fixture]--Incomplete. (release)', '/[Fixture] Incomplete release'],
+		['x'.repeat(301), 'x'.repeat(301)],
+	])('retains the searchable identity in %s', (name, expected) => {
+		expect(normalizeTorrentSearchPrefill(name)).toBe(expected)
+	})
+})
 
 describe('slash search', () => {
 	it('keeps plain text literal and uses the caller’s normalization', () => {

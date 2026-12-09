@@ -1,11 +1,14 @@
 import type { LibraryRootId } from './library-inventory.ts'
-import type { MediaCandidate, MediaLocalStatus, MediaTorrentStatus } from './library-media.ts'
+import type { MediaCandidate, MediaLocalStatus, MediaTitle, MediaTorrentStatus, ProviderEpisode } from './library-media.ts'
+
+export const TRACKER_QUERY_MAX_LENGTH = 200
 
 export type TrackerTargetRef =
 	| { kind: 'movie'; tmdbId: number; movieKey?: string }
 	| { kind: 'show'; showKey: string }
 	| { kind: 'episode'; showKey: string; episodeId: number }
 	| { kind: 'season'; showKey: string; season: number }
+	| { kind: 'torrent'; hash: string }
 	| { kind: 'cross-seed'; hash: string }
 	| { kind: 'folder'; root: LibraryRootId; path: string }
 	| { kind: 'file'; root: LibraryRootId; path: string }
@@ -128,6 +131,19 @@ export interface WatchlistMovie {
 export interface MovieWatchlistResponse {
 	movies: WatchlistMovie[]
 	tmdb: boolean
+	trackers: string[]
+}
+
+export interface WatchlistShow extends MediaTitle {
+	kind: 'show'
+	metadata: MediaCandidate
+	addedAt: string
+	nextEpisode?: Pick<ProviderEpisode, 'id' | 'season' | 'number' | 'title'> & { airDate: string }
+}
+
+export interface ShowWatchlistResponse {
+	shows: WatchlistShow[]
+	tvdb: boolean
 	trackers: string[]
 }
 

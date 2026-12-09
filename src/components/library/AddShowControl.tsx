@@ -1,17 +1,18 @@
 import { useLibraryMediaAction } from '@/api/libraryMedia'
 import { compileSearchPattern } from '@/lib/search'
-import type { MediaCandidate, MediaTitleDetail } from '@/types/library-media'
+import type { WatchlistShow } from '@/types/library-acquisition'
+import type { MediaCandidate } from '@/types/library-media'
 import { Button, Input, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader } from '@heroui/react'
 import { IconPlus } from '@tabler/icons-react'
 import { useState } from 'react'
 import { MediaPoster } from './MediaPoster.tsx'
 import { MediaError } from './mediaStatus.tsx'
 
-function AddShowDialog({ onClose, onAdded }: { onClose: () => void; onAdded: (detail: MediaTitleDetail) => void }) {
+function AddShowDialog({ onClose, onAdded }: { onClose: () => void; onAdded: () => void }) {
 	const [query, setQuery] = useState('')
 	const [selectedId, setSelectedId] = useState<number>()
 	const lookup = useLibraryMediaAction<{ candidates: MediaCandidate[] }>()
-	const add = useLibraryMediaAction<MediaTitleDetail>()
+	const add = useLibraryMediaAction<{ show: WatchlistShow }>()
 	const pattern = compileSearchPattern(query)
 	const candidates = lookup.data?.candidates
 	const results = pattern ? candidates?.filter((candidate) => [candidate.title, ...candidate.aliases].some(pattern.matches)) : candidates
@@ -19,9 +20,8 @@ function AddShowDialog({ onClose, onAdded }: { onClose: () => void; onAdded: (de
 
 	async function addShow(id: number) {
 		setSelectedId(id)
-		const detail = await add.run('shows', 'POST', { id })
-		if (detail) {
-			onAdded(detail)
+		if (await add.run(`watchlist/shows/${id}`, 'PUT')) {
+			onAdded()
 		}
 	}
 
@@ -36,7 +36,7 @@ function AddShowDialog({ onClose, onAdded }: { onClose: () => void; onAdded: (de
 			hideCloseButton={add.pending}
 		>
 			<ModalContent>
-				<ModalHeader>Add TV show</ModalHeader>
+				<ModalHeader>Add TV show to watchlist</ModalHeader>
 				<ModalBody>
 					<form
 						className="flex items-start gap-2"
@@ -106,7 +106,7 @@ function AddShowDialog({ onClose, onAdded }: { onClose: () => void; onAdded: (de
 	)
 }
 
-export function AddShowControl({ enabled, onAdded }: { enabled: boolean; onAdded: (detail: MediaTitleDetail) => void }) {
+export function AddShowControl({ enabled, onAdded }: { enabled: boolean; onAdded: () => void }) {
 	const [open, setOpen] = useState(false)
 
 	return (
@@ -123,9 +123,9 @@ export function AddShowControl({ enabled, onAdded }: { enabled: boolean; onAdded
 			{open && (
 				<AddShowDialog
 					onClose={() => setOpen(false)}
-					onAdded={(detail) => {
+					onAdded={() => {
 						setOpen(false)
-						onAdded(detail)
+						onAdded()
 					}}
 				/>
 			)}
