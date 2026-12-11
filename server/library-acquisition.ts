@@ -448,11 +448,11 @@ export function createLibraryAcquisition(
 		const { session, tracker, page } = entry
 		entry.response ??= entry
 			.next()
-			.then(({ releases, next }) => ({
+			.then(({ releases, next, error }) => ({
 				targetLabel: session.targetLabel,
 				traceId: session.context.traceId,
 				releases: cacheReleases(orderReleases(releases), session),
-				errors: [],
+				errors: error ? [{ tracker, message: error }] : [],
 				more: next && page < MAX_TRACKER_PAGES ? [storeContinuation(session, tracker, page + 1, next)] : [],
 			}))
 			.catch((error: unknown) => {
@@ -517,13 +517,14 @@ export function createLibraryAcquisition(
 			const result = await trackerSearch.searchInventoryName(ref.kind, query ?? title, trackers)
 			return searchResponse(result, { ...ref, traceId: result.traceId }, title)
 		}
+		const tmdbId = 'showKey' in ref ? catalog.detail(ref.showKey).title.metadata?.tmdbId : undefined
 		if (ref.kind === 'season' || ref.kind === 'show') {
 			const target = resolveShowPack(ref)
-			const result = await trackerSearch.search(target, query, trackers)
+			const result = await trackerSearch.search(target, query, trackers, tmdbId)
 			return searchResponse(result, { ...ref, tvdbId: target.tvdbId, traceId: result.traceId }, label(target))
 		}
 		const target = resolveTarget(ref)
-		const result = await trackerSearch.search(target, query, trackers)
+		const result = await trackerSearch.search(target, query, trackers, tmdbId)
 		return searchResponse(result, { kind: 'media', ref, target, traceId: result.traceId }, label(target))
 	}
 

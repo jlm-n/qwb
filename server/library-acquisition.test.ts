@@ -320,6 +320,18 @@ describe('Library acquisition API', () => {
 					},
 				])
 			}
+			function trackerResponse(url: URL) {
+				expect(url.searchParams.get('name')).toBe(query ?? null)
+				expect(url.searchParams.get('tmdbId')).toBe(target.kind === 'movie' ? '77' : null)
+				const release = trackerRelease(url.origin)
+				if (target.kind !== 'movie') {
+					return Response.json({ data: [release] })
+				}
+				if (url.searchParams.get('perPage') !== '100') {
+					expect(url.searchParams.getAll('categories[]')).toEqual(['4'])
+				}
+				return Response.json({ data: [{ ...release, attributes: { ...release.attributes, category: 'Movie', category_id: 4 } }] })
+			}
 			const fetch = fixtureFetch(async (url, init) => {
 				switch (url.pathname) {
 					case '/qb/api/v2/app/preferences':
@@ -330,11 +342,8 @@ describe('Library acquisition API', () => {
 						})
 					case '/qb/api/v2/torrents/info':
 						return torrentInfo(url.searchParams.get('hashes'))
-					case '/api/torrents/filter': {
-						expect(url.searchParams.get('name')).toBe(query ?? null)
-						expect(url.searchParams.get('tmdbId')).toBe(target.kind === 'movie' ? '77' : null)
-						return Response.json({ data: [trackerRelease(url.origin)] })
-					}
+					case '/api/torrents/filter':
+						return trackerResponse(url)
 					case '/3/movie/77':
 						return Response.json(movie)
 					case '/3/search/movie':
@@ -370,6 +379,10 @@ describe('Library acquisition API', () => {
 			await vi.waitUntil(async () => !(await request<LibraryStatus>(fixture, '/status')).body.scanning)
 			if (target.kind === 'movie') {
 				await prepareIndexedMovie(fixture, target, preferredFolder)
+				expect(await request(fixture, '/media/titles/tmdb_77/tracker-links')).toMatchObject({
+					status: 200,
+					body: [{ tracker: 'Aither', tmdbId: 77, categoryId: 4, url: 'https://aither.cc/torrents/similar/4.77' }],
+				})
 			}
 			if (target.kind === 'file') {
 				const missing = { ...target, path: `${target.path}.missing` }
@@ -448,7 +461,12 @@ describe('Library acquisition API', () => {
 	})
 
 	it('persists a TVDB watchlist series across restarts and keeps the library title when unwatched', async () => {
-		const show = { id: 51, name: 'Fixture Series', year: '2024' }
+		const show = {
+			id: 51,
+			name: 'Fixture Series',
+			year: '2024',
+			remoteIds: [{ id: '40008', sourceName: 'TheMovieDB.com' }],
+		}
 		const episodes = [
 			{ id: 501, seasonNumber: 1, number: 1, name: 'Pilot', aired: '2024-01-01' },
 			{ id: 502, seasonNumber: 2, number: 1, name: 'Next episode', aired: '2099-02-01' },
@@ -466,6 +484,15 @@ describe('Library acquisition API', () => {
 					return Response.json({ data: show })
 				case '/v4/series/51/episodes/official':
 					return Response.json({ data: { episodes }, links: { next: null, total_items: episodes.length } })
+				case '/api/torrents/filter': {
+					expect(url.hostname).toBe('aither.cc')
+					expect(Object.fromEntries(url.searchParams)).toMatchObject({ tmdbId: '40008', perPage: '100' })
+					expect(url.searchParams.has('tvdbId')).toBe(false)
+					const release = trackerRelease(url.origin)
+					return Response.json({
+						data: [{ ...release, attributes: { ...release.attributes, tmdb_id: 40008, category: 'TV Show', category_id: 2 } }],
+					})
+				}
 				default:
 					throw new Error(`Unexpected fixture endpoint: ${url.pathname}`)
 			}
@@ -507,9 +534,16 @@ describe('Library acquisition API', () => {
 			body: { title: { preferredFolder: 'Watchlist/Fixture Series' }, relocation: { state: 'complete', total: 0 } },
 		})
 		expect(await request(service, folderPath)).toMatchObject({ body: { root: '/tvshows', refreshing: false } })
+		const linksPath = '/media/titles/tvdb_51/tracker-links'
+		const trackerLinks = await request(service, linksPath)
+		expect(trackerLinks).toMatchObject({
+			status: 200,
+			body: [{ tracker: 'Aither', tmdbId: 40008, categoryId: 2, url: 'https://aither.cc/torrents/similar/2.40008' }],
+		})
 		await service.close()
 		service = createLibraryService(qbUrl, 'fixture-qb-api-token', environment)
-		expect(fetch).toHaveBeenCalledTimes(4)
+		expect(await request(service, linksPath)).toEqual(trackerLinks)
+		expect(fetch).toHaveBeenCalledTimes(5)
 		expect(await request(service, folderPath)).toMatchObject({ body: { folder: 'Watchlist/Fixture Series', relocation: null } })
 		expect((await request<ShowWatchlistResponse>(service, '/media/watchlist/shows')).body).toEqual({
 			shows: [{ ...added.body.show, preferredFolder: 'Watchlist/Fixture Series' }],
@@ -784,6 +818,7 @@ describe('Library acquisition API', () => {
 		const seriesId = 'd'.repeat(40)
 		const seasonName = 'Fixture.Series.S01.1080p-GROUP'
 		const seriesName = 'Fixture.Series.S01-S02.1080p-GROUP'
+		const unlinkedSeasonName = 'Fixture.Series.S01.Unrated.Hybrid.1080p.x264-Chotab'
 		const name = 'Fixture.Series.S01E02.1080p-GROUP'
 		const sourceName = 'Fixture.Series.S01E01.1080p-GROUP'
 		const sourceFile = `${sourceName}.mkv`
@@ -821,53 +856,58 @@ describe('Library acquisition API', () => {
 			tracker: `https://announce.aither.cc/${qbPasskey}/announce`,
 			files: [{ index: 0, name: sourceFile, size: contents.length, progress: 1, priority: 1 }],
 		}
-		function trackerResponse(url: URL) {
-			const result = trackerRelease(url.origin)
-			if (!url.searchParams.has('seasonNumber')) {
-				expect(url.searchParams.get('tvdbId')).toBe('51')
-				expect(url.searchParams.has('episodeNumber')).toBe(false)
-				expect(url.searchParams.has('name')).toBe(false)
-				return Response.json({
-					data: [
-						{
-							...result,
-							id: 44,
-							attributes: {
-								...result.attributes,
-								name: seriesName,
-								tvdb_id: 51,
-								info_hash: seriesId,
-								download_link: `${url.origin}/torrents/download/44.${rssToken}`,
-							},
-						},
-						{ ...result, attributes: { ...result.attributes, name: 'Fixture.Series.S01.Complete.1080p', tvdb_id: 51 } },
-						{ ...result, attributes: { ...result.attributes, name, tvdb_id: 51 } },
-					],
-				})
+		function seasonPackResponse(url: URL, attributes: Record<string, unknown>) {
+			expect(url.searchParams.get('seasonNumber')).toBe('1')
+			expect(url.searchParams.has('name')).toBe(false)
+			const season = { ...attributes, season_number: 1 }
+			const linked = {
+				id: 43,
+				attributes: {
+					...season,
+					name: seasonName,
+					info_hash: seasonId,
+					download_link: `${url.origin}/torrents/download/43.${rssToken}`,
+				},
 			}
-			if (!url.searchParams.has('episodeNumber')) {
-				expect(Object.fromEntries(url.searchParams)).toMatchObject({ tvdbId: '51', seasonNumber: '1' })
-				expect(url.searchParams.has('name')).toBe(false)
-				return Response.json({
-					data: [
-						{
-							...result,
-							id: 43,
-							attributes: {
-								...result.attributes,
-								name: seasonName,
-								tvdb_id: 51,
-								season_number: 1,
-								info_hash: seasonId,
-								download_link: `${url.origin}/torrents/download/43.${rssToken}`,
-							},
-						},
-					],
-				})
+			const unlinked = {
+				id: 118988,
+				attributes: {
+					...season,
+					name: unlinkedSeasonName,
+					tvdb_id: null,
+					info_hash: 'e'.repeat(40),
+					times_completed: 5,
+				},
 			}
+			return Response.json({ data: url.hostname === 'blutopia.cc' ? [linked, unlinked] : [linked] })
+		}
+		function seriesPackResponse(url: URL, attributes: Record<string, unknown>) {
+			expect(url.searchParams.has('episodeNumber')).toBe(false)
+			expect(url.searchParams.has('name')).toBe(false)
+			return Response.json({
+				data: [
+					{
+						id: 44,
+						attributes: {
+							...attributes,
+							name: seriesName,
+							info_hash: seriesId,
+							download_link: `${url.origin}/torrents/download/44.${rssToken}`,
+						},
+					},
+					{ id: 42, attributes: { ...attributes, name: 'Fixture.Series.S01.Complete.1080p' } },
+					{ id: 42, attributes: { ...attributes, name } },
+				],
+			})
+		}
+		function trackerDiscoveryResponse(url: URL, attributes: Record<string, unknown>) {
+			expect(url.searchParams.get('tvdbId')).toBe('51')
+			expect(url.searchParams.has('tmdbId')).toBe(false)
+			return Response.json({ data: [{ id: 42, attributes: { ...attributes, name: seriesName } }] })
+		}
+		function episodeResponse(url: URL, attributes: Record<string, unknown>) {
 			const crossSeed = url.searchParams.has('name')
 			expect(Object.fromEntries(url.searchParams)).toMatchObject({
-				tvdbId: '51',
 				seasonNumber: '1',
 				episodeNumber: crossSeed ? '1' : '2',
 			})
@@ -875,9 +915,26 @@ describe('Library acquisition API', () => {
 				expect(url.origin).toBe('https://blutopia.cc')
 				expect(url.searchParams.get('name')).toBe('fixture series 1080p')
 			}
-			return Response.json({
-				data: [{ ...result, attributes: { ...result.attributes, name: crossSeed ? sourceName : name, tvdb_id: 51 } }],
-			})
+			return Response.json({ data: [{ id: 42, attributes: { ...attributes, name: crossSeed ? sourceName : name } }] })
+		}
+		function trackerResponse(url: URL) {
+			const result = trackerRelease(url.origin)
+			const categoryId = url.hostname === 'aither.cc' ? 2 : 8
+			const attributes = { ...result.attributes, tmdb_id: 40008, tvdb_id: 51, category: 'TV Show', category_id: categoryId }
+			if (url.searchParams.get('perPage') === '100') {
+				return trackerDiscoveryResponse(url, attributes)
+			}
+			expect(url.searchParams.get('tmdbId')).toBe('40008')
+			expect(url.searchParams.has('tvdbId')).toBe(false)
+			expect(url.searchParams.getAll('categories[]')).toEqual([String(categoryId)])
+			switch (true) {
+				case !url.searchParams.has('seasonNumber'):
+					return seriesPackResponse(url, attributes)
+				case !url.searchParams.has('episodeNumber'):
+					return seasonPackResponse(url, attributes)
+				default:
+					return episodeResponse(url, attributes)
+			}
 		}
 		const installed = new Set<string>()
 		const locationSet = new Set<string>()
@@ -968,8 +1025,15 @@ describe('Library acquisition API', () => {
 					return new Response(seasonTorrent)
 				case `/torrents/download/44.${rssToken}`:
 					return new Response(seriesTorrent)
-				case '/api/torrents/filter':
-					return trackerResponse(url)
+				case '/api/torrents/filter': {
+					if (url.searchParams.has('tvdbId') || url.searchParams.has('tmdbId')) {
+						return trackerResponse(url)
+					}
+					expect(url.searchParams.has('seasonNumber')).toBe(false)
+					expect(url.searchParams.has('episodeNumber')).toBe(false)
+					expect(['fixture series', 'fixture series s01', 'fixture series s01e02']).toContain(url.searchParams.get('name'))
+					return Response.json({ data: [] })
+				}
 				case '/v4/login':
 					return Response.json({ data: { token: 'tvdb-session-fixture' } })
 				case '/v4/search':
@@ -1004,6 +1068,15 @@ describe('Library acquisition API', () => {
 		await expect.poll(async () => (await titles()).body.titles[0]?.matchStatus).toBe('matched')
 		const { key: showKey, observedFolders } = (await titles()).body.titles[0]
 		expect(observedFolders).toEqual([alternateFolder, showFolder])
+		const trackerLinks = await request(fixture, `/media/titles/${showKey}/tracker-links`)
+		expect(trackerLinks).toMatchObject({
+			status: 200,
+			body: [
+				{ tracker: 'Aither', tmdbId: 40008, categoryId: 2, url: 'https://aither.cc/torrents/similar/2.40008' },
+				{ tracker: 'Blutopia', tmdbId: 40008, categoryId: 8, url: 'https://blutopia.cc/torrents/similar/8.40008' },
+			],
+		})
+		expect(trackerLinks.serialized).not.toContain(rssToken)
 		const preferred = await request(fixture, `/media/titles/${showKey}/preferred-folder`, 'PUT', { folder: showFolder })
 		expect(preferred.status).toBe(200)
 		const searchSeries = (showKey: string) =>
@@ -1029,9 +1102,11 @@ describe('Library acquisition API', () => {
 		expect(seasonResult.body).toMatchObject({
 			targetLabel: 'Fixture Series S01',
 			trackers: ['Aither', 'Blutopia'],
+			errors: [],
 			releases: [
 				{ tracker: 'Aither', name: seasonName },
 				{ tracker: 'Blutopia', name: seasonName },
+				{ tracker: 'Blutopia', name: unlinkedSeasonName },
 			],
 		})
 		expect((await request(fixture, '/media/add-previews', 'POST', { resultId: seasonResult.body.releases[0].id })).status).toBe(409)
@@ -1062,6 +1137,7 @@ describe('Library acquisition API', () => {
 		const search = await searchEpisode()
 		expect(search.status).toBe(200)
 		expect(search.body.targetLabel).toBe('Fixture Series S01E02')
+		expect(search.body.errors).toEqual([])
 		failFullInventory = true
 		const preview = await request<TorrentAddPreview>(fixture, '/media/add-previews', 'POST', { resultId: search.body.releases[0].id })
 		expect(preview.status).toBe(200)

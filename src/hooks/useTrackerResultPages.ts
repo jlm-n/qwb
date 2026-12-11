@@ -90,7 +90,7 @@ export function useTrackerResultPages(initial?: TrackerSearchResponse) {
 		loadMore,
 		loadNext,
 		loadingTracker,
-		errors: [...errors.values()],
+		errors: [...errors.values(), ...pages.flatMap(({ data }) => data.errors)],
 		reset,
 		hasMoreToLoad: nextPage !== undefined,
 	}

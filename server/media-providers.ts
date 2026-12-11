@@ -6,6 +6,7 @@ export interface MediaProvider {
 	episodes?(id: number, language?: string): Promise<ProviderEpisode[]>
 	languages?(): Promise<ProviderLanguage[]>
 	showHeader?(id: number): Promise<TvShowHeader>
+	seriesTmdbId?(id: number): Promise<number | undefined>
 	movieRelease?(id: number): Promise<MovieRelease>
 }
 
@@ -249,6 +250,21 @@ function createTmdbProvider(accessToken: string, region?: string): MediaProvider
 	}
 }
 
+function tvdbTmdbId(entry: Record<string, unknown>): number | undefined {
+	const ids = new Set(
+		[entry.remoteIds, entry.remote_ids].flatMap((entries) =>
+			Array.isArray(entries)
+				? entries.flatMap((value: unknown) => {
+						const remote = asRecord(value)
+						const id = numericValue(remote?.id)
+						return id && text(remote?.sourceName)?.toLowerCase() === 'themoviedb.com' ? [id] : []
+					})
+				: []
+		)
+	)
+	return ids.size === 1 ? ids.values().next().value : undefined
+}
+
 function tvdbCandidate(value: unknown): MediaCandidate | undefined {
 	const entry = asRecord(value)
 	const id = numericValue(entry?.tvdb_id ?? entry?.id)
@@ -256,6 +272,7 @@ function tvdbCandidate(value: unknown): MediaCandidate | undefined {
 	if (!(entry && id && title)) {
 		return
 	}
+	const tmdbId = tvdbTmdbId(entry)
 	return {
 		id,
 		title,
@@ -263,6 +280,7 @@ function tvdbCandidate(value: unknown): MediaCandidate | undefined {
 		slug: text(entry.slug),
 		aliases: uniqueAliases([...aliases(entry.aliases), entry.title, ...Object.values(asRecord(entry.translations) ?? {})], title),
 		posterUrl: tvdbArtworkUrl(entry.thumbnail) ?? tvdbArtworkUrl(entry.image) ?? tvdbArtworkUrl(entry.image_url),
+		...(tmdbId && { tmdbId }),
 	}
 }
 
@@ -501,6 +519,14 @@ function createTvdbProvider(apiKey: string, pin?: string): MediaProvider {
 		async showHeader(id: number) {
 			return tvdbShowHeader(await readSeries(id), id)
 		},
+		seriesTmdbId: shareActiveRequests(async (id: number) => {
+			const path = queryPath(`${itemPath('series', id)}/extended`, { short: 'true' })
+			const result = asRecord((await get(path))?.data)
+			if (!result || numericValue(result.id) !== id) {
+				throw new Error('TVDB returned an invalid series record')
+			}
+			return tvdbTmdbId(result)
+		}),
 		languages() {
 			return languageCache && Date.now() < languageCache.expiresAt ? Promise.resolve(languageCache.entries) : readLanguages()
 		},

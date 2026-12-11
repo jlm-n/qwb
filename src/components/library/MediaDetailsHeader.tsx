@@ -1,5 +1,6 @@
 import { useLibraryMedia } from '@/api/libraryMedia'
-import type { MediaTitleDetail, TvShowHeader } from '@/types/library-media'
+import { TrackerChip } from '@/components/trackerChips/TrackerChip'
+import type { MediaTitleDetail, MediaTrackerLink, TvShowHeader } from '@/types/library-media'
 import prettyBytes from 'pretty-bytes'
 import type { ReactNode } from 'react'
 import { MediaPoster } from './MediaPoster.tsx'
@@ -37,10 +38,17 @@ export function MediaDetailsHeader({
 	actions,
 }: { detail: MediaTitleDetail; metadataRevision: number; folder: string; actions: ReactNode }) {
 	const isShow = title.kind === 'show'
-	const path = isShow && title.metadata ? `titles/${encodeURIComponent(title.key)}/show-header` : null
+	const titlePath = `titles/${encodeURIComponent(title.key)}`
+	const path = isShow && title.metadata ? `${titlePath}/show-header` : null
 	const { data } = useLibraryMedia<TvShowHeader>(path, metadataRevision, HEADER_POLL_MS)
+	const { data: discoveredTrackerLinks } = useLibraryMedia<MediaTrackerLink[]>(
+		title.metadata && title.trackerLinks === undefined ? `${titlePath}/tracker-links` : null,
+		metadataRevision,
+		HEADER_POLL_MS
+	)
 	const poster = title.metadata?.posterUrl ?? data?.posterUrl
 	const years = isShow ? showYears(title.year, data) : title.year?.toString()
+	const trackerLinks = title.trackerLinks ?? discoveredTrackerLinks ?? []
 
 	return (
 		<header className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 rounded-large border border-divider bg-content1 p-3 sm:grid-cols-[auto_max-content_minmax(0,1fr)] sm:grid-rows-[auto_auto_auto_1fr] sm:gap-x-5 sm:gap-y-0 sm:p-5">
@@ -52,7 +60,27 @@ export function MediaDetailsHeader({
 					{title.title}
 				</h1>
 				<div className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-small tabular-nums sm:contents">
-					{years && <p className="text-default-600 sm:col-span-2 sm:col-start-2 sm:row-start-2 sm:mt-1">{years}</p>}
+					{(years || trackerLinks.length > 0) && (
+						<div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 sm:col-span-2 sm:col-start-2 sm:row-start-2 sm:mt-1">
+							{years && <p className="text-default-600">{years}</p>}
+							{trackerLinks.length > 0 && (
+								<nav aria-label="Tracker links" className="flex min-w-0 flex-wrap items-center gap-1">
+									{trackerLinks.map(({ tracker, url }) => (
+										<a
+											key={tracker}
+											href={url}
+											target="_blank"
+											rel="noopener noreferrer"
+											aria-label={`View ${title.title} on ${tracker}`}
+											className="rounded-full hover:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+										>
+											<TrackerChip tracker={tracker} />
+										</a>
+									))}
+								</nav>
+							)}
+						</div>
+					)}
 					<dl className="sm:col-start-2 sm:row-start-3 sm:mt-3">
 						<dt className="text-default-600 max-sm:sr-only">Total file size</dt>
 						<dd className="font-medium">{indexedFileSize(files)}</dd>

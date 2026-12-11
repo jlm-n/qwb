@@ -14,6 +14,7 @@ import type {
 	MediaTitle,
 	MediaTitleDetail,
 	MediaTitlesResponse,
+	MediaTrackerLink,
 	ProviderEpisode,
 	TvShowHeader,
 	TvdbLanguageSettings,
@@ -45,6 +46,7 @@ import {
 import type { MediaProvider, createMediaProviders } from './media-providers.ts'
 import { type MovieTrackerSource, indexMovieTrackerSources } from './movie-tracker-sources.ts'
 import { createTvShowHeaders } from './tv-show-headers.ts'
+import type { Unit3dMediaTarget } from './unit3d-media-matches.ts'
 
 type Providers = ReturnType<typeof createMediaProviders>
 type ProviderName = keyof Providers
@@ -355,7 +357,8 @@ export function createMediaCatalog(
 	database: DatabaseSync,
 	providers: Providers,
 	lookupMovieTmdbId?: MovieTrackerLookup,
-	refreshIntervals: Partial<Record<ProviderName, number>> = {}
+	refreshIntervals: Partial<Record<ProviderName, number>> = {},
+	loadTrackerLinks?: (target: Unit3dMediaTarget) => Promise<MediaTrackerLink[]>
 ) {
 	database.exec(`
 		CREATE TABLE IF NOT EXISTS media_matches (
@@ -831,6 +834,16 @@ export function createMediaCatalog(
 		}
 	}
 
+	function trackerLinks(kind: MediaKind, metadata: MediaCandidate | null) {
+		return (metadata && loadTrackerLinks?.({ kind, id: metadata.id, tmdbId: metadata.tmdbId })) || Promise.resolve([])
+	}
+
+	function refreshTrackerLinks(kind: MediaKind, metadata: MediaCandidate | null) {
+		trackerLinks(kind, metadata).catch(() => {
+			process.stderr.write('[library metadata] Could not store tracker links for the matched title.\n')
+		})
+	}
+
 	function observedMatch(group: MediaGroup) {
 		const match = matches.get(group.key)
 		const canonical = match?.metadata && identities.get(mediaIdentityKey(group.kind, match.metadata.id))
@@ -1171,6 +1184,7 @@ export function createMediaCatalog(
 		// A virtual observation follows the same persisted match and refresh path as a show with indexed files.
 		const entry = existing?.[0] ?? Buffer.from(JSON.stringify(['show', 'manual', randomUUID()])).toString('base64url')
 		save([entry], 'show', match, { restoredShow: key })
+		refreshTrackerLinks('show', match.metadata)
 		return detail(key)
 	}
 
@@ -1261,6 +1275,7 @@ export function createMediaCatalog(
 			throw new MediaCatalogError(409, 'Add this TV show back to the library before matching it.')
 		}
 		save(keys, kind, match)
+		refreshTrackerLinks(kind, match.metadata)
 		return detail(target)
 	}
 
@@ -1357,6 +1372,7 @@ export function createMediaCatalog(
 			throw new MediaCatalogError(409, 'The library changed while the tracker was being checked. Try again.')
 		}
 		save([observed.key], 'movie', match)
+		refreshTrackerLinks('movie', match.metadata)
 		return { status: match.metadata ? ('matched' as const) : ('needs-review' as const), title: detail(observed.key).title }
 	}
 
@@ -1593,6 +1609,7 @@ export function createMediaCatalog(
 		const { observationKeys } = getGroup(group.key)
 		const candidates = matches.get(observationKeys[0])?.candidates ?? []
 		save(observationKeys, group.kind, { ...selected, candidates }, { titleRefresh: { header } })
+		refreshTrackerLinks(group.kind, selected.metadata)
 		return detail(group.key)
 	}
 
@@ -1716,6 +1733,10 @@ export function createMediaCatalog(
 			refreshMovieReleases = refreshWatchlist
 		},
 		trackerMatch,
+		trackerLinks(key: string) {
+			const { kind, metadata } = detail(key).title
+			return trackerLinks(kind, metadata)
+		},
 		movieStatus,
 		setWatchlistMovies(movies: readonly MediaCandidate[]) {
 			watchlist = movies

@@ -8,8 +8,10 @@ import { useCallback, useEffect, useState } from 'react'
 
 export function TorrentDetailsTracker({
 	torrentHash,
+	torrentComment,
 }: {
 	torrentHash?: string
+	torrentComment?: string
 }) {
 	const [getTorrentTrackers] = useGetTorrentTrackers()
 	const [trackers, setTrackers] = useState<QBittorrentTorrentTrackers>([])
@@ -48,7 +50,7 @@ export function TorrentDetailsTracker({
 						<TableCell>{tracker.tier}</TableCell>
 						<TableCell>
 							<div className="flex flex-wrap items-center gap-2">
-								<TrackerChip tracker={tracker.url} />
+								<TrackerChip tracker={tracker.url} torrentComment={torrentComment} />
 								{tracker.url.includes('://') && <span className="break-all">{tracker.url}</span>}
 							</div>
 						</TableCell>

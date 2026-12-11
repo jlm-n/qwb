@@ -501,10 +501,18 @@ test('lets other trackers continue and allows manual retry after an automatic pa
 	)
 	requests
 		.mockResolvedValueOnce(Response.json({ error: 'Could not load more releases for this tracker.' }, { status: 502 }))
-		.mockResolvedValueOnce(Response.json({ targetLabel: 'Fixture Show', releases: [blutopia], errors: [], more: [] }))
+		.mockResolvedValueOnce(
+			Response.json({
+				targetLabel: 'Fixture Show',
+				releases: [blutopia],
+				errors: [{ tracker: 'Blutopia', message: 'Tracker returned HTTP 503.' }],
+				more: [],
+			})
+		)
 		.mockResolvedValueOnce(Response.json({ targetLabel: 'Fixture Show', releases: [aither], errors: [], more: [] }))
 	fireEvent.click(panel.getByRole('button', { name: '1080p', pressed: false }))
 	expect(await panel.findByText(blutopia.name)).toBeTruthy()
+	expect(panel.getByText('Blutopia — Tracker returned HTTP 503.')).toBeTruthy()
 	expect(panel.getByText(initial.name)).toBeTruthy()
 	expect(sent()).toEqual([
 		['POST', '/api/library/v1/media/tracker-search', { continuationId: 'more-aither' }],

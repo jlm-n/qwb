@@ -104,10 +104,15 @@ describe('UNIT3D search', () => {
 	})
 
 	it('keeps the TVDB ID and uses the series title and episode when a tracker rejects coordinate filters', async () => {
-		const fetch = vi
-			.fn<(url: URL) => Promise<Response>>()
-			.mockResolvedValueOnce(new Response(null, { status: 422 }))
-			.mockResolvedValueOnce(
+		const unlinked = row({ name: 'The.Show.US.S02E03.1080p-Unlinked', tvdb_id: null, info_hash: 'd'.repeat(40) })
+		const fetch = vi.fn<(url: URL) => Promise<Response>>().mockImplementation(({ searchParams }) => {
+			if (!searchParams.has('tvdbId')) {
+				return Promise.resolve(result(unlinked))
+			}
+			if (searchParams.has('episodeNumber')) {
+				return Promise.resolve(new Response(null, { status: 422 }))
+			}
+			return Promise.resolve(
 				result(
 					row({ name: 'The.Show.US.S02E04.720p', times_completed: 300 }),
 					row({ name: 'The.Show.US.S02E02-E04.1080p', times_completed: 100 }),
@@ -115,6 +120,7 @@ describe('UNIT3D search', () => {
 					row({ name: 'The.Show.US.S02E03.720p', times_completed: 50, seeders: 40, info_hash: 'c'.repeat(40) })
 				)
 			)
+		})
 		vi.stubGlobal('fetch', fetch)
 		const found = await adapter().search(episode)
 		expect(found.errors).toEqual([])
@@ -122,8 +128,9 @@ describe('UNIT3D search', () => {
 			'The.Show.US.S02E02-E04.1080p',
 			'The.Show.US.S02E03.720p',
 			'The_Show_US_2x03_2160p',
+			unlinked.attributes.name,
 		])
-		const [[structured], [fallback]] = fetch.mock.calls
+		const [[structured], [fallback]] = fetch.mock.calls.filter(([url]) => url.searchParams.has('tvdbId'))
 		expect(Object.fromEntries(structured.searchParams)).toMatchObject({
 			tvdbId: '12',
 			seasonNumber: '2',
@@ -139,10 +146,14 @@ describe('UNIT3D search', () => {
 	})
 
 	it('uses the TVDB season and accepts same-season packs and episodes when falling back by name', async () => {
-		const fetch = vi
-			.fn<(url: URL) => Promise<Response>>()
-			.mockResolvedValueOnce(new Response(null, { status: 422 }))
-			.mockResolvedValueOnce(
+		const fetch = vi.fn<(url: URL) => Promise<Response>>().mockImplementation(({ searchParams }) => {
+			if (!searchParams.has('tvdbId')) {
+				return Promise.resolve(result())
+			}
+			if (searchParams.has('seasonNumber')) {
+				return Promise.resolve(new Response(null, { status: 422 }))
+			}
+			return Promise.resolve(
 				result(
 					row({ name: 'The.Show.US.S02.1080p', tvdb_id: 12 }),
 					row({ name: 'The.Show.US.S02E03.720p', info_hash: 'b'.repeat(40) }),
@@ -153,6 +164,7 @@ describe('UNIT3D search', () => {
 					row({ name: 'The Show Collection', info_hash: '1'.repeat(40) })
 				)
 			)
+		})
 		vi.stubGlobal('fetch', fetch)
 		const found = await adapter().search(season)
 		expect(found.errors).toEqual([])
@@ -161,7 +173,7 @@ describe('UNIT3D search', () => {
 			'The.Show.US.S02.1080p',
 			'The.Show.US.S02E03.720p',
 		])
-		const [[structured], [fallback]] = fetch.mock.calls
+		const [[structured], [fallback]] = fetch.mock.calls.filter(([url]) => url.searchParams.has('tvdbId'))
 		expect(Object.fromEntries(structured.searchParams)).toEqual({
 			tvdbId: '12',
 			seasonNumber: '2',
@@ -179,9 +191,11 @@ describe('UNIT3D search', () => {
 	})
 
 	it('requires title or file evidence for specials because unclassified releases report season zero', async () => {
-		const fetch = vi
-			.fn<(url: URL) => Promise<Response>>()
-			.mockResolvedValueOnce(
+		const fetch = vi.fn<(url: URL) => Promise<Response>>().mockImplementation(({ searchParams }) => {
+			if (!searchParams.has('tvdbId')) {
+				return Promise.resolve(result())
+			}
+			return Promise.resolve(
 				result(
 					row({ name: 'The.Show.US.S00.1080p', season_number: 0 }),
 					row({ name: 'The Show Bonus', files: [{ name: 'Specials/01 Feature.mkv' }], info_hash: 'b'.repeat(40) }),
@@ -189,12 +203,14 @@ describe('UNIT3D search', () => {
 					row({ name: 'The.Show.US.S02E03.720p', season_number: 0, info_hash: 'd'.repeat(40) })
 				)
 			)
+		})
 		vi.stubGlobal('fetch', fetch)
 		const found = await adapter().search({ ...season, season: 0 })
 		expect(found.errors).toEqual([])
 		expect(found.releases.map(({ name }) => name).sort()).toEqual(['The Show Bonus', 'The.Show.US.S00.1080p'])
-		expect(fetch).toHaveBeenCalledTimes(1)
-		const params = fetch.mock.calls[0][0].searchParams
+		const providerRequests = fetch.mock.calls.filter(([url]) => url.searchParams.has('tvdbId'))
+		expect(providerRequests).toHaveLength(1)
+		const params = providerRequests[0][0].searchParams
 		expect(params.get('seasonNumber')).toBe('0')
 		expect(params.has('episodeNumber')).toBe(false)
 	})
@@ -233,31 +249,38 @@ describe('UNIT3D search', () => {
 			ids: { tvdbId: '12', seasonNumber: '2', episodeNumber: '3' },
 		},
 	])('retains the $kind provider filters with an edited name query', async ({ target, attributes, wrongId, ids }) => {
-		const fetch = vi
-			.fn<(url: URL) => Promise<Response>>()
-			.mockResolvedValueOnce(
+		const providerKey = target.kind === 'movie' ? 'tmdbId' : 'tvdbId'
+		const fetch = vi.fn<(url: URL) => Promise<Response>>().mockImplementation(({ searchParams }) => {
+			if (!searchParams.has(providerKey)) {
+				return Promise.resolve(result())
+			}
+			return Promise.resolve(
 				result(row({ ...attributes, ...wrongId, name: `${attributes.name}-OTHER`, times_completed: 100 }), row(attributes))
 			)
+		})
 		vi.stubGlobal('fetch', fetch)
 		const found = await adapter().search(target, 'Fixture.ReRip [Proper]')
 		expect(found.releases.map(({ name }) => name)).toEqual([attributes.name])
 		expect(found.errors).toEqual([])
-		expect(fetch).toHaveBeenCalledTimes(1)
-		expect(Object.fromEntries(fetch.mock.calls[0][0].searchParams)).toMatchObject({ name: 'fixture rerip', ...ids })
+		const providerRequests = fetch.mock.calls.filter(([url]) => url.searchParams.has(providerKey))
+		expect(providerRequests).toHaveLength(1)
+		expect(Object.fromEntries(providerRequests[0][0].searchParams)).toMatchObject({ name: 'fixture rerip', ...ids })
 	})
 
 	it('keeps an edited episode query and its TVDB ID when dropping unusable coordinates', async () => {
 		const wrong = row({ name: 'The.Show.US.S02E04.720p', tvdb_id: 12 })
 		const correct = row({ name: 'The.Show.US.S02E03.720p', tvdb_id: 12 })
-		const fetch = vi
-			.fn<(url: URL) => Promise<Response>>()
-			.mockResolvedValueOnce(result(wrong))
-			.mockResolvedValueOnce(result(wrong, correct))
+		const fetch = vi.fn<(url: URL) => Promise<Response>>().mockImplementation(({ searchParams }) => {
+			if (!searchParams.has('tvdbId')) {
+				return Promise.resolve(result())
+			}
+			return Promise.resolve(searchParams.has('episodeNumber') ? result(wrong) : result(wrong, correct))
+		})
 		vi.stubGlobal('fetch', fetch)
 		const found = await adapter().search(episode, 'The Show 720p')
 		expect(found.errors).toEqual([])
 		expect(found.releases.map(({ name }) => name)).toEqual([correct.attributes.name])
-		const [[structured], [fallback]] = fetch.mock.calls
+		const [[structured], [fallback]] = fetch.mock.calls.filter(([url]) => url.searchParams.has('tvdbId'))
 		expect(Object.fromEntries(structured.searchParams)).toMatchObject({
 			name: 'the show 720p',
 			tvdbId: '12',
@@ -527,14 +550,112 @@ it('uses the TVDB ID without coordinates and excludes incomplete TV series packs
 			info_hash: '2'.repeat(40),
 		}),
 	]
-	const fetch = vi.fn<(url: URL) => Promise<Response>>().mockResolvedValueOnce(result(...releases))
+	const unlinked = row({ name: 'The Show US Complete Series 2160p', tvdb_id: null, category: 'TV', info_hash: '6'.repeat(40) })
+	const fetch = vi
+		.fn<(url: URL) => Promise<Response>>()
+		.mockImplementation(({ searchParams }) => Promise.resolve(searchParams.has('tvdbId') ? result(...releases) : result(unlinked)))
 	vi.stubGlobal('fetch', fetch)
 	const found = await adapter().search({ kind: 'show', title: episode.title, tvdbId: 12, year: null, seasons: [1, 2, 3, 4] })
 	expect(found.errors).toEqual([])
-	expect(found.releases.map(({ name }) => name).sort()).toEqual(['The Show US: The Complete Series', 'The.Show.US.S01-S04.1080p'])
-	const query = fetch.mock.calls[0][0].searchParams
+	expect(found.releases.map(({ name }) => name).sort()).toEqual([
+		unlinked.attributes.name,
+		'The Show US: The Complete Series',
+		'The.Show.US.S01-S04.1080p',
+	])
+	const providerRequests = fetch.mock.calls.filter(([url]) => url.searchParams.has('tvdbId'))
+	expect(providerRequests).toHaveLength(1)
+	const query = providerRequests[0][0].searchParams
 	expect(query.get('tvdbId')).toBe('12')
 	expect(query.has('name')).toBe(false)
 	expect(query.has('seasonNumber')).toBe(false)
 	expect(query.has('episodeNumber')).toBe(false)
+})
+
+describe('UNIT3D season completeness', () => {
+	it('includes unlinked releases, deduplicates results, and retains both tracker continuations', async () => {
+		const target = { ...season, year: 2013 }
+		const release = (key: string, name: string, tvdb_id: number | null) =>
+			row({
+				name,
+				tvdb_id,
+				category: 'TV',
+				info_hash: key.repeat(40),
+				download_link: `https://tracker.example/private/torrents/download/${key}`,
+			})
+		const linked = release('a', 'The Show US S02 1080p BluRay x264-Linked', 12)
+		const unlinked = release('b', 'The Show US S02 Unrated Hybrid 1080p BluRay DD+ 5.1 x264-Chotab', null)
+		const zeroId = release('c', 'The.Show.US.S02.1080p.WEB-DL-Zero', 0)
+		const linkedNext = release('d', 'The Show US S02 720p BluRay x264-Linked', 12)
+		const unlinkedNext = release('e', 'The Show US S02 720p WEB-DL-Unlinked', null)
+		const nameResults = [
+			linked,
+			unlinked,
+			zeroId,
+			release('1', 'The Show US After Hours S02 1080p BluRay', null),
+			release('2', 'The Show US 2012 S02 1080p BluRay', null),
+			release('3', 'The Show US S03 1080p BluRay', 0),
+			release('4', 'The Show US S02 1080p WEB-DL-Conflict', 42),
+		]
+		const fetch = vi.fn<(url: URL) => Promise<Response>>().mockImplementation((url) => {
+			const byId = url.searchParams.has('tvdbId')
+			if (url.searchParams.get('page') === '2') {
+				return Promise.resolve(result(byId ? linkedNext : unlinkedNext))
+			}
+			const next = new URL(url)
+			next.searchParams.set('page', '2')
+			return Promise.resolve(Response.json({ data: byId ? [linked] : nameResults, links: { next: next.href } }))
+		})
+		vi.stubGlobal('fetch', fetch)
+
+		const found = await adapter().search(target)
+		expect(found.errors).toEqual([])
+		expect(found.releases.map(({ name }) => name).sort()).toEqual(
+			[linked, unlinked, zeroId].map(({ attributes }) => attributes.name).sort()
+		)
+		expect(found.pages.map(({ tracker }) => tracker)).toEqual([config.name])
+		const firstQueries = fetch.mock.calls.map(([url]) => [
+			url.searchParams.get('tvdbId'),
+			url.searchParams.get('seasonNumber'),
+			url.searchParams.get('name'),
+		])
+		expect(firstQueries).toHaveLength(2)
+		expect(firstQueries).toEqual(
+			expect.arrayContaining([
+				['12', '2', null],
+				[null, null, 'the show us s02'],
+			])
+		)
+
+		const secondPage = await found.pages[0].next()
+		const remaining = secondPage.next ? await secondPage.next() : undefined
+		const laterReleases = [...secondPage.releases, ...(remaining?.releases ?? [])]
+		expect(laterReleases.map(({ name }) => name).sort()).toEqual(
+			[linkedNext, unlinkedNext].map(({ attributes }) => attributes.name).sort()
+		)
+		expect(remaining ? remaining.next : secondPage.next).toBeUndefined()
+		expect(
+			fetch.mock.calls
+				.slice(2)
+				.map(([url]) => [url.searchParams.get('tvdbId'), url.searchParams.get('name'), url.searchParams.get('page')])
+		).toEqual(
+			expect.arrayContaining([
+				['12', null, '2'],
+				[null, 'the show us s02', '2'],
+			])
+		)
+	})
+
+	it('keeps ID results and surfaces the tracker error if the supplemental name search fails', async () => {
+		const linked = row({ name: 'The Show US S02 1080p BluRay x264-Linked', tvdb_id: 12, season_number: 2 })
+		const fetch = vi
+			.fn<(url: URL) => Promise<Response>>()
+			.mockImplementation((url) =>
+				Promise.resolve(url.searchParams.has('tvdbId') ? result(linked) : new Response(null, { status: 503 }))
+			)
+		vi.stubGlobal('fetch', fetch)
+
+		const found = await adapter().search(season)
+		expect(found.releases.map(({ name }) => name)).toEqual([linked.attributes.name])
+		expect(found.errors).toEqual([{ tracker: config.name, message: expect.stringContaining('HTTP 503') }])
+	})
 })

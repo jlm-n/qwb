@@ -152,6 +152,60 @@ describe('media providers', () => {
 		expect(logins).toBe(2)
 	})
 
+	it('keeps a unique series TMDB ID from TVDB search and detail records', async () => {
+		const tmdb = { sourceName: 'TheMovieDB.com', id: '40008' }
+		const fetch = vi.fn<(url: URL) => Response>().mockImplementation((url) => {
+			switch (url.pathname) {
+				case '/v4/login':
+					return Response.json({ data: { token: 'tvdb-token' } })
+				case '/v4/search':
+					return Response.json({
+						data: [
+							{ ...searchResult, remote_ids: [tmdb, { ...tmdb, id: 40008 }, { sourceName: 'IMDB', id: '2243973' }] },
+							{ ...searchResult, tvdb_id: 68, remote_ids: [tmdb], remoteIds: [{ ...tmdb, id: '40009' }] },
+							{
+								...searchResult,
+								tvdb_id: 69,
+								remote_ids: [
+									{ ...tmdb, id: '0' },
+									{ ...tmdb, id: '../40008' },
+								],
+							},
+						],
+					})
+				case '/v4/series/67':
+					return Response.json({ data: { id: 67, name: 'Test Show', remoteIds: [tmdb] } })
+				default:
+					throw new Error(`Unexpected TVDB path: ${url.pathname}`)
+			}
+		})
+		vi.stubGlobal('fetch', fetch)
+		const { tvdb } = createMediaProviders({ TVDB_API_KEY: 'tvdb-key' })
+
+		expect((await tvdb?.search('Test Show'))?.map(({ tmdbId }) => tmdbId)).toEqual([40008, undefined, undefined])
+		await expect(tvdb?.title(67)).resolves.toMatchObject({ id: 67, tmdbId: 40008 })
+	})
+
+	it('shares the short TVDB extended lookup and validates the returned series ID', async () => {
+		const fetch = vi.fn<(url: URL, init: RequestInit) => Response>().mockImplementation((url, init) => {
+			if (url.pathname === '/v4/login') {
+				return Response.json({ data: { token: 'tvdb-token' } })
+			}
+			expect(url.searchParams.get('short')).toBe('true')
+			expect(new Headers(init.headers).get('Authorization')).toBe('Bearer tvdb-token')
+			expect(['/v4/series/67/extended', '/v4/series/68/extended']).toContain(url.pathname)
+			return Response.json({
+				data: { id: 67, remoteIds: [{ sourceName: 'TheMovieDB.com', id: '40008' }] },
+			})
+		})
+		vi.stubGlobal('fetch', fetch)
+		const { tvdb } = createMediaProviders({ TVDB_API_KEY: 'tvdb-key' })
+
+		await expect(Promise.all([tvdb?.seriesTmdbId?.(67), tvdb?.seriesTmdbId?.(67)])).resolves.toEqual([40008, 40008])
+		expect(fetch).toHaveBeenCalledTimes(2)
+		await expect(tvdb?.seriesTmdbId?.(68)).rejects.toThrow('TVDB returned an invalid series record')
+	})
+
 	it('reads and caches the TVDB language choices using their normalized IDs', async () => {
 		const now = vi.spyOn(Date, 'now').mockReturnValue(0)
 		const fetch = vi.fn<(url: URL) => Response>().mockImplementation((url) => {

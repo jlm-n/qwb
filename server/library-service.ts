@@ -418,7 +418,7 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 	const linkConfiguration = JSON.stringify([filesystemConfiguration, torrentConfiguration])
 	const store = createInventoryRefreshStore(database)
 	const providers = createMediaProviders(env)
-	const trackerSearch = createTrackerSearch(env)
+	const trackerSearch = createTrackerSearch(env, { database, findSeriesTmdbId: providers.tvdb?.seriesTmdbId })
 	const catalog = createMediaCatalog(
 		database,
 		providers,
@@ -426,7 +426,8 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 		{
 			tvdb: config.metadataIntervals.tvdb || undefined,
 			tmdb: config.metadataIntervals.tmdb || undefined,
-		}
+		},
+		trackerSearch.mediaLinks
 	)
 	const status: LibraryStatus = { scanning: false, progress: null, lastScanAt: null, roots: [], torrentInventory: 'unavailable' }
 	const storedRoots = config.roots.map((root) => {
@@ -1414,6 +1415,7 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 			await Promise.allSettled([activeScan, activeFolderDeletion, activeTitleRefresh])
 			await acquisition.close()
 			await catalog.close()
+			trackerSearch.closeMediaMatches()
 			database.close()
 		},
 		handle(request: IncomingMessage, response: ServerResponse) {

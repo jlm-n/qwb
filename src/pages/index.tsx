@@ -456,7 +456,10 @@ export function IndexPage() {
 					<>
 						<PanelResizeHandle />
 						<Panel id="details-panel" order={2} minSize={30} defaultSize={30}>
-							<TorrentDetails torrentHash={selectedTorrentHash} />
+							<TorrentDetails
+								torrentHash={selectedTorrentHash}
+								torrentComment={selectedTorrentHash ? TORRENTS.get(selectedTorrentHash)?.comment : undefined}
+							/>
 						</Panel>
 					</>
 				)}

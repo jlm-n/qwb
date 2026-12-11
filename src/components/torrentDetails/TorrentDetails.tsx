@@ -5,7 +5,7 @@ import { TorrentDetailsGeneral } from './TorrentDetailsGeneral.tsx'
 import { TorrentDetailsPeers } from './TorrentDetailsPeers.tsx'
 import { TorrentDetailsTracker } from './TorrentDetailsTracker.tsx'
 
-export const TorrentDetails = memo(({ torrentHash }: { torrentHash?: string }) => (
+export const TorrentDetails = memo(({ torrentHash, torrentComment }: { torrentHash?: string; torrentComment?: string }) => (
 	<Tabs
 		aria-label="Torrent details"
 		classNames={{
@@ -22,7 +22,7 @@ export const TorrentDetails = memo(({ torrentHash }: { torrentHash?: string }) =
 			<TorrentDetailsGeneral torrentHash={torrentHash} />
 		</Tab>
 		<Tab key="trackers" title="Trackers">
-			<TorrentDetailsTracker torrentHash={torrentHash} />
+			<TorrentDetailsTracker torrentHash={torrentHash} torrentComment={torrentComment} />
 		</Tab>
 		<Tab key="peers" title="Peers">
 			<TorrentDetailsPeers torrentHash={torrentHash} />

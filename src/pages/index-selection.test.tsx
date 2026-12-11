@@ -4,6 +4,8 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
 import { IndexPage } from './index.tsx'
 
+const otherTorrentRow = /Fixture Other/
+
 afterEach(() => {
 	cleanup()
 	vi.unstubAllGlobals()
@@ -70,6 +72,50 @@ it('extends and shrinks Shift selection in displayed order across filtered and e
 	press(table.getByRole('button', { name: 'Hide copies of Fixture Release' }))
 	press(last, true)
 	expect(selectedKeys()).toEqual(['first', 'original', 'bridge', 'last'])
+})
+
+it('opens a tracker torrent page from its comment without selecting the torrent or making another API call', async () => {
+	localStorage.setItem('autoRefresh', 'false')
+	localStorage.setItem('qwbVisibleColumns', JSON.stringify(['name', 'tracker']))
+	const tracker = 'https://announce.blutopia.cc/fixture-passkey/announce'
+	const fetchMaindata = vi.fn<typeof fetch>().mockResolvedValue(
+		Response.json({
+			rid: 1,
+			full_update: true,
+			torrents: {
+				original: {
+					...torrent('Fixture Original', 2),
+					tracker,
+					comment: 'Uploaded here: (https://blutopia.cc/torrents/118988?token=fixture#comments)',
+				},
+				other: {
+					...torrent('Fixture Other', 1),
+					tracker,
+					comment: 'https://blutopia.cc.example/torrents/123 https://blutopia.cc/torrents/download/123.fixture',
+				},
+			},
+		})
+	)
+	vi.stubGlobal('fetch', fetchMaindata)
+	render(
+		<MemoryRouter>
+			<SettingsProvider>
+				<IndexPage />
+			</SettingsProvider>
+		</MemoryRouter>
+	)
+	const table = within(screen.getByRole('grid', { name: 'Torrent list' }))
+	const link = await table.findByRole('link', { name: 'Open original torrent on blutopia.cc' })
+	expect(link.getAttribute('href')).toBe('https://blutopia.cc/torrents/118988')
+	expect(link.getAttribute('target')).toBe('_blank')
+	expect(link.getAttribute('rel')).toContain('noreferrer')
+	const otherRow = table.getByRole('row', { name: otherTorrentRow })
+	expect(within(otherRow).queryByRole('link')).toBeNull()
+
+	press(otherRow)
+	press(link)
+	expect(table.getAllByRole('row', { selected: true })).toEqual([otherRow])
+	expect(fetchMaindata).toHaveBeenCalledTimes(1)
 })
 
 it('keeps the Torrents view available when qBittorrent rejects the server token and offers a retry', async () => {

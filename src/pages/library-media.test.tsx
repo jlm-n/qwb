@@ -29,6 +29,7 @@ function mediaTitle(kind: MediaKind, key: string, title: string, metadata: Media
 		folder: `${key} (2024)`,
 		year: 2024,
 		matchStatus: metadata ? 'matched' : 'unmatched',
+		trackerLinks: [],
 		localStatus: 'present',
 		torrentStatus: 'complete',
 		fileCount: 1,
@@ -348,6 +349,7 @@ test('shows observed movie folders and keeps torrent search available with a sav
 		...mediaTitle('movie', 'tmdb_12', 'Canonical Title', candidate(12, 'Canonical Title', moviePoster)),
 		observedFolders: ['Collection A/Canonical Title', 'Collection B/Canonical Title'],
 		preferredFolder: 'Collection B/Canonical Title',
+		trackerLinks: [{ tracker: 'Blutopia', url: 'https://blutopia.cc/movies/12' }],
 	}
 	const file: LibraryFile = {
 		root: 'movies',
@@ -395,6 +397,11 @@ test('shows observed movie folders and keeps torrent search available with a sav
 	expect(header.getByText('2024')).toBeTruthy()
 	expect(header.getByText('Total file size').nextElementSibling?.textContent).toBe('1.5 MB')
 	expect(header.getByText('Folder').nextElementSibling?.textContent).toBe('2 observed folders')
+	const trackerLinks = within(header.getByRole('navigation', { name: 'Tracker links' }))
+	const blutopia = trackerLinks.getByRole('link', { name: `View ${title.title} on Blutopia` })
+	expect(blutopia.getAttribute('href')).toBe(title.trackerLinks[0].url)
+	expect(blutopia.getAttribute('target')).toBe('_blank')
+	expect(within(blutopia).getByText('BLU')).toBeTruthy()
 	const actions = within(header.getByRole('region', { name: 'Movie actions' }))
 	expect(actions.getByRole('link', { name: 'View on TMDB' }).getAttribute('href')).toBe('https://www.themoviedb.org/movie/12')
 	expect(actions.getByRole('button', { name: 'Change match' })).toBeTruthy()
@@ -502,9 +509,10 @@ test('searches for movie replacements and manages individual movie files', async
 	expect(screen.getByRole('heading', { name: title.title })).toBeTruthy()
 })
 
-test('refreshes only the current movie and reloads its file list and actions', async () => {
+test('loads tracker links separately while refreshing only the current movie', async () => {
 	const title = {
 		...mediaTitle('movie', 'tmdb_12', 'Canonical Title', candidate(12, 'Canonical Title', null)),
+		trackerLinks: undefined,
 		fileCount: 0,
 		localStatus: 'absent' as const,
 		torrentStatus: 'none' as const,
@@ -519,9 +527,17 @@ test('refreshes only the current movie and reloads its file list and actions', a
 		stale: false,
 	}
 	const detailPath = `${api}/titles/${title.key}`
+	const trackerLinksPath = `${detailPath}/tracker-links`
+	let resolveTrackerLinks: (response: Response) => void = () => undefined
+	const pendingTrackerLinks = new Promise<Response>((resolve) => {
+		resolveTrackerLinks = resolve
+	})
 	let refreshed = false
 	const fetchRequest = vi.fn<typeof fetch>().mockImplementation((input, init) => {
 		const { pathname } = new URL(String(input))
+		if (pathname === trackerLinksPath) {
+			return pendingTrackerLinks
+		}
 		if (pathname === `${detailPath}/refresh-filesystem`) {
 			expect(init?.method).toBe('POST')
 			expect(init?.body).toBeUndefined()
@@ -552,14 +568,20 @@ test('refreshes only the current movie and reloads its file list and actions', a
 	expect(header.getByText('Total file size').nextElementSibling?.textContent).toBe('0 B')
 	const actions = within(header.getByRole('region', { name: 'Movie actions' }))
 	expect(actions.getByRole('button', { name: `Find torrents for ${title.title}` })).toBeTruthy()
+	expect(header.queryByRole('navigation', { name: 'Tracker links' })).toBeNull()
 	expect(actions.queryByRole('button', { name: 'Refresh show files' })).toBeNull()
 	expect(actions.queryByRole('button', { name: 'Delete show' })).toBeNull()
 	fireEvent.click(actions.getByRole('button', { name: 'Refresh movie files' }))
 	expect(await screen.findByText(`/movies/${file.path}`)).toBeTruthy()
 	expect(header.getByText('Total file size').nextElementSibling?.textContent).toBe('1.5 MB')
 	expect(actions.getByRole('button', { name: `Find torrents for ${title.title}` })).toBeTruthy()
+	expect(header.queryByRole('navigation', { name: 'Tracker links' })).toBeNull()
+	const trackerUrl = 'https://blutopia.cc/movies/12'
+	resolveTrackerLinks(Response.json([{ tracker: 'Blutopia', url: trackerUrl }]))
+	expect((await header.findByRole('link', { name: `View ${title.title} on Blutopia` })).getAttribute('href')).toBe(trackerUrl)
 	expect(fetchRequest.mock.calls.map(([url, init]) => [new URL(String(url)).pathname, init?.method])).toEqual([
 		[detailPath, 'GET'],
+		[trackerLinksPath, 'GET'],
 		[`${detailPath}/refresh-filesystem`, 'POST'],
 		[detailPath, 'GET'],
 	])
@@ -574,6 +596,10 @@ test.each([
 		const title = {
 			...mediaTitle('show', 'tvdb_12', 'Fixture Show', candidate(12, 'Fixture Show', savedPoster)),
 			observedFolders: ['Fixture Show', 'Other/Fixture Show'],
+			trackerLinks: [
+				{ tracker: 'Blutopia', url: 'https://blutopia.cc/tv/34' },
+				{ tracker: 'Aither', url: 'https://aither.cc/tv/34' },
+			],
 		}
 		const detailPath = `${api}/titles/${title.key}`
 		const first: LibraryFile = {
@@ -638,6 +664,10 @@ test.each([
 		expect(showHeader.getByText('Total file size').nextElementSibling?.textContent).toBe('2.5 MB')
 		expect(showHeader.queryByRole('img', posterName)?.getAttribute('src') ?? null).toBe(savedPoster)
 		expect(showHeader.getByRole('link', { name: 'View on TVDB' })).toBeTruthy()
+		const trackerLinks = within(showHeader.getByRole('navigation', { name: 'Tracker links' }))
+		for (const { tracker, url } of title.trackerLinks) {
+			expect(trackerLinks.getByRole('link', { name: `View ${title.title} on ${tracker}` }).getAttribute('href')).toBe(url)
+		}
 		expect(showHeader.getByRole('button', { name: 'Refresh show files' })).toBeTruthy()
 		expect(await showHeader.findByRole('button', { name: 'Change match' })).toBeTruthy()
 		expect(showHeader.getByRole('button', { name: 'Delete show' })).toBeTruthy()
@@ -747,7 +777,7 @@ test.each([
 	{ kind: 'show', route: '/library/tv', key: 'tvdb_12', poster: showPoster, years: '2020–Present', refreshedYears: '2020–2025' },
 ] as const)('refreshes metadata for the current $kind and preserves it when the provider fails', async (fixture) => {
 	const { kind, route, key, poster, years, refreshedYears } = fixture
-	const title = mediaTitle(kind, key, 'Original Title', candidate(12, 'Original Title', poster))
+	const title = { ...mediaTitle(kind, key, 'Original Title', candidate(12, 'Original Title', poster)), trackerLinks: undefined }
 	const newPoster = poster.replace('fixture.jpg', 'updated.jpg')
 	const updatedTitle = {
 		...title,
@@ -758,6 +788,7 @@ test.each([
 	const detailPath = `${api}/titles/${key}`
 	const refreshPath = `${detailPath}/refresh-metadata`
 	const showHeaderPath = `${detailPath}/show-header`
+	const trackerLinksPath = `${detailPath}/tracker-links`
 	const details = (media: MediaTitle) => ({ title: media, files: [], episodes: [], providers: { tmdb: true, tvdb: true } })
 	let refreshAttempts = 0
 	let refreshed = false
@@ -775,6 +806,8 @@ test.each([
 		}
 		expect(init?.method).toBe('GET')
 		switch (pathname) {
+			case trackerLinksPath:
+				return Promise.resolve(Response.json([{ tracker: 'Blutopia', url: `https://blutopia.cc/${kind}/12` }]))
 			case showHeaderPath: {
 				expect(kind).toBe('show')
 				const header: TvShowHeader = {
@@ -801,6 +834,9 @@ test.each([
 	const heading = await screen.findByRole('heading', { level: 1, name: title.title })
 	const header = within(detailsHeaderFor(heading))
 	expect(await header.findByText(years)).toBeTruthy()
+	expect((await header.findByRole('link', { name: `View ${title.title} on Blutopia` })).getAttribute('href')).toBe(
+		`https://blutopia.cc/${kind}/12`
+	)
 	const refreshButton = header.getByRole('button', { name: 'Refresh metadata' })
 	fireEvent.click(refreshButton)
 	expect(await screen.findByText('The metadata provider is unavailable.')).toBeTruthy()
@@ -813,11 +849,17 @@ test.each([
 	const updatedHeader = within(detailsHeaderFor(updatedHeading))
 	expect(await updatedHeader.findByText(refreshedYears)).toBeTruthy()
 	expect(updatedHeader.getByRole('img', { name: `${updatedTitle.title} poster` }).getAttribute('src')).toBe(newPoster)
+	await waitFor(() =>
+		expect(updatedHeader.getByRole('link', { name: `View ${updatedTitle.title} on Blutopia` }).getAttribute('href')).toBe(
+			`https://blutopia.cc/${kind}/12`
+		)
+	)
 	expect(screen.queryByText('The metadata provider is unavailable.')).toBeNull()
 	const requestsTo = (path: string) => fetchRequest.mock.calls.filter(([url]) => new URL(String(url)).pathname === path)
 	expect(requestsTo(refreshPath)).toHaveLength(2)
 	await waitFor(() => expect(requestsTo(detailPath)).toHaveLength(2))
 	expect(requestsTo(showHeaderPath)).toHaveLength(kind === 'show' ? 2 : 0)
+	await waitFor(() => expect(requestsTo(trackerLinksPath)).toHaveLength(2))
 })
 
 test.each([

@@ -10,7 +10,7 @@ const spacedDash = /^(?:[ ._]+[-–—][ ._]*|[ ._]*[-–—][ ._]+)$/
 const completeLabel = /\b(?:complet(?:e|s|es)?|integrale?|all seasons?|full series|series pack)\b/
 const singleSeasonLabel = /\b(?:(?:the )?complete season|season complete|saison complete|integrale de la saison)\b/
 const releaseSuffix =
-	/^(?:(?:s\d{1,3}|s \d{1,3}|saisons? \d{1,3}|seasons? \d{1,3})(?: |$)|(?:the )?(?:complet(?:e|s|es)?|integrale?|all seasons?|full series|series (?:pack|complete)|serie complete)(?: |$)|(?:480p|576p|720p|1080[pi]|2160p|4k|uhd|blu ?ray|web|dvd|remux|french|multi)(?: |$)|\d{1,4} \d{1,4}(?: |$))/
+	/^(?:(?:s\d{1,3}(?:e\d{1,4})*|s \d{1,3}|saisons? \d{1,3}|seasons? \d{1,3}|\d{1,3}x\d{1,4})(?: |$)|(?:the )?(?:complet(?:e|s|es)?|integrale?|all seasons?|full series|series (?:pack|complete)|serie complete)(?: |$)|(?:480p|576p|720p|1080[pi]|2160p|4k|uhd|blu ?ray|web|dvd|remux|french|multi)(?: |$)|\d{1,4} \d{1,4}(?: |$))/
 const titleYear = /^((?:18|19|20)\d{2})(?: |$)/
 
 function releaseTitleSuffix(name: string, title: string) {

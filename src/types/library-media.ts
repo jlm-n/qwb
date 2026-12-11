@@ -11,6 +11,14 @@ export interface MediaCandidate {
 	slug: string | null
 	aliases: string[]
 	posterUrl?: string | null
+	tmdbId?: number
+}
+
+export interface MediaTrackerLink {
+	tracker: string
+	url: string
+	tmdbId: number
+	categoryId?: number
 }
 
 export interface MediaMatchReview {
@@ -36,6 +44,7 @@ export interface MediaTitle {
 	matchStatus: 'matched' | 'unmatched' | 'needs-review'
 	matchReview?: MediaMatchReview
 	metadata: MediaCandidate | null
+	trackerLinks?: MediaTrackerLink[]
 	localStatus: MediaLocalStatus
 	localEvidenceStale?: boolean
 	torrentStatus: MediaTorrentStatus

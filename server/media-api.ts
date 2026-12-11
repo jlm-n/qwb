@@ -4,7 +4,7 @@ import { MediaCatalogError, type createMediaCatalog } from './media-catalog.ts'
 import type { createShowRelocation } from './show-relocation.ts'
 
 const TITLE_ROUTE =
-	/^\/media\/titles\/([A-Za-z0-9_-]+)(?:\/(matches|match|match-from-trackers|preferred-folder|preferred-folder-preview|show-header|refresh-metadata))?$/
+	/^\/media\/titles\/([A-Za-z0-9_-]+)(?:\/(matches|match|match-from-trackers|preferred-folder|preferred-folder-preview|show-header|tracker-links|refresh-metadata))?$/
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/
 const RELOCATION_TOKEN = /^[a-f0-9]{64}$/
 const MAX_REQUEST_BODY = 4096
@@ -109,6 +109,8 @@ async function titleResponse(
 			return catalog.detail(key)
 		case 'GET show-header':
 			return catalog.showHeader(key)
+		case 'GET tracker-links':
+			return catalog.trackerLinks(key)
 		case 'POST refresh-metadata':
 			return catalog.refreshTitleMetadata(key)
 		case 'DELETE title': {

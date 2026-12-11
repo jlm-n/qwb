@@ -57,7 +57,7 @@ export function renderCell(columnKey: ColumnOption['uid'], torrent: QBittorrentT
 		case 'progress':
 			return <TorrentProgressCell progress={torrent.progress} torrentState={torrent.state} />
 		case 'tracker':
-			return <TorrentTrackerNameCell trackerUrl={torrent.tracker} />
+			return <TorrentTrackerNameCell trackerUrl={torrent.tracker} comment={torrent.comment} />
 		case 'actions':
 			return null
 		default:
