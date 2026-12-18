@@ -40,25 +40,25 @@ function pathKey(path: string) {
 	return path.normalize('NFC').toLowerCase()
 }
 
-function proposedRenames(files: readonly RenameFileEntry[], selected: ReadonlySet<number>, expression: RegExp, replacement: string) {
+function planFilenameChanges(
+	files: readonly RenameFileEntry[],
+	newNameFor: (index: number, oldName: string) => string | undefined,
+	invalidNameMessage: string
+): FileRenamePlan {
 	const changes: FileRename[] = []
 	let error: string | undefined
 	for (const { index, name: oldPath } of files) {
-		if (!selected.has(index)) {
-			continue
-		}
 		const separator = oldPath.lastIndexOf('/') + 1
 		const oldName = oldPath.slice(separator)
-		expression.lastIndex = 0
-		const newName = oldName.replace(expression, replacement)
-		if (oldName !== newName) {
+		const newName = newNameFor(index, oldName)
+		if (newName !== undefined && oldName !== newName) {
 			changes.push({ index, oldPath, newPath: oldPath.slice(0, separator) + newName })
 			if (!validName(newName)) {
-				error ??= `The replacement produces an invalid filename for ${oldPath}.`
+				error ??= `${invalidNameMessage} ${oldPath}.`
 			}
 		}
 	}
-	return { changes, error }
+	return error || changes.length === 0 ? { changes, steps: [], error } : orderRenames(files, changes)
 }
 
 function occupiedPaths(files: readonly RenameFileEntry[]) {
@@ -124,9 +124,34 @@ export function planFileRenames(
 	} catch {
 		return { changes: [], steps: [], error: 'Enter a valid regular expression and flags.' }
 	}
-	const { changes, error } = proposedRenames(files, new Set(indexes), expression, replacement)
-	if (error || changes.length === 0) {
-		return { changes, steps: [], error }
+	const selected = new Set(indexes)
+	return planFilenameChanges(
+		files,
+		(index, oldName) => {
+			if (selected.has(index)) {
+				expression.lastIndex = 0
+				return oldName.replace(expression, replacement)
+			}
+		},
+		'The replacement produces an invalid filename for'
+	)
+}
+
+export function planCopiedFileNames(
+	files: readonly RenameFileEntry[],
+	sources: readonly RenameFileEntry[],
+	mapping: ReadonlyMap<number, number>
+): FileRenamePlan {
+	if (mapping.size === 0) {
+		return { changes: [], steps: [] }
 	}
-	return orderRenames(files, changes)
+	const sourceNames = new Map(sources.map(({ index, name }) => [index, name.slice(name.lastIndexOf('/') + 1)]))
+	return planFilenameChanges(
+		files,
+		(index) => {
+			const source = mapping.get(index)
+			return source === undefined ? undefined : sourceNames.get(source)
+		},
+		'The source torrent provides an invalid filename for'
+	)
 }

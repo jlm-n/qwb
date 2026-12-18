@@ -58,6 +58,8 @@ QWB includes a Model Context Protocol server for torrent analysis and control, t
 
 Open a torrent’s **Content** tab, select the files to rename, and choose **Batch rename**. With an empty selection the preview covers every file in the torrent. The expression matches filenames within their current directories. Use `^(.*)\.S(\d+)E(\d+)\.mkv$` with the replacement `$1 - $2x$3.mkv`, or use a named capture such as `$<episode>`. Add flags with slash syntax such as `/old/gi`. Review the preview before confirming. QWB verifies each new path before moving to the next file and stops the batch if a rename fails.
 
+Choose **Copy from torrent** in the same dialog to use filenames from another torrent. Select the source, then match files by exact byte size, file index, similar filename, or manually. Ambiguous automatic matches stay unmapped. You can edit or skip any mapping, then review the proposed paths and choose **Copy filenames**. Each target file keeps its current directory.
+
 ### Scan a media library
 
 1. Enable `QWB_LIBRARY_ENABLED=1` in `tools/.env` and set `QBITTORRENT_API_TOKEN` for the same qBittorrent 5.2+ instance used by the proxy.

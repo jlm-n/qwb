@@ -459,6 +459,7 @@ export function IndexPage() {
 							<TorrentDetails
 								torrentHash={selectedTorrentHash}
 								torrentComment={selectedTorrentHash ? TORRENTS.get(selectedTorrentHash)?.comment : undefined}
+								torrents={torrents}
 							/>
 						</Panel>
 					</>

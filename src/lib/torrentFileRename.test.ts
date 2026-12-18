@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { planFileRenames } from './torrentFileRename.ts'
+import { planCopiedFileNames, planFileRenames } from './torrentFileRename.ts'
 
 const files = (...names: string[]) => names.map((name, index) => ({ index, name }))
 
@@ -84,5 +84,19 @@ describe('batch file rename planning', () => {
 	it('rejects filename swaps rather than introducing a temporary filename', () => {
 		const plan = planFileRenames(files('a.b', 'b.a'), [0, 1], '^(.)(\\.)(.)$', '$3$2$1')
 		expect(plan).toMatchObject({ steps: [], error: expect.stringContaining('cycle') })
+	})
+})
+
+describe('copying filenames from another torrent', () => {
+	it('copies the literal basename and extension into the target directory', () => {
+		const targets = files('Season 1/current.mkv', 'Season 2/unmapped.mkv')
+		const sources = [{ index: 8, name: 'Source/Subfolder/Episode $1 & Extras.mp4' }]
+		const change = { index: 0, oldPath: targets[0].name, newPath: 'Season 1/Episode $1 & Extras.mp4' }
+		expect(planCopiedFileNames(targets, sources, new Map([[0, 8]]))).toEqual({ changes: [change], steps: [change] })
+	})
+
+	it('blocks copying a name already occupied by an unmapped file', () => {
+		const plan = planCopiedFileNames(files('Season/old.mkv', 'Season/Keep.mkv'), files('Elsewhere/keep.mkv'), new Map([[0, 0]]))
+		expect(plan).toMatchObject({ steps: [], error: expect.stringContaining('already exists') })
 	})
 })

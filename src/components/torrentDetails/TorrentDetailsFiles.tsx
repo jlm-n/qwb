@@ -33,6 +33,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { TorrentProgressCell } from '../torrentTable/cells/TorrentProgressCell.tsx'
 import { normalizeFileName } from '../torrentTable/normalizeTorrentName.ts'
 import { BatchRenameDialog } from './BatchRenameDialog.tsx'
+import type { CopyTorrentCandidate } from './CopyTorrentSource.tsx'
 
 const PRIORITY_TO_STRING: Record<QBittorrentFilePriority, string> = {
 	[QBittorrentFilePriority.DO_NOT_DOWNLOAD]: 'Do not download',
@@ -128,17 +129,27 @@ const FileNameCell = memo(
 	)
 )
 
-export function TorrentDetailsFiles({ torrentHash }: { torrentHash?: string }) {
+export function TorrentDetailsFiles({ torrentHash, torrents }: { torrentHash?: string; torrents?: Iterable<CopyTorrentCandidate> }) {
 	const [sortDescriptor, setSortDescriptor] = useState<SortDescriptor>({ column: 'index', direction: 'ascending' })
-	return <TorrentFileList key={torrentHash} torrentHash={torrentHash} sortDescriptor={sortDescriptor} onSortChange={setSortDescriptor} />
+	return (
+		<TorrentFileList
+			key={torrentHash}
+			torrentHash={torrentHash}
+			torrents={torrents}
+			sortDescriptor={sortDescriptor}
+			onSortChange={setSortDescriptor}
+		/>
+	)
 }
 
 function TorrentFileList({
 	torrentHash,
+	torrents,
 	sortDescriptor,
 	onSortChange,
 }: {
 	torrentHash?: string
+	torrents?: Iterable<CopyTorrentCandidate>
 	sortDescriptor: SortDescriptor
 	onSortChange: (descriptor: SortDescriptor) => void
 }) {
@@ -360,8 +371,15 @@ function TorrentFileList({
 					</Button>
 				</PopoverContent>
 			</Popover>
-			{batch && (
-				<BatchRenameDialog {...batch} reload={reloadBatchFiles} rename={renameBatchFile} onClose={() => setBatch(undefined)} />
+			{batch && torrentHash && (
+				<BatchRenameDialog
+					{...batch}
+					torrentHash={torrentHash}
+					torrents={torrents}
+					reload={reloadBatchFiles}
+					rename={renameBatchFile}
+					onClose={() => setBatch(undefined)}
+				/>
 			)}
 		</>
 	)

@@ -121,12 +121,16 @@ const secondEpisode = 'Season 2/Episode.S02E03.mkv'
 const episodePattern = '^Episode\\.S(\\d+)E(\\d+)\\.mkv$'
 const episodeReplacement = 'Episode $1-$2.mkv'
 const batchRenameLabel = /Batch rename/
+const targetHash = 'fixture-torrent'
+const sourceHash = 'reference-torrent'
+const sourceTorrentName = 'Reference release'
 
-function batchRenameFixture(episodeFiles: QBittorrentTorrentFile[]) {
+function batchRenameFixture(episodeFiles: QBittorrentTorrentFile[], referenceFiles: QBittorrentTorrentFile[] = []) {
 	localStorage.setItem('torrentFilesRefreshRate', '60000')
 	let files = episodeFiles
+	let sourceFiles = referenceFiles
 	const rename = vi.fn((_fields: Record<string, string>) => Promise.resolve(new Response()))
-	const load = vi.fn((_fields: Record<string, string>) => Response.json(files))
+	const load = vi.fn((fields: Record<string, string>) => Response.json(fields.hash === sourceHash ? sourceFiles : files))
 	const fetch = vi.fn<typeof globalThis.fetch>(async (url, init) => {
 		const fields = Object.fromEntries(new URLSearchParams(init?.body?.toString()))
 		if (String(url).endsWith('/torrents/files')) {
@@ -142,12 +146,24 @@ function batchRenameFixture(episodeFiles: QBittorrentTorrentFile[]) {
 		throw new Error(`Unexpected fixture endpoint: ${url}`)
 	})
 	vi.stubGlobal('fetch', fetch)
-	render(<TorrentDetailsFiles torrentHash="fixture-torrent" />, { wrapper: SettingsProvider })
+	render(
+		<TorrentDetailsFiles
+			torrentHash={targetHash}
+			torrents={[
+				{ hash: targetHash, name: 'Target torrent' },
+				{ hash: sourceHash, name: sourceTorrentName },
+			]}
+		/>,
+		{ wrapper: SettingsProvider }
+	)
 	return {
 		rename,
 		load,
 		updateFiles(next: QBittorrentTorrentFile[]) {
 			files = next
+		},
+		updateSourceFiles(next: QBittorrentTorrentFile[]) {
+			sourceFiles = next
 		},
 	}
 }
@@ -264,4 +280,84 @@ test('stops after a rejected rename request and refreshes the files already rena
 	expect(grid.getByText('Episode.S02E04.mkv')).toBeTruthy()
 	expect(rename).toHaveBeenCalledTimes(2)
 	expect(rename).toHaveBeenNthCalledWith(2, expect.objectContaining({ oldPath: secondEpisode }))
+})
+
+const firstReference = 'Reference folder/Episode 1.mkv'
+const secondReference = 'Reference folder/Episode 2.mkv'
+const referenceFiles = [file(firstReference, 7), { ...file(secondReference, 4), size: 2048 }]
+const destinationFiles = [file(firstEpisode), { ...file(secondEpisode, 1), size: 2048 }]
+
+async function openCopyFilenames() {
+	fireEvent.click(await screen.findByRole('button', { name: batchRenameLabel }))
+	const dialog = within(await screen.findByRole('dialog', { name: 'Batch rename files' }))
+	fireEvent.click(dialog.getByRole('tab', { name: 'Copy from torrent' }))
+	const picker = dialog.getByRole('combobox', { name: 'Source torrent' })
+	fireEvent.change(picker, { target: { value: 'reference' } })
+	fireEvent.keyDown(picker, { key: 'ArrowDown' })
+	fireEvent.click(await screen.findByRole('option', { name: new RegExp(sourceTorrentName) }))
+	await dialog.findByRole('table', { name: 'File mappings' })
+	return dialog
+}
+
+async function chooseSourceFile(dialog: Awaited<ReturnType<typeof openCopyFilenames>>, target: string, search: string) {
+	fireEvent.click(dialog.getByRole('button', { name: `Choose source for ${target}` }))
+	const picker = dialog.getByRole('combobox', { name: 'Source file' })
+	fireEvent.change(picker, { target: { value: search } })
+	fireEvent.keyDown(picker, { key: 'ArrowDown' })
+	fireEvent.click(await screen.findByRole('option', { name: new RegExp(search) }))
+}
+
+test('copies filenames by unique file sizes between torrents with different indexes', async () => {
+	const { rename, load } = batchRenameFixture(destinationFiles, referenceFiles)
+	const dialog = await openCopyFilenames()
+	const preview = within(dialog.getByRole('table', { name: 'Rename preview' }))
+	expect(preview.getByText('Season 1/Episode 1.mkv')).toBeTruthy()
+	expect(preview.getByText('Season 2/Episode 2.mkv')).toBeTruthy()
+	expect(rename).not.toHaveBeenCalled()
+
+	fireEvent.click(dialog.getByRole('button', { name: 'Copy filenames' }))
+	await dialog.findByText('2 of 2 files renamed.')
+	expect(load.mock.calls.filter(([fields]) => fields.hash === sourceHash)).toHaveLength(2)
+	expect(rename.mock.calls.map(([fields]) => fields)).toEqual([
+		{ hash: targetHash, oldPath: firstEpisode, newPath: 'Season 1/Episode 1.mkv' },
+		{ hash: targetHash, oldPath: secondEpisode, newPath: 'Season 2/Episode 2.mkv' },
+	])
+})
+
+test('supports manual mappings and skips an unassigned target when copying filenames', async () => {
+	const { rename } = batchRenameFixture(destinationFiles, referenceFiles)
+	const dialog = await openCopyFilenames()
+	fireEvent.change(dialog.getByLabelText('Match files by'), { target: { value: 'manual' } })
+	await dialog.findByText('0 mapped · 2 unmapped')
+	await chooseSourceFile(dialog, firstEpisode, 'Episode 2')
+	await chooseSourceFile(dialog, secondEpisode, 'Episode 1')
+	fireEvent.click(dialog.getByRole('button', { name: `Skip ${firstEpisode}` }))
+	await dialog.findByText('1 mapped · 1 unmapped')
+	const preview = within(dialog.getByRole('table', { name: 'Rename preview' }))
+	expect(preview.queryByText(firstEpisode)).toBeNull()
+	expect(preview.getByText('Season 2/Episode 1.mkv')).toBeTruthy()
+
+	fireEvent.click(dialog.getByRole('button', { name: 'Copy filenames' }))
+	await dialog.findByText('1 of 1 files renamed.')
+	expect(rename).toHaveBeenCalledExactlyOnceWith({ hash: targetHash, oldPath: secondEpisode, newPath: 'Season 2/Episode 1.mkv' })
+})
+
+test('requires a new confirmation when a source torrent filename changes after preview', async () => {
+	const { rename, updateSourceFiles } = batchRenameFixture([destinationFiles[0]], referenceFiles)
+	const dialog = await openCopyFilenames()
+	expect(dialog.getByText('Season 1/Episode 1.mkv')).toBeTruthy()
+	updateSourceFiles([file('Reference folder/Updated episode.mkv', 7), referenceFiles[1]])
+	fireEvent.click(dialog.getByRole('button', { name: 'Copy filenames' }))
+
+	await dialog.findByText('The file list changed. Review the updated preview before renaming.')
+	expect(dialog.getByText('Season 1/Updated episode.mkv')).toBeTruthy()
+	expect(rename).not.toHaveBeenCalled()
+
+	fireEvent.click(dialog.getByRole('button', { name: 'Copy filenames' }))
+	await dialog.findByText('1 of 1 files renamed.')
+	expect(rename).toHaveBeenCalledExactlyOnceWith({
+		hash: targetHash,
+		oldPath: firstEpisode,
+		newPath: 'Season 1/Updated episode.mkv',
+	})
 })

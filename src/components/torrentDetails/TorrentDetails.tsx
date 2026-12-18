@@ -1,11 +1,18 @@
 import { Tab, Tabs } from '@heroui/react'
 import { memo } from 'react'
+import type { CopyTorrentCandidate } from './CopyTorrentSource.tsx'
 import { TorrentDetailsFiles } from './TorrentDetailsFiles.tsx'
 import { TorrentDetailsGeneral } from './TorrentDetailsGeneral.tsx'
 import { TorrentDetailsPeers } from './TorrentDetailsPeers.tsx'
 import { TorrentDetailsTracker } from './TorrentDetailsTracker.tsx'
 
-export const TorrentDetails = memo(({ torrentHash, torrentComment }: { torrentHash?: string; torrentComment?: string }) => (
+interface TorrentDetailsProps {
+	torrentHash?: string
+	torrentComment?: string
+	torrents?: Iterable<CopyTorrentCandidate>
+}
+
+export const TorrentDetails = memo(({ torrentHash, torrentComment, torrents }: TorrentDetailsProps) => (
 	<Tabs
 		aria-label="Torrent details"
 		classNames={{
@@ -28,7 +35,7 @@ export const TorrentDetails = memo(({ torrentHash, torrentComment }: { torrentHa
 			<TorrentDetailsPeers torrentHash={torrentHash} />
 		</Tab>
 		<Tab key="content" title="Content">
-			<TorrentDetailsFiles torrentHash={torrentHash} />
+			<TorrentDetailsFiles torrentHash={torrentHash} torrents={torrents} />
 		</Tab>
 	</Tabs>
 ))

@@ -1,11 +1,18 @@
-import { type FileRename, type RenameFileEntry, planFileRenames } from '@/lib/torrentFileRename'
-import { Button, Input, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Progress } from '@heroui/react'
+import type { TorrentFileMatchMethod } from '@/lib/torrentFileMapping'
+import { type FileRename, planFileRenames } from '@/lib/torrentFileRename'
+import type { QBittorrentTorrentFile } from '@/types/QBittorrentTorrentFile'
+import { Button, Input, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Progress, Tab, Tabs } from '@heroui/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { CopyTorrentMappings } from './CopyTorrentMappings.tsx'
+import { type CopyTorrentCandidate, CopyTorrentSource } from './CopyTorrentSource.tsx'
+import { useTorrentFilenameCopy } from './useTorrentFilenameCopy.ts'
 
 interface BatchRenameDialogProps {
-	files: readonly RenameFileEntry[]
+	torrentHash: string
+	torrents?: Iterable<CopyTorrentCandidate>
+	files: readonly QBittorrentTorrentFile[]
 	indexes: readonly number[]
-	reload: (signal: AbortSignal) => Promise<RenameFileEntry[] | undefined>
+	reload: (signal: AbortSignal) => Promise<QBittorrentTorrentFile[] | undefined>
 	rename: (change: FileRename, signal: AbortSignal) => Promise<void>
 	onClose: () => void
 }
@@ -19,6 +26,7 @@ interface RenameProgress {
 }
 
 type RenameState = { phase: 'checking' } | { phase: 'renaming' | 'finished'; progress: RenameProgress }
+type RenameMode = 'regex' | 'copy'
 
 function sameChanges(preview: readonly FileRename[], current: readonly FileRename[]) {
 	const byIndex = new Map(current.map((change) => [change.index, change]))
@@ -58,13 +66,9 @@ async function renameFiles(
 	return { completed, total }
 }
 
-function RenamePreview({ changes, hasPattern }: { changes: readonly FileRename[]; hasPattern: boolean }) {
+function RenamePreview({ changes, emptyMessage }: { changes: readonly FileRename[]; emptyMessage?: string }) {
 	if (changes.length === 0) {
-		return (
-			<p className="text-small text-default-600">
-				{hasPattern ? 'This replacement produces no filename changes.' : 'Enter a regex pattern to preview the changes.'}
-			</p>
-		)
+		return emptyMessage ? <p className="text-small text-default-600">{emptyMessage}</p> : null
 	}
 
 	return (
@@ -119,14 +123,93 @@ function RenameFeedback({ state }: { state: RenameState }) {
 	)
 }
 
-export function BatchRenameDialog({ files, indexes, reload, rename, onClose }: BatchRenameDialogProps) {
-	const [previewFiles, setPreviewFiles] = useState<readonly RenameFileEntry[]>(() => [...files])
+function CopyTorrentPanel({
+	copy,
+	torrentHash,
+	torrents,
+	disabled,
+}: Pick<BatchRenameDialogProps, 'torrentHash' | 'torrents'> & {
+	copy: ReturnType<typeof useTorrentFilenameCopy>
+	disabled: boolean
+}) {
+	return (
+		<div className="flex flex-col gap-3">
+			<div className="grid items-start gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+				<CopyTorrentSource
+					torrents={torrents}
+					torrentHash={torrentHash}
+					sourceHash={copy.sourceHash}
+					onSourceChange={copy.selectSource}
+					isDisabled={disabled}
+				/>
+				<label className="flex flex-col gap-1 text-small text-default-700">
+					Match files by
+					<select
+						className="rounded-medium border border-divider bg-content1 px-2 py-2 text-foreground"
+						value={copy.method}
+						onChange={(event) => copy.selectMethod(event.target.value as TorrentFileMatchMethod)}
+						disabled={disabled}
+					>
+						<option value="size">File size</option>
+						<option value="index">File index</option>
+						<option value="name">Similar filename</option>
+						<option value="manual">Manual</option>
+					</select>
+				</label>
+			</div>
+			{copy.loading && <output className="text-small text-default-600">Loading source files…</output>}
+			{copy.error && (
+				<div className="flex items-center gap-2">
+					<p className="text-small text-danger" role="alert">
+						{copy.error}
+					</p>
+					<Button size="sm" variant="flat" onPress={copy.retry}>
+						Retry
+					</Button>
+				</div>
+			)}
+			{copy.sourceFiles.length > 0 && (
+				<CopyTorrentMappings
+					key={copy.sourceHash}
+					targets={copy.targets}
+					sources={copy.sourceFiles}
+					mapping={copy.mapping}
+					onMappingChange={copy.assignSource}
+					isDisabled={disabled}
+				/>
+			)}
+			{copy.sourceHash && !copy.loading && !copy.error && copy.sourceFiles.length === 0 && (
+				<p className="text-small text-default-600">The source torrent has no files available.</p>
+			)}
+		</div>
+	)
+}
+
+export function BatchRenameDialog({ torrentHash, torrents, files, indexes, reload, rename, onClose }: BatchRenameDialogProps) {
+	const [previewFiles, setPreviewFiles] = useState<readonly QBittorrentTorrentFile[]>(() => [...files])
+	const [mode, setMode] = useState<RenameMode>('regex')
 	const [pattern, setPattern] = useState('')
 	const [replacement, setReplacement] = useState('')
 	const [state, setState] = useState<RenameState>()
 	const [warning, setWarning] = useState<string>()
 	const active = useRef<AbortController>()
-	const plan = useMemo(() => planFileRenames(previewFiles, indexes, pattern, replacement), [previewFiles, indexes, pattern, replacement])
+	const regexPlan = useMemo(
+		() => planFileRenames(previewFiles, indexes, pattern, replacement),
+		[previewFiles, indexes, pattern, replacement]
+	)
+	const copy = useTorrentFilenameCopy(previewFiles, indexes)
+	const { plan, confirmLabel, emptyMessage } = {
+		regex: {
+			plan: regexPlan,
+			confirmLabel: 'Rename files',
+			emptyMessage: pattern ? 'This replacement produces no filename changes.' : 'Enter a regex pattern to preview the changes.',
+		},
+		copy: {
+			plan: copy.plan,
+			confirmLabel: 'Copy filenames',
+			emptyMessage: copy.mapping.size > 0 ? 'The mapped filenames already match.' : undefined,
+		},
+	}[mode]
 	const busy = state?.phase === 'checking' || state?.phase === 'renaming'
 	const finished = state?.phase === 'finished'
 
@@ -138,7 +221,7 @@ export function BatchRenameDialog({ files, indexes, reload, rename, onClose }: B
 		if (!latest) {
 			throw new Error('Could not reload the torrent files. Try again.')
 		}
-		const updated = planFileRenames(latest, indexes, pattern, replacement)
+		const updated = mode === 'copy' ? await copy.replan(latest, signal) : planFileRenames(latest, indexes, pattern, replacement)
 		if (updated.error || !sameChanges(plan.changes, updated.changes)) {
 			setPreviewFiles(latest)
 			throw new Error('The file list changed. Review the updated preview before renaming.')
@@ -192,27 +275,42 @@ export function BatchRenameDialog({ files, indexes, reload, rename, onClose }: B
 				<ModalHeader>Batch rename files</ModalHeader>
 				<ModalBody>
 					<p className="text-small text-default-600">
-						Apply to {indexes.length} {indexes.length === 1 ? 'file' : 'files'}. The regex matches each filename. Folders stay
-						in place.
+						Apply to {indexes.length} {indexes.length === 1 ? 'file' : 'files'}. Folders stay in place.
 					</p>
-					<div className="grid gap-3 sm:grid-cols-2">
-						<Input
-							label="Regex pattern"
-							value={pattern}
-							onValueChange={setPattern}
-							isDisabled={busy || finished}
-							classNames={{ input: 'font-mono' }}
-							description="Use /pattern/gi to replace every match and ignore case."
-						/>
-						<Input
-							label="Replacement"
-							value={replacement}
-							onValueChange={setReplacement}
-							isDisabled={busy || finished}
-							classNames={{ input: 'font-mono' }}
-							description={'Use $1 or $<name> to insert captured text.'}
-						/>
-					</div>
+					<Tabs
+						aria-label="Rename mode"
+						selectedKey={mode}
+						onSelectionChange={(key) => {
+							setWarning(undefined)
+							setMode(key as RenameMode)
+						}}
+						isDisabled={busy || finished}
+						classNames={{ panel: 'px-0 pb-0' }}
+					>
+						<Tab key="regex" title="Regex replace">
+							<div className="grid gap-3 sm:grid-cols-2">
+								<Input
+									label="Regex pattern"
+									value={pattern}
+									onValueChange={setPattern}
+									isDisabled={busy || finished}
+									classNames={{ input: 'font-mono' }}
+									description="Use /pattern/gi to replace every match and ignore case."
+								/>
+								<Input
+									label="Replacement"
+									value={replacement}
+									onValueChange={setReplacement}
+									isDisabled={busy || finished}
+									classNames={{ input: 'font-mono' }}
+									description={'Use $1 or $<name> to insert captured text.'}
+								/>
+							</div>
+						</Tab>
+						<Tab key="copy" title="Copy from torrent">
+							<CopyTorrentPanel copy={copy} torrentHash={torrentHash} torrents={torrents} disabled={busy || finished} />
+						</Tab>
+					</Tabs>
 					{warning && (
 						<p role="alert" className="text-small text-warning-700">
 							{warning}
@@ -223,7 +321,7 @@ export function BatchRenameDialog({ files, indexes, reload, rename, onClose }: B
 							{plan.error}
 						</p>
 					)}
-					<RenamePreview changes={plan.changes} hasPattern={pattern !== ''} />
+					<RenamePreview changes={plan.changes} emptyMessage={emptyMessage} />
 					{state && <RenameFeedback state={state} />}
 				</ModalBody>
 				<ModalFooter>
@@ -232,7 +330,7 @@ export function BatchRenameDialog({ files, indexes, reload, rename, onClose }: B
 					</Button>
 					{!finished && (
 						<Button color="primary" isDisabled={busy || plan.steps.length === 0} isLoading={busy} onPress={apply}>
-							Rename files
+							{confirmLabel}
 						</Button>
 					)}
 				</ModalFooter>
