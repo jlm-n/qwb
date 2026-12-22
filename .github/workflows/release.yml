@@ -4,6 +4,16 @@ on:
   push:
     tags:
       - v*
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing version tag to build
+        required: true
+        type: string
+      update_latest:
+        description: Also update the latest image for a stable release
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -11,6 +21,7 @@ permissions:
 jobs:
   release:
     name: Build and Release
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -43,51 +54,151 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: gh release create "$TAG" -t "Release $TAG" --notes-from-tag "qwb-${TAG}.tar.gz"
 
-  publish-docker:
-    name: Publish Docker image to GHCR
+  docker-metadata:
+    name: Prepare Docker release
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
+    env:
+      TAG: ${{ inputs.release_tag || github.ref_name }}
+    outputs:
+      image: ${{ steps.source.outputs.image }}
+      revision: ${{ steps.source.outputs.revision }}
+      tags: ${{ steps.meta.outputs.tags }}
+      labels: ${{ steps.meta.outputs.labels }}
     steps:
+      - name: Validate release tag
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?(\+[a-zA-Z0-9.-]+)?$ ]]; then
+            echo 'Choose a version tag such as v1.2.4.' >&2
+            exit 1
+          fi
+
+      - name: Checkout tagged source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+
+      - name: Read image repository and source commit
+        id: source
+        run: |
+          printf 'image=ghcr.io/%s\n' "${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+          printf 'revision=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
       - name: Prepare image tags and labels
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
-          images: ghcr.io/${{ github.repository }}
-          tags: type=semver,pattern={{version}}
-          flavor: latest=auto
+          images: ${{ steps.source.outputs.image }}
+          tags: type=semver,pattern={{version}},value=${{ env.TAG }}
+          flavor: latest=${{ (github.event_name == 'push' || inputs.update_latest) && 'auto' || 'false' }}
+          labels: org.opencontainers.image.revision=${{ steps.source.outputs.revision }}
 
-      - name: Checkout source code
-        if: steps.meta.outputs.tags != ''
+      - name: Require a semantic version image tag
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          if [[ -z "$TAGS" ]]; then
+            echo 'The release tag must be a valid semantic version.' >&2
+            exit 1
+          fi
+
+  build-docker:
+    name: Build and test Docker image (${{ matrix.arch }})
+    needs: docker-metadata
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout tagged source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          ref: ${{ needs.docker-metadata.outputs.revision }}
           persist-credentials: false
 
-      - name: Set up QEMU
-        if: steps.meta.outputs.tags != ''
-        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
-        with:
-          platforms: arm64
-
       - name: Set up Docker Buildx
-        if: steps.meta.outputs.tags != ''
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Log in to GHCR
-        if: steps.meta.outputs.tags != ''
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and publish Docker image
-        if: steps.meta.outputs.tags != ''
+      - name: Build image and push by digest
+        id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          platforms: linux/${{ matrix.arch }}
+          outputs: type=image,name=${{ needs.docker-metadata.outputs.image }},push-by-digest=true,name-canonical=true,push=true
+          labels: ${{ needs.docker-metadata.outputs.labels }}
+
+      - name: Save image digest
+        env:
+          ARCH: ${{ matrix.arch }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          mkdir -p "$RUNNER_TEMP/qwb-digests"
+          printf '%s\n' "$DIGEST" > "$RUNNER_TEMP/qwb-digests/$ARCH"
+
+      - name: Upload image digest
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: qwb-digest-${{ matrix.arch }}
+          path: ${{ runner.temp }}/qwb-digests/${{ matrix.arch }}
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  publish-docker:
+    name: Publish multi-platform image to GHCR
+    needs: [docker-metadata, build-docker]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Download image digests
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: qwb-digest-*
+          path: ${{ runner.temp }}/qwb-digests
+          merge-multiple: true
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish image manifest
+        env:
+          IMAGE: ${{ needs.docker-metadata.outputs.image }}
+          TAGS: ${{ needs.docker-metadata.outputs.tags }}
+        run: |
+          set -euo pipefail
+          tags=()
+          while IFS= read -r tag; do
+            if [[ -n "$tag" ]]; then
+              tags+=(-t "$tag")
+            fi
+          done <<< "$TAGS"
+          test "${#tags[@]}" -gt 0
+          amd64=$(cat "$RUNNER_TEMP/qwb-digests/amd64")
+          arm64=$(cat "$RUNNER_TEMP/qwb-digests/arm64")
+          docker buildx imagetools create "${tags[@]}" "$IMAGE@$amd64" "$IMAGE@$arm64"
