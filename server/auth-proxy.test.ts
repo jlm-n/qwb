@@ -37,8 +37,28 @@ async function close(server: ReturnType<typeof createServer>) {
 async function startProxy(hostname = 'localhost') {
 	const scratch = await mkdtemp(join(tmpdir(), 'qwb-auth-proxy-'))
 	const requests: { authorization?: string; cookie?: string }[] = []
+	const syncRequests: { rid: string | null; authorization?: string; cookie?: string }[] = []
 	const upstream = createServer((request, response) => {
 		const { authorization, cookie } = request.headers
+		const url = new URL(request.url || '/', `http://${host}`)
+		if (url.pathname === '/api/v2/sync/maindata') {
+			const rid = url.searchParams.get('rid')
+			syncRequests.push({ rid, authorization, cookie })
+			response.writeHead(200, { 'Content-Type': 'application/json' })
+			response.end(
+				JSON.stringify(
+					rid === '0'
+						? {
+								rid: 1,
+								full_update: true,
+								torrents: { fixture: { name: 'Example transfer', state: 'uploading' } },
+								server_state: { dl_info_speed: 4000, up_info_speed: 1500 },
+							}
+						: { rid: Number(rid) + 1 }
+				)
+			)
+			return
+		}
 		requests.push({ authorization, cookie })
 		response.writeHead(200, { 'Content-Type': 'application/json', 'Set-Cookie': 'SID=fixture-qbittorrent-session' })
 		response.end('[]')
@@ -56,6 +76,11 @@ async function startProxy(hostname = 'localhost') {
 			QWB_BIND_HOST: '',
 			QWB_ORIGIN: origin,
 			QWB_AUTH_DATABASE: join(scratch, 'auth.sqlite'),
+			QWB_MONITORING_DATABASE: join(scratch, 'monitoring.sqlite'),
+			QWB_MONITORING_MOUNTS: '[]',
+			QWB_QBITTORRENT_POLL_INTERVAL_SECONDS: '1',
+			QWB_QBITTORRENT_IDLE_POLL_INTERVAL_SECONDS: '60',
+			QWB_QBITTORRENT_ACTIVE_WINDOW_SECONDS: '30',
 			BETTER_AUTH_SECRET: 'QWB auth proxy fixture with a disposable secret',
 			QWB_ADMIN_USERNAME: 'qwb-admin',
 			QWB_ADMIN_PASSWORD: password,
@@ -93,6 +118,7 @@ async function startProxy(hostname = 'localhost') {
 		port,
 		origin,
 		requests,
+		syncRequests,
 		health() {
 			return fetch(`http://${host}:${port}/healthz`).then(
 				(response) => response.status,
@@ -110,7 +136,7 @@ async function startProxy(hostname = 'localhost') {
 
 test('requires a QWB session for browser APIs while HTTP and stdio MCP keep using a separate token', { timeout: 20_000 }, async () => {
 	const proxy = await startProxy()
-	const { port, origin, requests } = proxy
+	const { port, origin, requests, syncRequests } = proxy
 	const httpClient = new Client({ name: 'qwb-http-fixture', version: '1.0.0' })
 	const stdioClient = new Client({ name: 'qwb-stdio-fixture', version: '1.0.0' })
 	try {
@@ -131,6 +157,8 @@ test('requires a QWB session for browser APIs while HTTP and stdio MCP keep usin
 		expect(await session.json()).toBeNull()
 		expect((await fetch(torrentsUrl)).status).toBe(401)
 		expect((await fetch(libraryUrl, { headers: bearer })).status).toBe(401)
+		const monitoringUrl = `${origin}/api/monitoring/v1`
+		expect((await fetch(monitoringUrl)).status).toBe(401)
 		expect((await fetch(`${origin}/api/v2/auth/login`, { method: 'POST' })).status).toBe(404)
 		expect(requests).toEqual([])
 
@@ -145,11 +173,44 @@ test('requires a QWB session for browser APIs while HTTP and stdio MCP keep usin
 			.map((value) => value.split(';', 1)[0])
 			.join('; ')
 		expect(Cookie).toBeTruthy()
+		await expect.poll(() => syncRequests.length).toBe(1)
+		expect((await fetch(monitoringUrl, { headers: { Cookie } })).status).toBe(200)
+		expect(syncRequests).toHaveLength(1)
 		const torrentResponse = await fetch(torrentsUrl, { headers: { Cookie } })
 		expect(torrentResponse.status).toBe(200)
 		expect(torrentResponse.headers.get('set-cookie')).toBeNull()
+		await expect.poll(() => syncRequests.length, { timeout: 5000 }).toBeGreaterThan(1)
 		expect(requests).toEqual([{ authorization: `Bearer ${qbtToken}`, cookie: undefined }])
 		expect((await fetch(libraryUrl, { headers: { Cookie } })).status).toBe(200)
+		const syncUrl = `${origin}/api/v2/sync/maindata`
+		const fetchSync = async (rid: number) => {
+			const response = await fetch(`${syncUrl}?rid=${rid}`, { headers: { Cookie } })
+			expect(response.status).toBe(200)
+			return response.json()
+		}
+		const initialSync = await fetchSync(0)
+		expect(initialSync).toMatchObject({ full_update: true, torrents: { fixture: { state: 'uploading' } } })
+		const cached = await Promise.all([fetchSync(initialSync.rid), fetchSync(initialSync.rid), fetchSync(0)])
+		expect(cached[0]).not.toHaveProperty('full_update')
+		expect(cached[0].rid).toBe(initialSync.rid)
+		expect(cached[2]).toMatchObject({ full_update: true, torrents: { fixture: { name: 'Example transfer' } } })
+		expect(syncRequests[0]).toEqual({ rid: '0', authorization: `Bearer ${qbtToken}`, cookie: undefined })
+		expect(syncRequests.map(({ rid }) => rid)).toEqual(syncRequests.map((_, index) => String(index)))
+		const monitoring = await fetch(`${monitoringUrl}?period=hour`, { headers: { Cookie } })
+		expect(monitoring.status).toBe(200)
+		expect(await monitoring.json()).toMatchObject({
+			period: 'hour',
+			connection: { connected: true },
+			current: { totalTorrents: 1, errorTorrents: 0, states: { uploading: 1 } },
+			buckets: expect.arrayContaining([
+				expect.objectContaining({
+					downloadSpeed: { minimum: 4000, average: 4000, maximum: 4000 },
+					uploadSpeed: { minimum: 1500, average: 1500, maximum: 1500 },
+				}),
+			]),
+			unassociated: null,
+		})
+		expect((await fetch(`${monitoringUrl}?period=year`, { headers: { Cookie } })).status).toBe(400)
 		expect((await fetch(torrentsUrl, { headers: { Cookie, Origin: 'https://other.invalid' } })).status).toBe(403)
 		expect((await fetch(mcpUrl, { headers: { Cookie } })).status).toBe(401)
 

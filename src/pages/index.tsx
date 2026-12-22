@@ -16,6 +16,7 @@ import type { TorrentTableGroup } from '@/components/torrentTable/groupCrossSeed
 import { sortAndFilterTorrents } from '@/components/torrentTable/sortAndFilterTorrents'
 import { TorrentTableTop } from '@/components/torrentTable/top/TorrentTableTop'
 import { TORRENT_TABLE_COLUMNS } from '@/components/torrentTable/torrentColumns'
+import type { TorrentStatusCounts } from '@/components/torrentTable/torrentStatus'
 import type { TrackerAlertCounts, TrackerAlertFilter } from '@/components/torrentTable/trackerAlerts'
 
 import { usePersistentState } from '@/hooks/usePersistentState'
@@ -84,11 +85,12 @@ export function IndexPage() {
 	const [trackers, setTrackers] = useState<Record<string, { total: number }>>({})
 	const [trackerFilter, setTrackerFilter] = useState<Selection>('all')
 	const [trackerAlertFilter, setTrackerAlertFilter] = useState<TrackerAlertFilter>('all')
-	const [{ torrents, trackerAlertCounts, loaded }, setTorrentSnapshot] = useState<{
+	const [{ torrents, statusCounts, trackerAlertCounts, loaded }, setTorrentSnapshot] = useState<{
 		torrents: QBittorrentTorrent[]
+		statusCounts: TorrentStatusCounts
 		trackerAlertCounts: TrackerAlertCounts
 		loaded: boolean
-	}>({ torrents: [], trackerAlertCounts: { any: 0, error: 0, warning: 0 }, loaded: false })
+	}>({ torrents: [], statusCounts: { all: 0, active: 0 }, trackerAlertCounts: { any: 0, error: 0, warning: 0 }, loaded: false })
 	const [categories, setCategories] = useState<Record<string, { total: number }>>({})
 	const [categoryFilter, setCategoryFilter] = useState<Selection>(new Set(['all']))
 	const [tags, setTags] = useState<Record<string, { total: number }>>({})
@@ -273,8 +275,8 @@ export function IndexPage() {
 			if (!updatedMaindata) {
 				return
 			}
-			const { torrents, trackerAlertCounts, trackers, categories, tags, serverState } = mergeMaindata(updatedMaindata)
-			setTorrentSnapshot({ torrents, trackerAlertCounts, loaded: true })
+			const { torrents, statusCounts, trackerAlertCounts, trackers, categories, tags, serverState } = mergeMaindata(updatedMaindata)
+			setTorrentSnapshot({ torrents, statusCounts, trackerAlertCounts, loaded: true })
 			setCategories(categories)
 			setTags(tags)
 			setTrackers(trackers)
@@ -411,6 +413,7 @@ export function IndexPage() {
 						serverUploadSessionTotal={serverState.up_info_data || 0}
 						serverUploadSpeed={serverState.up_info_speed || 0}
 						showBottomPanel={showBottomPanel}
+						statusCounts={statusCounts}
 						statusFilter={statusFilter}
 						trackerAlertCounts={trackerAlertCounts}
 						trackerAlertFilter={trackerAlertFilter}

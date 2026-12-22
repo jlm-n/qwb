@@ -2,6 +2,7 @@ import { TorrentAddButton } from '@/components/TorrentAddButton'
 import { TorrentStatusDropdown } from '@/components/TorrentStatusDropdown'
 import { PageSearch } from '@/components/library/LibraryLayout'
 import { TorrentContextMenu } from '@/components/torrentContextMenu/TorrentContextMenu'
+import type { TorrentStatusCounts } from '@/components/torrentTable/torrentStatus'
 import type { TrackerAlertCounts, TrackerAlertFilter } from '@/components/torrentTable/trackerAlerts'
 import type { QBittorrentTorrent } from '@/types/QBittorrentTorrent'
 import { ButtonGroup, type Selection } from '@heroui/react'
@@ -43,6 +44,7 @@ export function TorrentTableTop({
 	serverUploadSessionTotal,
 	serverUploadSpeed,
 	showBottomPanel,
+	statusCounts,
 	statusFilter,
 	trackerAlertCounts,
 	trackerAlertFilter,
@@ -72,6 +74,7 @@ export function TorrentTableTop({
 	serverUploadSessionTotal: number
 	serverUploadSpeed: number
 	showBottomPanel: boolean
+	statusCounts: TorrentStatusCounts
 	statusFilter: Selection
 	trackerAlertCounts: TrackerAlertCounts
 	trackerAlertFilter: TrackerAlertFilter
@@ -113,7 +116,7 @@ export function TorrentTableTop({
 				<span className="flex gap-2 w-fit items-center">
 					<TorrentContextMenu torrentHashes={selectedTorrentHashes} torrents={torrents} tags={Object.keys(tags)} />
 					<ButtonGroup>
-						<TorrentStatusDropdown statusFilter={statusFilter} setStatusFilter={onStatusFilterChange} />
+						<TorrentStatusDropdown counts={statusCounts} statusFilter={statusFilter} setStatusFilter={onStatusFilterChange} />
 						<TrackersDropdown trackers={trackers} trackerFilter={trackerFilter} onTrackerFilterChange={onTrackerFilterChange} />
 						<TrackerAlertsDropdown
 							counts={trackerAlertCounts}

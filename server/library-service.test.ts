@@ -102,6 +102,7 @@ it('publishes readable files, retains unreadable paths as stale, and recovers af
 		service.start()
 		expect(request<LibraryStatus>('/status')).toMatchObject({ scanning: false, lastScanAt: oldTimestamp })
 		expect(request<LibraryStatus>('/status').refreshes?.filesystem).toMatchObject({ lastRefreshedAt: oldTimestamp, stale: true })
+		expect(service.unassociatedTotals()).toBeNull()
 		expect(fetch).not.toHaveBeenCalled()
 		expect(request<LibraryFilePage>('/files?type=subtitle&q=CACHED').files).toMatchObject([
 			{ path: 'Cached subtitle.srt', association: 'unassociated', stale: false },
@@ -114,6 +115,7 @@ it('publishes readable files, retains unreadable paths as stale, and recovers af
 		await waitForScan()
 		expect(request<LibraryStatus>('/status').roots[0]).toMatchObject({ stale: false, unreadablePaths: ['Blocked'] })
 		expect(request<LibraryFilePage>('/files?association=unassociated').files.map((file) => file.path)).toEqual(['Readable.mkv'])
+		expect(service.unassociatedTotals()).toMatchObject({ bytes: 5, fileCount: 1, stale: true })
 		expect(request<LibraryFilePage>('/files?root=tvshows&type=video&q=READABLE&sort=size&direction=desc').total).toBe(1)
 		expect(request<LibraryFilePage>('/files?root=movies&sort=modified&direction=asc').total).toBe(0)
 		expect(request<LibraryFilePage>('/files?type=subtitle').total).toBe(0)
@@ -133,6 +135,7 @@ it('publishes readable files, retains unreadable paths as stale, and recovers af
 			{ path: 'New.mkv', stale: false, association: 'unassociated' },
 		])
 		expect(request<LibraryStatus>('/status').torrentInventory).toBe('ready')
+		expect(service.unassociatedTotals()).toMatchObject({ bytes: 3, fileCount: 1, stale: true })
 
 		blocked = false
 		request('/scans', 'POST')
@@ -140,6 +143,7 @@ it('publishes readable files, retains unreadable paths as stale, and recovers af
 		expect(request<LibraryStatus>('/status').roots[0].unreadablePaths).toBeUndefined()
 		expect(request<LibraryFilePage>('/files?association=unknown').total).toBe(0)
 		expect(request<LibraryFilePage>('/files?association=unassociated').total).toBe(2)
+		expect(service.unassociatedTotals()).toMatchObject({ bytes: 10, fileCount: 2, stale: false })
 	} finally {
 		await service.close()
 		vi.unstubAllGlobals()

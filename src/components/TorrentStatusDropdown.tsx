@@ -5,6 +5,7 @@ import { IconCaretDownFilled } from '@tabler/icons-react'
 import { memo } from 'react'
 import type { ReactNode } from 'react'
 import { QBittorrentStateIcon } from './icons/QBittorrentStateIcon.tsx'
+import type { TorrentStatusCounts } from './torrentTable/torrentStatus.ts'
 
 interface StatusSectionDefinition {
 	label: string
@@ -76,9 +77,11 @@ const items: StatusSection[] = [
 
 export const TorrentStatusDropdown = memo(
 	({
+		counts,
 		statusFilter,
 		setStatusFilter,
 	}: {
+		counts: TorrentStatusCounts
 		statusFilter: Selection
 		setStatusFilter: (statusFilter: Selection) => void
 	}) => (
@@ -104,7 +107,7 @@ export const TorrentStatusDropdown = memo(
 					>
 						{section.map((item) => (
 							<DropdownItem key={item.value} startContent={item.icon}>
-								{item.label}
+								{`${item.label} (${counts[item.value] ?? 0})`}
 							</DropdownItem>
 						))}
 					</DropdownSection>

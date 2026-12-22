@@ -1,17 +1,8 @@
-# Vite & NextUI Template
+# QWB
 
-This is a template for creating applications using Vite and NextUI (v2).
+QWB is a lightweight alternative to running Radarr, Sonarr, and Prowlarr together when you want to choose your releases. One self-hosted service connects to qBittorrent and handles the movie and TV library, tracker searches, downloads, and cross-seed verification.
 
-[Try it on CodeSandbox](https://githubbox.com/nextui-org/vite-template)
-
-## Technologies Used
-
-- [Vite](https://vitejs.dev/guide/)
-- [NextUI](https://nextui.org)
-- [Tailwind CSS](https://tailwindcss.com)
-- [Tailwind Variants](https://tailwind-variants.org)
-- [TypeScript](https://www.typescriptlang.org)
-- [Framer Motion](https://www.framer.com/motion)
+[Installation and user guides](docs/site/guides/install.md) · [Monitoring](docs/site/guides/monitoring.md) · [Unraid template](tools/unraid.xml) · [How QWB compares with the *arr stack](docs/site/guides/alternative-arr.md) · [Comparison with qui](docs/site/guides/comparatif.md) · [Documentation website development](docs/documentation.md)
 
 ## How to Use
 
@@ -124,11 +115,11 @@ For individual episodes, **Preview** shows the library destination and file layo
 
 ### Cross-seed an existing torrent
 
-1. Select a completed torrent in **Torrents**, open its actions menu, and choose **Cross-seed search**. You can also open **Cross-seed** from the **QWB** menu and select **Find candidates**. QWB groups completed copies with the same name and compatible sizes, skips trackers already used by the group, and sends matched provider IDs to trackers that support them. If a release has several copies, choose the source copy whose files and save path you want to reuse.
+1. Open **Cross-seed** from the **QWB** menu and select **Find candidates** for a completed torrent. QWB groups completed copies with the same name and compatible sizes, skips trackers already used by the group, and sends matched provider IDs to trackers that support them. If a release has several copies, choose the source copy whose files and save path you want to reuse.
 2. Select **Preview** on a candidate to review the original torrent's save path and the files that will be reused. QWB checks that the file paths and sizes match before it offers **Recheck and seed**.
 3. Confirm to add the candidate stopped. qBittorrent rechecks the files in place and starts the candidate only after every file passes. QWB continues checking the result if you close the dialog. A failed verification leaves the candidate stopped.
 
-Cross-seeding uses paths reported by qBittorrent, including save paths outside the library mounts. QWB checks qBittorrent's incomplete-file and preallocation settings before submitting a cross-seed because those settings can rename or resize shared files.
+Cross-seeding uses paths reported by qBittorrent, including save paths outside the library mounts. QWB verifies that preallocation is disabled before submitting a cross-seed because it can resize shared files.
 
 In the Torrents table, **Group copies** collapses same-name completed torrents. Expand the copies to select and manage each torrent individually. Torrent links in the Library open the exact copy in Torrents.
 
@@ -138,4 +129,4 @@ Open **Add history** from the **QWB** menu to view confirmed media downloads and
 
 ## License
 
-Licensed under the [MIT license](https://github.com/nextui-org/vite-template/blob/main/LICENSE).
+Licensed under the [MIT license](LICENSE).

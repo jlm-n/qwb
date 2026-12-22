@@ -13,10 +13,14 @@ const librarySections = [
 	{ label: 'Movies', path: '/library/movies' },
 	{ label: 'Calendar', path: '/library/calendar' },
 	{ label: 'Watchlist', path: '/library/watchlist' },
+]
+const libraryTools = [
 	{ label: 'Cross-seed', path: '/library/cross-seed' },
 	{ label: 'Add history', path: '/library/add-history' },
 ]
+const libraryViews = [...librarySections, ...libraryTools]
 const torrentSection = { label: 'Torrents', path: '/' }
+const monitoringSection = { label: 'Monitoring', path: '/monitoring' }
 const librarySection = { label: 'Library', path: '/library' }
 const aboutSection = { label: 'About', path: '/about' }
 const accountSection = { label: 'Account', path: '/account' }
@@ -50,11 +54,16 @@ function LibraryHeader({
 	refreshMenu?: ReactNode
 	setSearchTarget: (target: HTMLDivElement | null) => void
 }) {
-	const links = [torrentSection, ...(libraryAvailable ? librarySections : [librarySection]), aboutSection, accountSection]
+	const groups = [
+		{ label: 'qBittorrent', links: [torrentSection, monitoringSection] },
+		{ label: 'Media library', links: libraryAvailable ? librarySections : [librarySection] },
+		...(libraryAvailable ? [{ label: 'Torrent tools', links: libraryTools }] : []),
+		{ label: 'QWB', links: [accountSection, aboutSection] },
+	]
 	return (
 		<header className="relative z-30 flex shrink-0 items-start gap-2 border-b border-divider bg-content1 px-3 py-2 text-small">
 			{title && <h1 className="sr-only">{title}</h1>}
-			<PageNavigation links={links} />
+			<PageNavigation groups={groups} />
 			<div ref={setSearchTarget} className={`min-w-0 flex-1 empty:hidden ${isLibraryPage ? 'max-w-sm' : ''}`} />
 			{refreshMenu}
 		</header>
@@ -62,7 +71,7 @@ function LibraryHeader({
 }
 
 function getPageTitle(pathname: string, isLibraryPage: boolean) {
-	const section = librarySections.find(({ path }) => pathname === path || pathname.startsWith(`${path}/`))
+	const section = libraryViews.find(({ path }) => pathname === path || pathname.startsWith(`${path}/`))
 	return section?.label ?? (isLibraryPage ? 'Library' : 'Torrents')
 }
 
@@ -80,15 +89,16 @@ export function LibraryLayout() {
 	const { pathname } = useLocation()
 	const isLibraryPage = Boolean(useMatch('/library/*'))
 	const pagePath = pathname.replace(trailingSlashes, '').toLowerCase()
-	const isLibraryTablePage = librarySections.some(({ path }) => path === pagePath)
+	const isLibraryTablePage = libraryViews.some(({ path }) => path === pagePath)
 	const isAboutPage = Boolean(useMatch(aboutSection.path))
 	const isAccountPage = Boolean(useMatch(accountSection.path))
+	const isMonitoringPage = Boolean(useMatch(monitoringSection.path))
 	const isTvShowDetail = Boolean(useMatch('/library/tv/:key'))
 	const isMovieDetail = Boolean(useMatch('/library/movies/:key'))
 	const [searchTarget, setSearchTarget] = useState<HTMLDivElement | null>(null)
 	const { status, revision, readError, actions, refresh, retry } = useLibraryConnection(isLibraryPage)
 	const context = { ...getCapabilities(status), revision, searchTarget } satisfies LibraryOutletContext
-	const hasContentHeading = isAboutPage || isAccountPage || isTvShowDetail || isMovieDetail
+	const hasContentHeading = isAboutPage || isAccountPage || isMonitoringPage || isTvShowDetail || isMovieDetail
 	const pageTitle = hasContentHeading ? undefined : getPageTitle(pathname, isLibraryPage)
 
 	return (
@@ -102,7 +112,7 @@ export function LibraryLayout() {
 			/>
 			<main
 				data-library-root-table={isLibraryTablePage ? '' : undefined}
-				className={`min-h-0 flex-1 ${isLibraryPage || isAboutPage || isAccountPage ? 'overflow-auto' : ''} ${isLibraryTablePage ? 'flex flex-col' : ''}`}
+				className={`min-h-0 flex-1 ${isLibraryPage || isAboutPage || isAccountPage || isMonitoringPage ? 'overflow-auto' : ''} ${isLibraryTablePage ? 'flex flex-col' : ''}`}
 			>
 				{isLibraryPage && status && readError && (
 					<p role="alert" className="border-b border-divider bg-warning-50 px-3 py-2 text-small text-warning-700">

@@ -77,6 +77,8 @@ test('puts the logo menu and page search in the header and updates them across r
 	expect(screen.queryByRole('region', { name: 'Library refresh actions' })).toBeNull()
 	fireEvent.click(logo)
 	const navigation = header.getByRole('navigation', { name: 'QWB views' })
+	const torrentGroup = within(navigation).getByRole('region', { name: 'qBittorrent' })
+	expect(within(torrentGroup).getByRole('link', { name: 'Monitoring' }).getAttribute('href')).toBe('/monitoring')
 	const files = await within(navigation).findByRole('link', { name: 'Files' })
 	expect(await screen.findAllByRole('heading', { level: 1 })).toHaveLength(1)
 	expect(within(screen.getByRole('main')).getByRole('heading', { name: 'Fixture Film (2026)', level: 1 })).toBeTruthy()

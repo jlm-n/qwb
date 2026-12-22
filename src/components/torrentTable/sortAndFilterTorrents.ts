@@ -4,6 +4,7 @@ import type { Selection, SortDescriptor } from '@heroui/table'
 import type { Key } from 'react'
 import { type TorrentTableGroup, groupCrossSeeds } from './groupCrossSeeds.ts'
 import { normalizeForSearch } from './normalizeTorrentName.ts'
+import { ACTIVE_TORRENT_STATES } from './torrentStatus.ts'
 import { type TrackerAlertFilter, hasTrackerError } from './trackerAlerts.ts'
 
 function torrentNameSearch(query: string) {
@@ -36,19 +37,7 @@ function torrentMatchesStatus(torrent: QBittorrentTorrent, statusFilter: Key[] |
 	}
 
 	if (statusFilter.includes('active')) {
-		return [
-			'downloading',
-			'forcedDL',
-			'forcedUP',
-			'metaDL',
-			'uploading',
-			'allocating',
-			'checkingDL',
-			'checkingUP',
-			'checkingResumeData',
-			'metaDL',
-			'moving',
-		].includes(torrent.state)
+		return ACTIVE_TORRENT_STATES.has(torrent.state)
 	}
 	return statusFilter.includes(torrent.state)
 }

@@ -1,5 +1,6 @@
 import { normalizeForSearch } from '@/components/torrentTable/normalizeTorrentName'
 import { normalizeTorrentPriority } from '@/components/torrentTable/normalizeTorrentPriority'
+import { ACTIVE_TORRENT_STATES, type TorrentStatusCounts } from '@/components/torrentTable/torrentStatus'
 import { type TrackerAlertCounts, hasTrackerError } from '@/components/torrentTable/trackerAlerts'
 import type { QBittorrentMaindata } from '@/types/QBittorrentMaindata'
 import type { QBittorrentServerState } from '@/types/QBittorrentServerState'
@@ -15,6 +16,7 @@ interface ProcessedData {
 	serverState: QBittorrentServerState
 	torrents: QBittorrentTorrent[]
 	trackers: QBittorrentTrackers
+	statusCounts: TorrentStatusCounts
 	trackerAlertCounts: TrackerAlertCounts
 	categories: QBittorrentCategories
 	tags: QBittorrentTags
@@ -83,16 +85,21 @@ function initializeTagsAndCategories(tags: QBittorrentTags, categories: QBittorr
 
 function computeStats(torrents: QBittorrentTorrent[]): {
 	trackers: QBittorrentTrackers
+	statusCounts: TorrentStatusCounts
 	trackerAlertCounts: TrackerAlertCounts
 	tags: QBittorrentTags
 	categories: QBittorrentCategories
 } {
 	const trackers: QBittorrentTrackers = {}
+	const statusCounts: TorrentStatusCounts = { all: torrents.length, active: 0 }
 	const trackerAlertCounts: TrackerAlertCounts = { any: 0, error: 0, warning: 0 }
 	const tags: QBittorrentTags = {}
 	const categories: QBittorrentCategories = {}
 
 	for (const torrent of torrents) {
+		statusCounts[torrent.state] = (statusCounts[torrent.state] ?? 0) + 1
+		statusCounts.active += Number(ACTIVE_TORRENT_STATES.has(torrent.state))
+
 		const hasError = hasTrackerError(torrent)
 		const hasWarning = Boolean(torrent.has_tracker_warning)
 		trackerAlertCounts.error += Number(hasError)
@@ -118,7 +125,7 @@ function computeStats(torrents: QBittorrentTorrent[]): {
 		}
 	}
 
-	return { trackers, trackerAlertCounts, tags, categories }
+	return { trackers, statusCounts, trackerAlertCounts, tags, categories }
 }
 
 function mergeMaindata(
@@ -137,12 +144,13 @@ function mergeMaindata(
 
 	// Compute statistics
 	const torrents = Array.from(TORRENTS.values())
-	const { trackers, trackerAlertCounts, tags, categories } = computeStats(torrents)
+	const { trackers, statusCounts, trackerAlertCounts, tags, categories } = computeStats(torrents)
 
 	return {
 		serverState: Object.assign(serverState, maindata.server_state || {}),
 		torrents,
 		trackers,
+		statusCounts,
 		trackerAlertCounts,
 		categories: Object.assign(CATEGORIES, categories),
 		tags: Object.assign(TAGS, tags),

@@ -9,6 +9,7 @@ import { LibraryCrossSeedPage } from '@/pages/library-cross-seed'
 import { LibraryFilesPage } from '@/pages/library-files'
 import { LibraryMediaPage, LibraryMediaTitlePage } from '@/pages/library-media'
 import { LibraryWatchlistPage } from '@/pages/library-watchlist'
+import { MonitoringPage } from '@/pages/monitoring'
 import { Navigate, Route, Routes } from 'react-router-dom'
 
 function App() {
@@ -19,6 +20,7 @@ function App() {
 			<Route element={<RequireSession />}>
 				<Route element={<LibraryLayout />}>
 					<Route element={<IndexPage />} path="/" />
+					<Route element={<MonitoringPage />} path="/monitoring" />
 					<Route element={<AboutPage />} path="/about" />
 					<Route element={<AccountPage />} path="/account" />
 					<Route element={<Navigate to="/library/files" replace={true} />} path="/library" />

@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Container version="2">
+    <Name>QWB</Name>
+    <Repository>ghcr.io/jlm-n/qwb:latest</Repository>
+    <Registry>https://github.com/jlm-n/qwb/pkgs/container/qwb</Registry>
+    <Network>bridge</Network>
+    <MyIP/>
+    <Shell>sh</Shell>
+    <Privileged>false</Privileged>
+    <Support>https://github.com/jlm-n/qwb/issues</Support>
+    <Project>https://github.com/jlm-n/qwb</Project>
+    <Overview>Manage qBittorrent, local movies and TV shows, and tracker searches from one self-hosted web app.</Overview>
+    <Category/>
+    <WebUI>http://[IP]:[PORT:5173]</WebUI>
+    <TemplateURL/>
+    <Icon>https://raw.githubusercontent.com/jlm-n/qwb/main/public/qwb-icon.png</Icon>
+    <ExtraParams/>
+    <PostArgs/>
+    <CPUset/>
+    <DateInstalled></DateInstalled>
+    <DonateText/>
+    <DonateLink/>
+    <Requires/>
+    <Config Name="Appdata" Target="/data" Default="/mnt/user/appdata/qwb" Mode="rw" Description="Host directory for the library and authentication databases. Reuse your existing appdata path when migrating." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/qwb</Config>
+    <Config Name="WebUI port" Target="5173" Default="5173" Mode="tcp" Description="Change the host port if needed. Keep container port 5173 and update QWB_ORIGIN to match the browser URL." Type="Port" Display="always" Required="false" Mask="false">5173</Config>
+    <Config Name="QWB_ORIGIN" Target="QWB_ORIGIN" Default="" Mode="" Description="Exact QWB browser origin, such as http://unraid:5173 or https://qwb.example.net. Use HTTPS for passkeys on the network." Type="Variable" Display="always" Required="true" Mask="false"/>
+    <Config Name="QBITTORRENT_INSTANCE_URL" Target="QBITTORRENT_INSTANCE_URL" Default="" Mode="" Description="qBittorrent WebUI URL reachable from QWB, such as http://qbittorrent:8080 on a shared Docker network." Type="Variable" Display="always" Required="true" Mask="false"/>
+    <Config Name="QBITTORRENT_API_TOKEN" Target="QBITTORRENT_API_TOKEN" Default="" Mode="" Description="API token from qBittorrent 5.2 or newer." Type="Variable" Display="always" Required="true" Mask="true"/>
+    <Config Name="BETTER_AUTH_SECRET" Target="BETTER_AUTH_SECRET" Default="" Mode="" Description="Generate a fresh secret with openssl rand -hex 32. Keep the existing secret when reusing an auth database." Type="Variable" Display="always" Required="true" Mask="true"/>
+    <Config Name="QWB_ADMIN_USERNAME" Target="QWB_ADMIN_USERNAME" Default="qwb-admin" Mode="" Description="Administrator username used only to initialize a fresh auth database." Type="Variable" Display="always" Required="false" Mask="false">qwb-admin</Config>
+    <Config Name="QWB_ADMIN_PASSWORD" Target="QWB_ADMIN_PASSWORD" Default="" Mode="" Description="Required only when initializing a fresh auth database. Use 12 to 128 characters." Type="Variable" Display="always" Required="false" Mask="true"/>
+    <Config Name="QWB_LIBRARY_ENABLED" Target="QWB_LIBRARY_ENABLED" Default="0" Mode="" Description="Set to 1 after configuring the movie or TV share to enable the library." Type="Variable" Display="always" Required="false" Mask="false">0</Config>
+    <Config Name="Movies" Target="/movies" Default="" Mode="ro" Description="Select the host movie share. Switch to read/write only to allow QWB to delete files from this share." Type="Path" Display="always" Required="false" Mask="false"/>
+    <Config Name="TV shows" Target="/tvshows" Default="" Mode="ro" Description="Select the host TV share. Switch to read/write only to allow QWB to delete files from this share." Type="Path" Display="always" Required="false" Mask="false"/>
+    <Config Name="QWB_BIND_HOST" Target="QWB_BIND_HOST" Default="0.0.0.0" Mode="" Description="Keep this binding inside the container for Bridge networking." Type="Variable" Display="advanced" Required="false" Mask="false">0.0.0.0</Config>
+    <Config Name="QWB_LIBRARY_DATABASE" Target="QWB_LIBRARY_DATABASE" Default="/data/inventory.sqlite" Mode="" Description="Path to the library SQLite database inside the container." Type="Variable" Display="advanced" Required="false" Mask="false">/data/inventory.sqlite</Config>
+    <Config Name="QWB_AUTH_DATABASE" Target="QWB_AUTH_DATABASE" Default="/data/auth.sqlite" Mode="" Description="Path to the Better Auth SQLite database inside the container." Type="Variable" Display="advanced" Required="false" Mask="false">/data/auth.sqlite</Config>
+    <Config Name="QWB_MONITORING_MOUNTS" Target="QWB_MONITORING_MOUNTS" Default="" Mode="" Description="Optional JSON array of labeled mount paths, for example [{&quot;label&quot;:&quot;Downloads&quot;,&quot;path&quot;:&quot;/downloads&quot;}]. Mount each path in QWB separately." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+    <Config Name="QWB_QBITTORRENT_POLL_INTERVAL_SECONDS" Target="QWB_QBITTORRENT_POLL_INTERVAL_SECONDS" Default="1" Mode="" Description="Seconds between qBittorrent polls while the proxy is active." Type="Variable" Display="advanced" Required="false" Mask="false">1</Config>
+    <Config Name="QWB_QBITTORRENT_IDLE_POLL_INTERVAL_SECONDS" Target="QWB_QBITTORRENT_IDLE_POLL_INTERVAL_SECONDS" Default="60" Mode="" Description="Seconds between qBittorrent polls when the proxy is idle." Type="Variable" Display="advanced" Required="false" Mask="false">60</Config>
+    <Config Name="QWB_QBITTORRENT_ACTIVE_WINDOW_SECONDS" Target="QWB_QBITTORRENT_ACTIVE_WINDOW_SECONDS" Default="30" Mode="" Description="Seconds to keep active polling after an authenticated qBittorrent proxy request." Type="Variable" Display="advanced" Required="false" Mask="false">30</Config>
+    <Config Name="QWB_LIBRARY_TVSHOWS_QBITTORRENT_PATH" Target="QWB_LIBRARY_TVSHOWS_QBITTORRENT_PATH" Default="" Mode="" Description="TV share path as seen by qBittorrent if different from /tvshows." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+    <Config Name="QWB_LIBRARY_MOVIES_QBITTORRENT_PATH" Target="QWB_LIBRARY_MOVIES_QBITTORRENT_PATH" Default="" Mode="" Description="Movie share path as seen by qBittorrent if different from /movies." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+    <Config Name="TMDB_ACCESS_TOKEN" Target="TMDB_ACCESS_TOKEN" Default="" Mode="" Description="TMDB API Read Access Token for movie metadata." Type="Variable" Display="advanced" Required="false" Mask="true"/>
+    <Config Name="TVDB_API_KEY" Target="TVDB_API_KEY" Default="" Mode="" Description="TheTVDB API key for TV metadata and episode air dates." Type="Variable" Display="advanced" Required="false" Mask="true"/>
+    <Config Name="TVDB_PIN" Target="TVDB_PIN" Default="" Mode="" Description="TheTVDB subscriber PIN when required for your API access." Type="Variable" Display="advanced" Required="false" Mask="true"/>
+    <Config Name="QWB_AITHER_TOKEN" Target="QWB_AITHER_TOKEN" Default="" Mode="" Description="Aither API token." Type="Variable" Display="advanced" Required="false" Mask="true"/>
+    <Config Name="QWB_BLUTOPIA_TOKEN" Target="QWB_BLUTOPIA_TOKEN" Default="" Mode="" Description="Blutopia API token." Type="Variable" Display="advanced" Required="false" Mask="true"/>
+    <Config Name="QWB_HAWK_UNO_TOKEN" Target="QWB_HAWK_UNO_TOKEN" Default="" Mode="" Description="Hawk Uno API token." Type="Variable" Display="advanced" Required="false" Mask="true"/>
+    <Config Name="QWB_C411_TOKEN" Target="QWB_C411_TOKEN" Default="" Mode="" Description="C411 API key with Torznab access." Type="Variable" Display="advanced" Required="false" Mask="true"/>
+    <Config Name="QWB_ANIMEZ_USERNAME" Target="QWB_ANIMEZ_USERNAME" Default="" Mode="" Description="AnimeZ username or email." Type="Variable" Display="advanced" Required="false" Mask="true"/>
+    <Config Name="QWB_ANIMEZ_PASSWORD" Target="QWB_ANIMEZ_PASSWORD" Default="" Mode="" Description="AnimeZ password." Type="Variable" Display="advanced" Required="false" Mask="true"/>
+    <Config Name="QWB_ANIMEZ_PID" Target="QWB_ANIMEZ_PID" Default="" Mode="" Description="AnimeZ Personal ID from Passkey settings." Type="Variable" Display="advanced" Required="false" Mask="true"/>
+    <Config Name="QWB_LIBRARY_SCAN_INTERVAL_SECONDS" Target="QWB_LIBRARY_SCAN_INTERVAL_SECONDS" Default="300" Mode="" Description="Torrent inventory refresh interval in seconds. Use 0 for manual refresh." Type="Variable" Display="advanced" Required="false" Mask="false">300</Config>
+    <Config Name="QWB_LIBRARY_TVSHOWS_SCAN_INTERVAL_SECONDS" Target="QWB_LIBRARY_TVSHOWS_SCAN_INTERVAL_SECONDS" Default="3600" Mode="" Description="TV filesystem refresh interval in seconds. Use 0 for manual refresh." Type="Variable" Display="advanced" Required="false" Mask="false">3600</Config>
+    <Config Name="QWB_LIBRARY_MOVIES_SCAN_INTERVAL_SECONDS" Target="QWB_LIBRARY_MOVIES_SCAN_INTERVAL_SECONDS" Default="3600" Mode="" Description="Movie filesystem refresh interval in seconds. Use 0 for manual refresh." Type="Variable" Display="advanced" Required="false" Mask="false">3600</Config>
+    <Config Name="QWB_LIBRARY_TVDB_REFRESH_INTERVAL_SECONDS" Target="QWB_LIBRARY_TVDB_REFRESH_INTERVAL_SECONDS" Default="86400" Mode="" Description="TVDB metadata refresh interval in seconds. Use 0 for manual refresh." Type="Variable" Display="advanced" Required="false" Mask="false">86400</Config>
+    <Config Name="QWB_LIBRARY_TMDB_REFRESH_INTERVAL_SECONDS" Target="QWB_LIBRARY_TMDB_REFRESH_INTERVAL_SECONDS" Default="86400" Mode="" Description="TMDB metadata refresh interval in seconds. Use 0 for manual refresh." Type="Variable" Display="advanced" Required="false" Mask="false">86400</Config>
+    <Config Name="QWB_MCP_HTTP_TOKEN" Target="QWB_MCP_HTTP_TOKEN" Default="" Mode="" Description="Optional bearer token for the /mcp endpoint. Leave blank to disable HTTP MCP." Type="Variable" Display="advanced" Required="false" Mask="true"/>
+    <Config Name="PUID" Target="PUID" Default="99" Mode="" Description="User ID for the QWB server. Match your appdata and media permissions." Type="Variable" Display="advanced" Required="false" Mask="false">99</Config>
+    <Config Name="PGID" Target="PGID" Default="100" Mode="" Description="Group ID for the QWB server. Match your appdata and media permissions." Type="Variable" Display="advanced" Required="false" Mask="false">100</Config>
+    <TailscaleStateDir/>
+</Container>

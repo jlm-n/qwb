@@ -62,6 +62,7 @@ ENV NODE_ENV=production \
     QWB_BIND_HOST=0.0.0.0 \
     QWB_PORT=5173 \
     QWB_LIBRARY_DATABASE=/data/inventory.sqlite \
+    QWB_MONITORING_DATABASE=/data/monitoring.sqlite \
     QWB_AUTH_DATABASE=/data/auth.sqlite
 COPY package.json LICENSE ./
 COPY --from=production-dependencies /app/node_modules ./node_modules

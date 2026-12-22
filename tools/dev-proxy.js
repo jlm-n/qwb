@@ -6,11 +6,22 @@ import { config } from 'dotenv';
 import express from 'express';
 import { createProxyMiddleware } from 'http-proxy-middleware';
 import { createQwbAuthentication } from '../server/auth.ts';
+import { createMonitoring } from '../server/monitoring.ts';
+import { QbittorrentLiveError, createQbittorrentLive } from '../server/qbittorrent-live.ts';
 
 const loopback = '127.0.0.1';
 const ipv6Loopback = '::1';
 const staticMode = process.argv.includes('--static');
 const internalMcpHeader = 'x-qwb-mcp-internal';
+
+function readSeconds(name, defaultSeconds) {
+  const seconds = Number(process.env[name]?.trim() || defaultSeconds);
+  const milliseconds = seconds * 1000;
+  if (!Number.isInteger(seconds) || seconds < 1 || milliseconds > 2147483647) {
+    throw new Error(`${name} must be a positive number of whole seconds within the timer limit.`);
+  }
+  return milliseconds;
+}
 
 function authorizeInternalMcp(req, internalMcpToken) {
   const internalHeader = req.get(internalMcpHeader);
@@ -68,6 +79,9 @@ async function startServer() {
   }
   const apiKey = process.env.QBITTORRENT_API_TOKEN?.trim();
   if (!apiKey) throw new Error('QBITTORRENT_API_TOKEN is required to connect QWB to qBittorrent');
+  const intervalMs = readSeconds('QWB_QBITTORRENT_POLL_INTERVAL_SECONDS', 1);
+  const idleIntervalMs = readSeconds('QWB_QBITTORRENT_IDLE_POLL_INTERVAL_SECONDS', 60);
+  const activeWindowMs = readSeconds('QWB_QBITTORRENT_ACTIVE_WINDOW_SECONDS', 30);
 
   const mcpToken = process.env.QWB_MCP_HTTP_TOKEN?.trim();
   // Authenticate the MCP server's own API requests independently of the browser origin checks.
@@ -105,6 +119,44 @@ async function startServer() {
     library = createLibraryService(target, apiKey);
   }
 
+  let monitoring;
+  try {
+    monitoring = createMonitoring({
+      getUnassociated: () => library?.unassociatedTotals() ?? null,
+      maxSampleGapMs: Math.max(intervalMs, idleIntervalMs) + 5000,
+    });
+  } catch (error) {
+    console.error('[monitoring] Could not open monitoring storage:', error);
+  }
+  let sampleRejected = false;
+  function recordMonitoring(action) {
+    try {
+      action();
+      sampleRejected = false;
+    } catch (error) {
+      if (!sampleRejected) console.error('[monitoring] Could not record sample:', error);
+      sampleRejected = true;
+    }
+  }
+  const live = createQbittorrentLive({
+    target,
+    apiKey,
+    intervalMs,
+    idleIntervalMs,
+    activeWindowMs,
+    onSnapshot(_data, time, upstream) {
+      recordMonitoring(() => monitoring?.observe(upstream, time));
+    },
+    onDisconnected() {
+      recordMonitoring(() => monitoring?.markDisconnected());
+    },
+  });
+
+  function noteProxyActivity(_req, _res, next) {
+    live.activity();
+    next();
+  }
+
   const apiProxy = createProxyMiddleware({
     target: target.href,
     changeOrigin: true,
@@ -129,8 +181,35 @@ async function startServer() {
     return library.handle(req, res);
   });
 
+  app.get('/api/monitoring/v1', requireQwbSession, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const period = req.query.period ?? 'minute';
+    if (period !== 'minute' && period !== 'hour' && period !== 'day') {
+      return res.status(400).json({ error: 'Choose minute, hour, or day.' });
+    }
+    if (!monitoring) {
+      return res.status(503).json({ error: 'Monitoring storage is unavailable. Check the QWB server logs.' });
+    }
+    try {
+      return res.json(await monitoring.report(period, live.status()));
+    } catch (error) {
+      console.error('[monitoring] Could not load metrics:', error);
+      return res.status(503).json({ error: 'Could not load monitoring data. Check the QWB server logs.' });
+    }
+  });
+
   app.use('/api/v2/auth', (_req, res) => res.sendStatus(404));
-  app.use('/api/v2', requireQwbSession, apiProxy);
+  app.get('/api/v2/sync/maindata', requireQwbSession, noteProxyActivity, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const rid = typeof req.query.rid === 'string' ? Number(req.query.rid) : 0;
+    try {
+      return res.json(await live.read(Number.isSafeInteger(rid) && rid > 0 ? rid : 0));
+    } catch (error) {
+      if (error instanceof QbittorrentLiveError) return res.status(error.status).json({ error: error.message });
+      throw error;
+    }
+  });
+  app.use('/api/v2', requireQwbSession, noteProxyActivity, apiProxy);
 
   if (mcpToken && internalMcpToken) {
     const [{ createQwbClient }, { createQwbMcpHttpHandler }] = await Promise.all([
@@ -176,12 +255,19 @@ async function startServer() {
   const servers = (await Promise.all(bindings)).filter(Boolean);
   console.log(`QWB running at ${origin.origin}`);
   console.log(`Forwarding /api/v2 requests to ${target.origin}${target.pathname}`);
+  console.log(`qBittorrent polling: ${intervalMs / 1000}s active, ${idleIntervalMs / 1000}s idle after ${activeWindowMs / 1000}s without proxy requests`);
   if (mcpToken) console.log('MCP Streamable HTTP enabled at /mcp');
   library?.start();
+  live.start();
 
   Promise.all(servers.map((server) => once(server, 'close'))).then(async () => {
+    live.close();
     authentication.close();
-    await library?.close();
+    try {
+      monitoring?.close();
+    } finally {
+      await library?.close();
+    }
   }).catch((error) => {
     console.error('Failed to close QWB:', error);
     process.exitCode = 1;

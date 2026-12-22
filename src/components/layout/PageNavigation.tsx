@@ -6,7 +6,12 @@ const hoverCloseDelay = 150
 const navigationLink =
 	'block rounded-small px-3 py-1.5 hover:bg-default-100 focus-visible:outline focus-visible:outline-offset-[-2px] focus-visible:outline-focus aria-[current=page]:bg-primary-50 aria-[current=page]:text-primary'
 
-export function PageNavigation({ links }: { links: readonly { label: string; path: string }[] }) {
+interface NavigationGroup {
+	label: string
+	links: readonly { label: string; path: string }[]
+}
+
+export function PageNavigation({ groups }: { groups: readonly NavigationGroup[] }) {
 	const { key: locationKey } = useLocation()
 	const menuId = useId()
 	const rootRef = useRef<HTMLDivElement>(null)
@@ -118,17 +123,26 @@ export function PageNavigation({ links }: { links: readonly { label: string; pat
 				id={menuId}
 				aria-label="QWB views"
 				hidden={mode === null}
-				className="absolute left-0 top-full z-50 min-w-48 pt-1 text-small"
+				className="absolute left-0 top-full z-50 min-w-52 pt-1 text-small"
 			>
-				<ul className="max-h-[calc(100dvh-4rem)] overflow-y-auto rounded-medium border border-divider bg-content1 p-1 shadow-medium">
-					{links.map(({ label, path }) => (
-						<li key={path}>
-							<NavLink end={path === '/'} to={path} className={navigationLink} onClick={close}>
+				<div className="max-h-[calc(100dvh-4rem)] divide-y divide-divider overflow-y-auto rounded-medium border border-divider bg-content1 px-1 shadow-medium">
+					{groups.map(({ label, links }, index) => (
+						<section key={label} aria-labelledby={`${menuId}-group-${index}`} className="py-1">
+							<h2 id={`${menuId}-group-${index}`} className="px-3 py-1 text-tiny font-semibold text-default-600">
 								{label}
-							</NavLink>
-						</li>
+							</h2>
+							<ul>
+								{links.map(({ label, path }) => (
+									<li key={path}>
+										<NavLink end={path === '/'} to={path} className={navigationLink} onClick={close}>
+											{label}
+										</NavLink>
+									</li>
+								))}
+							</ul>
+						</section>
 					))}
-				</ul>
+				</div>
 			</nav>
 		</div>
 	)

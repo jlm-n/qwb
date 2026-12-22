@@ -80,7 +80,7 @@ docker compose -f compose.example.yaml ps
 
 For a local build run `QWB_IMAGE=qwb:local docker compose -f compose.example.yaml up -d`. Open `http://localhost:5173` on the Docker host. If you change the host port, set `QWB_ORIGIN` to the exact browser origin, such as `http://localhost:15173`.
 
-The example stores `/data/auth.sqlite` and `/data/inventory.sqlite` in the `qwb-data` volume. Reuse this volume when updating to preserve accounts, passkeys, and the library inventory. If you mount `/data` from the host, give the selected `PUID` and `PGID` access to it. The entrypoint prepares `/data` and the configured SQLite database files directly under it. Manage ownership of any custom database directories on the host. Media mounts are read-only by default. Use read/write access for a media mount if you want Library file deletion there. For a Torrents-only instance, omit the two media mounts and set `QWB_LIBRARY_ENABLED=0`.
+The example stores `/data/auth.sqlite`, `/data/inventory.sqlite`, and `/data/monitoring.sqlite` in the `qwb-data` volume. Reuse this volume when updating to preserve accounts, passkeys, the library inventory, and monitoring history. If you mount `/data` from the host, give the selected `PUID` and `PGID` access to it. The entrypoint prepares `/data` and the configured SQLite database files directly under it. Manage ownership of any custom database directories on the host. Media mounts are read-only by default. Use read/write access for a media mount if you want Library file deletion there. To run without the library, omit the two media mounts and set `QWB_LIBRARY_ENABLED=0`.
 
 Set `QWB_LIBRARY_MOVIES_SCAN_INTERVAL_SECONDS` and `QWB_LIBRARY_TVSHOWS_SCAN_INTERVAL_SECONDS` in the container environment to schedule movie and TV file scans separately. Both inherit `QWB_LIBRARY_SCAN_INTERVAL_SECONDS` when unset. That variable also controls the torrent inventory refresh and defaults to `300`. Set an interval to `0` to disable automatic refresh for that source.
 
@@ -116,7 +116,9 @@ Use the same HTTPS proxy for remote MCP access. Forward `/mcp` and the `Authoriz
 
 ## Unraid
 
-In **Docker → Add Container**, create a container named `qwb` using the following mappings. Use a published tag in the **Repository** field. For a private GHCR image, authenticate Docker on the Unraid host with a token that has `read:packages` before pulling. [Unraid container networking and mappings](https://docs.unraid.net/unraid-os/using-unraid-to/run-docker-containers/managing-and-customizing-containers/)
+Copy the [QWB template](../tools/unraid.xml) to `/boot/config/plugins/dockerMan/templates-user/my-qwb-starter.xml` on your Unraid host. In **Docker → Add Container → Template → User Templates**, select **QWB**. Fill in the connection and authentication fields, then select **Apply**. Use **Advanced View** for optional providers, refresh intervals, and MCP. For an existing QWB container, edit it and keep its appdata mapping and secrets. [Unraid template storage](https://docs.unraid.net/unraid-os/using-unraid-to/run-docker-containers/community-applications/) · [Selecting a local template](https://forums.unraid.net/topic/197984-custom-apps-repository/)
+
+The template defaults to `ghcr.io/jlm-n/qwb:latest`. Pin a published version in **Repository** if desired. For a private GHCR image, authenticate Docker on the Unraid host with a token that has `read:packages` before pulling. [Unraid container networking and mappings](https://docs.unraid.net/unraid-os/using-unraid-to/run-docker-containers/managing-and-customizing-containers/)
 
 | Setting | Value |
 | --- | --- |
@@ -127,6 +129,6 @@ In **Docker → Add Container**, create a container named `qwb` using the follow
 | TV shows | Your TV share → `/tvshows`, read-only |
 | Movies | Your movies share → `/movies`, read-only |
 
-Add the [authentication variables](#configure-authentication) and `QWB_LIBRARY_ENABLED=1` as container variables. Add any metadata or tracker credentials you use from the environment sample. Use the same qBittorrent path settings as in Compose. Set `PUID` and `PGID` to the user and group that should manage the appdata and media paths. Replace a previous `--user` override in **Advanced View → Extra Parameters** with these variables. Give that identity read and traversal access to the media shares. Keep the existing appdata mount when updating. Follow the [LAN port mapping](#direct-http-access-on-a-lan) or [HTTPS forwarding](#secure-browser-access) instructions for your browser URL.
+Set the [authentication variables](#configure-authentication), including `QWB_ORIGIN` with the exact URL you open in the browser. The Unraid **WebUI** shortcut defaults to the host's HTTP address. Open the configured origin directly or update the shortcut for a DNS/HTTPS deployment. For library use, select the media shares and set `QWB_LIBRARY_ENABLED=1`. Enter optional metadata and tracker credentials as needed. Set `PUID` and `PGID` to values appropriate for your shares and appdata. The template proposes `99` and `100`. Replace a previous `--user` override in **Advanced View → Extra Parameters** with these variables. Give that identity read and traversal access to the media shares. [LAN port mapping](#direct-http-access-on-a-lan) · [HTTPS forwarding](#secure-browser-access)
 
 For remote MCP access, add `QWB_MCP_HTTP_TOKEN` as a container variable and use `https://<QWB_HOSTNAME>/mcp` with the same Bearer header. Keep your previous token to preserve existing client credentials. [MCP client configuration](mcp.md#streamable-http)

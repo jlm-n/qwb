@@ -74,6 +74,51 @@ it('extends and shrinks Shift selection in displayed order across filtered and e
 	expect(selectedKeys()).toEqual(['first', 'original', 'bridge', 'last'])
 })
 
+it('shows live status counts for individual torrents and keeps them when applying a status filter', async () => {
+	localStorage.setItem('groupTorrentCopies', 'true')
+	const fetchMaindata = vi.fn<typeof fetch>()
+	fetchMaindata.mockResolvedValueOnce(
+		Response.json({
+			rid: 1,
+			full_update: true,
+			torrents: {
+				original: { ...torrent('Fixture Release', 3), state: 'uploading' },
+				copy: { ...torrent('Fixture Release', 2), state: 'stoppedUP' },
+				other: { ...torrent('Fixture Other', 1), state: 'stalledDL' },
+			},
+		})
+	)
+	fetchMaindata.mockResolvedValueOnce(
+		Response.json({ rid: 2, torrents: { copy: { state: 'uploading' } }, torrents_removed: ['original'] })
+	)
+	vi.stubGlobal('fetch', fetchMaindata)
+
+	renderTorrentPage('/')
+	const table = within(screen.getByRole('grid', { name: 'Torrent list' }))
+	await table.findByRole('button', { name: 'Show copies of Fixture Release' })
+	const statusButton = screen.getByRole('button', { name: 'Status' })
+	fireEvent.keyDown(statusButton, { key: 'ArrowDown' })
+
+	const menu = await screen.findByRole('menu')
+	const options = within(menu)
+	expect(options.getByText('All (3)')).toBeTruthy()
+	expect(options.getByText('Stopped (1)')).toBeTruthy()
+	expect(options.getByText('Missing Files (0)')).toBeTruthy()
+	fireEvent.click(options.getByText('Active (1)'))
+	await waitFor(() => expect(table.queryByText('Fixture Other')).toBeNull())
+	expect(options.getByText('All (3)')).toBeTruthy()
+
+	fireEvent.keyDown(menu, { key: 'Escape' })
+	await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+	fireEvent.click(await screen.findByText('Refresh'))
+	await waitFor(() => expect(fetchMaindata).toHaveBeenCalledTimes(2))
+	fireEvent.keyDown(statusButton, { key: 'ArrowDown' })
+	const updated = within(await screen.findByRole('menu'))
+	expect(await updated.findByText('All (2)')).toBeTruthy()
+	expect(updated.getByText('Active (1)')).toBeTruthy()
+	expect(updated.queryByText('Stopped (1)')).toBeNull()
+})
+
 it('opens a tracker torrent page from its comment without selecting the torrent or making another API call', async () => {
 	localStorage.setItem('autoRefresh', 'false')
 	localStorage.setItem('qwbVisibleColumns', JSON.stringify(['name', 'tracker']))

@@ -3,9 +3,9 @@ import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
 import { afterEach, expect, test, vi } from 'vitest'
 import { PageNavigation } from './PageNavigation.tsx'
 
-const links = [
-	{ label: 'Torrents', path: '/' },
-	{ label: 'Files', path: '/library/files' },
+const groups = [
+	{ label: 'qBittorrent', links: [{ label: 'Torrents', path: '/' }] },
+	{ label: 'Media library', links: [{ label: 'Files', path: '/library/files' }] },
 ]
 
 function Fixture() {
@@ -13,7 +13,7 @@ function Fixture() {
 	const navigate = useNavigate()
 	return (
 		<>
-			<PageNavigation links={links} />
+			<PageNavigation groups={groups} />
 			<output>{pathname}</output>
 			<button type="button" onClick={() => navigate('/library/files')}>
 				Go to Files

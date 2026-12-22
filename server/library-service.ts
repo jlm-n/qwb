@@ -6,6 +6,7 @@ import { compileSearch } from '../src/lib/search.ts'
 import type { LibraryFolderDeleteResult, LibraryFolderRef, LibraryShowDeleteResult } from '../src/types/library-folder-actions.ts'
 import type { LibraryFile, LibraryRootId, LibraryScanProgress, LibraryStatus, LibraryTorrentLink } from '../src/types/library-inventory.ts'
 import type { MediaTitle, MediaTitleDetail, ShowFilesystemRefreshResult } from '../src/types/library-media.ts'
+import type { MonitoringUnassociated } from '../src/types/monitoring.ts'
 import type { TorrentAddPlan } from './cross-seed-add.ts'
 import { createHdrPlot } from './hdr-plot.ts'
 import { type InventorySearchRef, createLibraryAcquisition } from './library-acquisition.ts'
@@ -381,6 +382,15 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 	const cachedFileColumns = 'root, path, size, modified_at AS modifiedAt, identity, association, torrents, stale, incomplete'
 	const rootFiles = database.prepare(`SELECT ${cachedFileColumns} FROM (${ACTIVE_LIBRARY_FILES}) WHERE root = ?`)
 	const cachedFiles = database.prepare(`SELECT ${cachedFileColumns} FROM (${ACTIVE_LIBRARY_FILES}) ORDER BY root, path`)
+	const selectUnassociatedTotals = database.prepare(`
+		SELECT COALESCE(SUM(size), 0) AS bytes, COUNT(*) AS fileCount FROM (
+			SELECT f.size FROM roots r JOIN inventory_files f ON f.root=r.id AND f.generation=r.generation
+			WHERE r.id IN (?, ?) AND f.association='unassociated' AND f.stale=0
+			UNION ALL
+			SELECT f.size FROM roots r JOIN files f ON f.root=r.id WHERE r.generation IS NULL
+			AND r.id IN (?, ?) AND f.association='unassociated' AND f.stale=0
+		)
+	`)
 	const selectIndexedFile = database.prepare(`SELECT ${cachedFileColumns} FROM (${ACTIVE_LIBRARY_FILES}) WHERE root = ? AND path = ?`)
 	const selectMediaInfoFiles = database.prepare(`
 		SELECT f.root, f.path, f.size, f.modified_at AS modifiedAt, f.identity, r.identity AS rootIdentity
@@ -625,6 +635,34 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 		const error = root?.error ?? ((root?.unreadablePaths?.length ?? 0) > 0 ? 'Some media paths could not be read.' : null)
 		const refresh = refreshStatus({ lastRefreshedAt: root?.lastScanAt ?? null, error }, sourceRunning(id), FILESYSTEM_MAX_AGE)
 		return { ...refresh, stale: refresh.stale || root?.stale === true }
+	}
+
+	let unassociatedCache: { key: string; until: number; bytes: number; fileCount: number } | undefined
+	function unassociatedTotals(): MonitoringUnassociated | null {
+		const indexedRoots = filesystem.roots.filter(({ lastScanAt }) => lastScanAt)
+		if (!(linksValid && torrents.inventory?.complete && torrents.lastRefreshedAt) || indexedRoots.length === 0) {
+			return null
+		}
+
+		const key = JSON.stringify([torrents.lastRefreshedAt, ...indexedRoots.map(({ id, lastScanAt }) => [id, lastScanAt])])
+		const now = Date.now()
+		if (!unassociatedCache || unassociatedCache.key !== key || unassociatedCache.until <= now) {
+			const [first = '', second = ''] = indexedRoots.map(({ id }) => id)
+			const totals = selectUnassociatedTotals.get(first, second, first, second) as { bytes: number; fileCount: number }
+			unassociatedCache = { ...totals, key, until: now + 15_000 }
+		}
+
+		const { bytes, fileCount } = unassociatedCache
+		const asOf = Math.min(Date.parse(torrents.lastRefreshedAt), ...indexedRoots.map(({ lastScanAt }) => Date.parse(lastScanAt ?? '')))
+		return {
+			bytes,
+			fileCount,
+			asOf: Number.isFinite(asOf) ? asOf : null,
+			stale:
+				indexedRoots.length !== config.roots.length ||
+				indexedRoots.some(({ id }) => rootRefreshStatus(id).stale) ||
+				refreshStatus(torrents, false, TORRENTS_MAX_AGE).stale,
+		}
 	}
 
 	function currentStatus(): LibraryStatus {
@@ -1528,6 +1566,7 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 	}
 
 	return {
+		unassociatedTotals,
 		start() {
 			acquisition.start()
 			for (const source of INVENTORY_SOURCES) {
