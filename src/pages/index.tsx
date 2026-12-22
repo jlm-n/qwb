@@ -7,6 +7,7 @@ import type { Selection, SortDescriptor } from '@heroui/react'
 import { QBittorrentSyncError, useGetIncrementalMaindata } from '@/api/useGetMaindata'
 
 import { PanelResizeHandle } from '@/components/PanelResizeHandle'
+import { getSelectedTablePageSize, parseTablePageSize } from '@/components/layout/TablePagination'
 import { TorrentContextMenu } from '@/components/torrentContextMenu/TorrentContextMenu'
 import { TorrentDetails } from '@/components/torrentDetails/TorrentDetails'
 import { TorrentTableBottom } from '@/components/torrentTable/bottom/TorrentTableBottom'
@@ -27,6 +28,36 @@ import { useSearchParams } from 'react-router-dom'
 
 type TorrentSelection = Exclude<Selection, 'all'> & { anchorKey?: string | null; currentKey?: string | null }
 
+const DEFAULT_SORT: SortDescriptor = { column: 'added_on', direction: 'descending' }
+const PAGE_NUMBER_PATTERN = /^[1-9]\d*$/
+
+function isTorrentSort(value: unknown): value is SortDescriptor {
+	return (
+		typeof value === 'object' &&
+		value !== null &&
+		'column' in value &&
+		'direction' in value &&
+		(value.direction === 'ascending' || value.direction === 'descending') &&
+		TORRENT_TABLE_COLUMNS.some(({ uid, sortable }) => sortable && uid === value.column)
+	)
+}
+
+function readPage(value: string | null) {
+	const page = Number(value)
+	return value && PAGE_NUMBER_PATTERN.test(value) && Number.isSafeInteger(page) ? page : 1
+}
+
+function useTorrentTablePreferences() {
+	const [storedPageSize, setRowsPerPage] = usePersistentState('rowsPerPage', '20')
+	const [storedSort, setSortDescriptor] = usePersistentState('torrentSort', DEFAULT_SORT)
+	return {
+		rowsPerPage: parseTablePageSize(storedPageSize) ?? '20',
+		setRowsPerPage,
+		sortDescriptor: isTorrentSort(storedSort) ? storedSort : DEFAULT_SORT,
+		setSortDescriptor,
+	}
+}
+
 function TorrentConnectionAlert({ accessDenied, isLoading, retry }: { accessDenied: boolean; isLoading: boolean; retry: () => void }) {
 	return (
 		<div className="mx-3 mb-3 flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-medium bg-warning-50 p-3">
@@ -45,36 +76,35 @@ function TorrentConnectionAlert({ accessDenied, isLoading, retry }: { accessDeni
 export function IndexPage() {
 	const [params, setParams] = useSearchParams()
 	const linkedHash = params.get('torrent')
+	const pageParam = params.get('page')
+	const page = readPage(pageParam)
 	const { visibleColumns, torrentListRefreshRate } = useSettings()
 	const { TORRENTS, mergeMaindata } = useQBittorrentMaindata()
 
 	const [trackers, setTrackers] = useState<Record<string, { total: number }>>({})
 	const [trackerFilter, setTrackerFilter] = useState<Selection>('all')
 	const [trackerAlertFilter, setTrackerAlertFilter] = useState<TrackerAlertFilter>('all')
-	const [{ torrents, trackerAlertCounts }, setTorrentSnapshot] = useState<{
+	const [{ torrents, trackerAlertCounts, loaded }, setTorrentSnapshot] = useState<{
 		torrents: QBittorrentTorrent[]
 		trackerAlertCounts: TrackerAlertCounts
-	}>({ torrents: [], trackerAlertCounts: { any: 0, error: 0, warning: 0 } })
+		loaded: boolean
+	}>({ torrents: [], trackerAlertCounts: { any: 0, error: 0, warning: 0 }, loaded: false })
 	const [categories, setCategories] = useState<Record<string, { total: number }>>({})
 	const [categoryFilter, setCategoryFilter] = useState<Selection>(new Set(['all']))
 	const [tags, setTags] = useState<Record<string, { total: number }>>({})
 	const [tagFilter, setTagFilter] = useState<Selection>(new Set(['all']))
 	const [statusFilter, setStatusFilter] = useState<Selection>(new Set(['all']))
-	const [searchFilter, setSearchFilter] = useState(linkedHash ?? '')
+	const [searchText, setSearchText] = useState('')
+	const searchFilter = linkedHash ?? searchText
 	const [selectedTorrents, setSelectedTorrents] = useState<TorrentSelection>(() => new Set())
 	const [groupCopies, setGroupCopies] = usePersistentState('groupTorrentCopies', true)
 	const [expandedGroups, setExpandedGroups] = useState(new Set<string>())
-	const [rowsPerPage, setRowsPerPage] = usePersistentState('rowsPerPage', '20')
-	const [autoRowsPerPage, setAutoRowsPerPage] = useState(1)
-	const [sortDescriptor, setSortDescriptor] = useState<SortDescriptor>({
-		column: 'added_on',
-		direction: 'descending',
-	})
+	const { rowsPerPage, setRowsPerPage, sortDescriptor, setSortDescriptor } = useTorrentTablePreferences()
+	const [autoRowsPerPage, setAutoRowsPerPage] = useState<number>()
 	const [serverState, setServerState] = useState<QBittorrentServerState>({})
 	const [autoRefreshEnabled, setAutoRefreshEnabled] = usePersistentState('autoRefresh', true)
 	const [showBottomPanel, setShowBottomPanel] = usePersistentState('showBottomPanel', false)
 	const [pages, setPages] = useState(1)
-	const [page, setPage] = useState(1)
 	// const [selectionMode, setSelectionMode] = usePersistentState<SelectionMode>('selectionMode', 'multiple')
 	const torrentTableRef = useRef<HTMLTableElement>(null)
 
@@ -97,7 +127,8 @@ export function IndexPage() {
 			const { paddingTop, paddingBottom } = getComputedStyle(viewport)
 			const headerHeight = table.tHead?.getBoundingClientRect().height ?? 0
 			const rowHeight = table.querySelector('[data-role="torrent-table-row"]')?.getBoundingClientRect().height || 40
-			const availableHeight = viewport.clientHeight - Number.parseFloat(paddingTop) - Number.parseFloat(paddingBottom) - headerHeight
+			const padding = (Number.parseFloat(paddingTop) || 0) + (Number.parseFloat(paddingBottom) || 0)
+			const availableHeight = viewport.clientHeight - padding - headerHeight
 			setAutoRowsPerPage(Math.max(1, Math.floor(availableHeight / rowHeight)))
 		}
 
@@ -108,61 +139,76 @@ export function IndexPage() {
 		return () => observer.disconnect()
 	}, [rowsPerPage])
 
-	const goToPage = useCallback((nextPage: number) => {
+	// biome-ignore lint/correctness/useExhaustiveDependencies: Scroll the list each time the URL page changes.
+	useEffect(() => {
 		const viewport = torrentTableRef.current?.parentElement
 		if (viewport) {
 			viewport.scrollTop = 0
 		}
-		setPage(nextPage)
-	}, [])
+	}, [page])
+
+	const updatePage = useCallback(
+		(nextPage: number, { replace = true, clearTorrent = false } = {}) => {
+			const next = new URLSearchParams(params)
+			if (nextPage !== 1 || next.has('page')) {
+				next.set('page', String(nextPage))
+			}
+			if (clearTorrent) {
+				next.delete('torrent')
+			}
+			if (next.toString() !== params.toString()) {
+				setParams(next, { replace })
+			}
+		},
+		[params, setParams]
+	)
+	const goToPage = useCallback((nextPage: number) => updatePage(nextPage, { replace: false }), [updatePage])
 
 	const onRowsPerPageChange = useCallback(
 		(value: Selection) => {
-			if (value === 'all' || value.size === 0) {
+			const size = getSelectedTablePageSize(value)
+			if (!size) {
 				return
 			}
-			setRowsPerPage(String(value.values().next().value))
-			goToPage(1)
+			setRowsPerPage(size)
+			updatePage(1)
 		},
-		[setRowsPerPage, goToPage]
+		[setRowsPerPage, updatePage]
 	)
 
 	const onGroupCopiesChange = useCallback(
 		(group: boolean) => {
 			setGroupCopies(group)
-			goToPage(1)
+			updatePage(1)
 		},
-		[setGroupCopies, goToPage]
+		[setGroupCopies, updatePage]
 	)
 
 	const onSearchChange = useCallback(
 		(value?: string) => {
-			setSearchFilter(value ?? '')
-			setPage(1)
-			if (linkedHash) {
-				setParams(
-					(previous) => {
-						const next = new URLSearchParams(previous)
-						next.delete('torrent')
-						return next
-					},
-					{ replace: true }
-				)
-			}
+			setSearchText(value ?? '')
+			updatePage(1, { clearTorrent: true })
 		},
-		[linkedHash, setParams]
+		[updatePage]
 	)
 
-	const onTrackerAlertFilterChange = useCallback((filter: TrackerAlertFilter) => {
-		setTrackerAlertFilter(filter)
-		setPage(1)
-	}, [])
+	const onTrackerAlertFilterChange = useCallback(
+		(filter: TrackerAlertFilter) => {
+			setTrackerAlertFilter(filter)
+			updatePage(1)
+		},
+		[updatePage]
+	)
 
 	const [pagedGroups, setPagedGroups] = useState<TorrentTableGroup[]>([])
 	const [filteredItemsLength, setFilteredItemsLength] = useState(0)
 
 	const sortAndFilterTorrentsCallback = useCallback(
 		(torrents: QBittorrentTorrent[]) => {
+			const pageSize = rowsPerPage === 'auto' ? autoRowsPerPage : +rowsPerPage
+			if (!loaded || pageSize === undefined) {
+				return
+			}
 			startTransition(() => {
 				const {
 					pagedGroups,
@@ -176,15 +222,18 @@ export function IndexPage() {
 					tagFilter,
 					categoryFilter,
 					sortDescriptor,
-					rowsPerPage === 'auto' ? autoRowsPerPage : +rowsPerPage,
+					pageSize,
 					page,
 					trackerAlertFilter,
 					canGroupCopies && groupCopies
 				)
 				const lastPage = Math.max(1, pages)
 				if (page > lastPage) {
-					goToPage(lastPage)
+					updatePage(lastPage)
 					return
+				}
+				if (pageParam !== null && pageParam !== String(page)) {
+					updatePage(page)
 				}
 				setFilteredItemsLength(filteredTorrentLength)
 				setPages(lastPage)
@@ -200,9 +249,11 @@ export function IndexPage() {
 			sortDescriptor,
 			rowsPerPage,
 			autoRowsPerPage,
+			loaded,
 			page,
+			pageParam,
 			trackerAlertFilter,
-			goToPage,
+			updatePage,
 			canGroupCopies,
 			groupCopies,
 		]
@@ -223,7 +274,7 @@ export function IndexPage() {
 				return
 			}
 			const { torrents, trackerAlertCounts, trackers, categories, tags, serverState } = mergeMaindata(updatedMaindata)
-			setTorrentSnapshot({ torrents, trackerAlertCounts })
+			setTorrentSnapshot({ torrents, trackerAlertCounts, loaded: true })
 			setCategories(categories)
 			setTags(tags)
 			setTrackers(trackers)
@@ -265,11 +316,9 @@ export function IndexPage() {
 		} else if (linkedHash !== resolvedLink.current && torrents.some(({ hash }) => hash === linkedHash)) {
 			resolvedLink.current = linkedHash
 			setSelectedTorrents(new Set([linkedHash]))
-			setSearchFilter(linkedHash)
 			setShowBottomPanel(true)
-			goToPage(1)
 		}
-	}, [linkedHash, torrents, goToPage, setShowBottomPanel])
+	}, [linkedHash, torrents, setShowBottomPanel])
 
 	useEffect(() => {
 		sortAndFilterTorrentsCallback(torrents)

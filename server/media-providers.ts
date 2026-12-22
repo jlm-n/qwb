@@ -36,6 +36,9 @@ const TVDB_MAX_EPISODE_PAGES = 200
 const TVDB_LANGUAGES_TTL_MS = 7 * 24 * 60 * 60 * 1000
 const TVDB_LANGUAGE_ID = /^[a-z]{2,8}(?:-[a-z0-9]{2,8})*$/i
 const UNSIGNED_INTEGER = /^\d+$/
+const IMDB_ID = /^(?:tt)?(\d{1,15})$/i
+const TVDB_TMDB_SOURCE = /^themoviedb\.com$/i
+const TVDB_IMDB_SOURCE = /^(?:www\.)?imdb(?:\.com)?$/i
 const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/
 const REGION = /^[A-Z]{2}$/
 
@@ -124,6 +127,12 @@ function numericValue(value: unknown): number | undefined {
 	return nonnegativeInteger(numeric)
 }
 
+function imdbIdentifier(value: unknown): string | undefined {
+	const digits = IMDB_ID.exec(typeof value === 'number' ? String(value) : (text(value) ?? ''))?.[1]
+	const id = Number(digits)
+	return id > 0 ? `tt${String(id).padStart(7, '0')}` : undefined
+}
+
 function readYear(value: unknown): number | null {
 	const year = numericValue(value)
 	return year !== undefined && year >= 1000 && year < 10000 ? year : null
@@ -184,6 +193,7 @@ function tmdbCandidate(value: unknown): MediaCandidate | undefined {
 	if (!(entry && id && title)) {
 		return
 	}
+	const imdbId = imdbIdentifier(entry.imdb_id)
 	return {
 		id,
 		title,
@@ -191,6 +201,7 @@ function tmdbCandidate(value: unknown): MediaCandidate | undefined {
 		slug: null,
 		aliases: uniqueAliases([entry.original_title], title),
 		posterUrl: tmdbPosterUrl(entry.poster_path),
+		...(imdbId && { imdbId }),
 	}
 }
 
@@ -250,14 +261,18 @@ function createTmdbProvider(accessToken: string, region?: string): MediaProvider
 	}
 }
 
-function tvdbTmdbId(entry: Record<string, unknown>): number | undefined {
+function tvdbRemoteId<Identifier extends number | string>(
+	entry: Record<string, unknown>,
+	source: RegExp,
+	readId: (value: unknown) => Identifier | undefined
+): Identifier | undefined {
 	const ids = new Set(
 		[entry.remoteIds, entry.remote_ids].flatMap((entries) =>
 			Array.isArray(entries)
 				? entries.flatMap((value: unknown) => {
 						const remote = asRecord(value)
-						const id = numericValue(remote?.id)
-						return id && text(remote?.sourceName)?.toLowerCase() === 'themoviedb.com' ? [id] : []
+						const id = readId(remote?.id)
+						return id && source.test(text(remote?.sourceName) ?? '') ? [id] : []
 					})
 				: []
 		)
@@ -272,7 +287,8 @@ function tvdbCandidate(value: unknown): MediaCandidate | undefined {
 	if (!(entry && id && title)) {
 		return
 	}
-	const tmdbId = tvdbTmdbId(entry)
+	const tmdbId = tvdbRemoteId(entry, TVDB_TMDB_SOURCE, numericValue)
+	const imdbId = tvdbRemoteId(entry, TVDB_IMDB_SOURCE, imdbIdentifier)
 	return {
 		id,
 		title,
@@ -281,6 +297,7 @@ function tvdbCandidate(value: unknown): MediaCandidate | undefined {
 		aliases: uniqueAliases([...aliases(entry.aliases), entry.title, ...Object.values(asRecord(entry.translations) ?? {})], title),
 		posterUrl: tvdbArtworkUrl(entry.thumbnail) ?? tvdbArtworkUrl(entry.image) ?? tvdbArtworkUrl(entry.image_url),
 		...(tmdbId && { tmdbId }),
+		...(imdbId && { imdbId }),
 	}
 }
 
@@ -525,7 +542,7 @@ function createTvdbProvider(apiKey: string, pin?: string): MediaProvider {
 			if (!result || numericValue(result.id) !== id) {
 				throw new Error('TVDB returned an invalid series record')
 			}
-			return tvdbTmdbId(result)
+			return tvdbRemoteId(result, TVDB_TMDB_SOURCE, numericValue)
 		}),
 		languages() {
 			return languageCache && Date.now() < languageCache.expiresAt ? Promise.resolve(languageCache.entries) : readLanguages()

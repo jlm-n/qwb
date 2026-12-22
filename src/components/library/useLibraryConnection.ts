@@ -10,6 +10,7 @@ export const libraryRefreshSources = [
 	'tvshows',
 	'filesystem',
 	'torrents',
+	'mediainfo',
 	'tvdb',
 	'tmdb',
 	'metadata',

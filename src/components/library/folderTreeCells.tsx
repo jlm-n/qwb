@@ -6,6 +6,7 @@ import { Button, Chip, Spinner } from '@heroui/react'
 import { Link } from 'react-router-dom'
 import { folderLocation } from './FolderDeleteDialog.tsx'
 import { useLibraryCapabilities } from './LibraryLayout.tsx'
+import { MediaFileTags } from './MediaFileTags.tsx'
 
 export const folderTreeIndent = 18
 const ASSOCIATION = {
@@ -44,6 +45,7 @@ export function FolderFileName({ file, depth }: { file: LibraryFile; depth: numb
 		<div className="min-w-40" style={{ paddingInlineStart: depth * folderTreeIndent + 32 }}>
 			<div className="break-all font-medium">{name}</div>
 			{file.stale && <span className="text-tiny text-warning-700">Stale file record</span>}
+			<MediaFileTags tags={file.mediaInfo} />
 		</div>
 	)
 }

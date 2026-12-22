@@ -14,6 +14,7 @@ import type {
 	TorrentAddJob,
 	TorrentAddOutcome,
 	TorrentAddPreview,
+	TrackerSearchOptions,
 	TrackerSearchResponse,
 	TrackerTargetRef,
 	WatchlistShow,
@@ -152,6 +153,74 @@ describe('Library acquisition API', () => {
 			TMDB_ACCESS_TOKEN: 'fixture-tmdb-token',
 			QWB_AITHER_TOKEN: 'fixture-aither-token',
 		}
+	})
+
+	it('shows detected search criteria, then supports a different provider ID or a text-only search', async () => {
+		const match = 'tt0123456'
+		const release = trackerRelease('https://aither.cc')
+		const fetch = fixtureFetch((url) => {
+			if (url.hostname === 'api.themoviedb.org') {
+				return Response.json({ ...movie, imdb_id: match })
+			}
+			if (url.searchParams.has('imdbId')) {
+				expect(url.searchParams.get('imdbId')).toBe('123456')
+				expect(url.searchParams.get('tmdbId')).toBe('78')
+				expect(url.searchParams.has('name')).toBe(false)
+				return Response.json({
+					data: [{ ...release, attributes: { ...release.attributes, tmdb_id: 78, imdb_id: 123456 } }, release],
+				})
+			}
+			if (url.searchParams.has('tmdbId')) {
+				expect(url.searchParams.get('tmdbId')).toBe('77')
+				expect(url.searchParams.has('name')).toBe(false)
+				return Response.json({ data: [release] })
+			}
+			expect(url.searchParams.has('tmdbId')).toBe(false)
+			expect(url.searchParams.get('name')).toBe('fixture feature')
+			return Response.json({ data: [release] })
+		})
+		const fixture = createLibraryService(qbUrl, 'fixture-qb-api-token', environment)
+		service = fixture
+		expect((await request(fixture, '/media/watchlist/77', 'PUT')).status).toBe(200)
+		const target = { kind: 'movie', tmdbId: 77 }
+		const options = await request<TrackerSearchOptions>(fixture, '/media/tracker-search-options', 'POST', { target })
+		expect(options).toMatchObject({
+			status: 200,
+			body: {
+				trackers: ['Aither'],
+				criteria: { tmdbId: 77, imdbId: match },
+				trackerCriteria: [{ tracker: 'Aither', criteria: { tmdbId: 77 } }],
+			},
+		})
+		expect(fetch).toHaveBeenCalledTimes(1)
+		const automatic = await request<TrackerSearchResponse>(fixture, '/media/tracker-search', 'POST', { target })
+		expect(automatic).toMatchObject({
+			status: 200,
+			body: {
+				criteria: { tmdbId: 77, imdbId: match },
+				trackerCriteria: [{ tracker: 'Aither', criteria: { tmdbId: 77 } }],
+			},
+		})
+		expect(automatic.body.trackerCriteria?.[0].criteria.imdbId).toBeUndefined()
+
+		const manual = await request<TrackerSearchResponse>(fixture, '/media/tracker-search', 'POST', {
+			target,
+			criteria: { tmdbId: 78, imdbId: '123456' },
+		})
+		expect(manual).toMatchObject({
+			status: 200,
+			body: {
+				criteria: { tmdbId: 78, imdbId: match },
+				trackerCriteria: [{ tracker: 'Aither', criteria: { tmdbId: 78, imdbId: match } }],
+				releases: [{ name: resultName }],
+			},
+		})
+		const textSearch = await request<TrackerSearchResponse>(fixture, '/media/tracker-search', 'POST', { target, criteria: {} })
+		expect(textSearch).toMatchObject({ status: 200, body: { criteria: {}, releases: [{ name: resultName }] } })
+		for (const criteria of [{ tmdbId: -1 }, { imdbId: 'invalid' }, { season: '1' }, { episode: 0.1 }, { seasonNumber: 1 }, null]) {
+			expect((await request(fixture, '/media/tracker-search', 'POST', { target, criteria })).status).toBe(400)
+		}
+		expect(fetch).toHaveBeenCalledTimes(4)
 	})
 
 	afterEach(async () => {

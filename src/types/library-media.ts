@@ -12,6 +12,7 @@ export interface MediaCandidate {
 	aliases: string[]
 	posterUrl?: string | null
 	tmdbId?: number
+	imdbId?: string
 }
 
 export interface MediaTrackerLink {
@@ -50,6 +51,7 @@ export interface MediaTitle {
 	torrentStatus: MediaTorrentStatus
 	torrentEvidenceStale?: boolean
 	fileCount: number
+	totalFileSize?: number
 	episodeCount?: number
 	missingEpisodeCount?: number
 }

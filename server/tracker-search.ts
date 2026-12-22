@@ -2,7 +2,15 @@ import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { setTimeout as delay } from 'node:timers/promises'
 import { normalizeTorrentSearchPrefill } from '../src/lib/search.ts'
-import type { CrossSeedSource, TrackerMetadataMatch, TrackerRelease, TrackerSearchTarget } from '../src/types/library-acquisition.ts'
+import type {
+	CrossSeedSource,
+	TrackerMetadataMatch,
+	TrackerRelease,
+	TrackerSearchCriteria,
+	TrackerSearchCriteriaByTracker,
+	TrackerSearchOptions,
+	TrackerSearchTarget,
+} from '../src/types/library-acquisition.ts'
 import { animeZReleaseFilter } from './animez-matching.ts'
 import { AnimeZApiError, type AnimeZItem, createAnimeZClient } from './animez.ts'
 import { type C411Item, type C411SearchParams, C411_REQUEST_DELAY_MS, c411SearchUrl, parseC411Feed } from './c411.ts'
@@ -31,6 +39,7 @@ const torrentDetailsPath = /^torrents?\/\d+\/?$/
 const c411DetailsPath = /^\/torrents\/(?:[a-f\d]{40}|\d+)\/?$/i
 const cursorPattern = /^[A-Za-z0-9_=-]+$/
 const digits = /^\d+$/
+const imdbIdPattern = /^(?:tt)?(\d{1,15})$/i
 const seasonPack = /(?:^|[\W_])S(?:eason[ ._-]+)?(\d{1,3})(?:$|[\W_])/i
 const magnetHashPrefix = /^urn:btih:/i
 const infoHashPattern = /^(?:[\da-f]{40}|[\da-f]{64}|[a-z2-7]{32})$/i
@@ -57,11 +66,16 @@ type FilterParams = {
 	name?: string
 	tmdbId?: number
 	tvdbId?: number
+	imdbId?: number
 	seasonNumber?: number
 	episodeNumber?: number
 	'categories[]'?: number
 	perPage?: number
 }
+type AdvancedSearchKind = TrackerSearchTarget['kind'] | 'torrent' | 'folder' | 'file'
+type SearchMediaKind = 'movie' | 'tv'
+type SearchMatch = TrackerMetadataMatch | TrackerSearchTarget
+type RecordTrackerCriteria = (entry: TrackerSearchCriteriaByTracker) => void
 type SearchLog = (event: string, fields: JsonRecord, level?: 'info' | 'warn') => void
 export type IndexedRelease = Omit<TrackerRelease, 'id'> & { downloadUrl: string; infoHash?: string }
 export type TrackerContinuation = () => Promise<TrackerPage>
@@ -145,6 +159,12 @@ function nonnegativeInteger(value: unknown): number | null {
 	}
 	const number = Number(value)
 	return Number.isSafeInteger(number) && number >= 0 ? number : null
+}
+
+export function normalizeTrackerImdbId(value: unknown): string | undefined {
+	const match = imdbIdPattern.exec(typeof value === 'number' ? String(value) : text(value))
+	const id = match && positiveInteger(match[1])
+	return id ? `tt${String(id).padStart(7, '0')}` : undefined
 }
 
 function normalizeTrackerQuery(query: string): string {
@@ -600,7 +620,7 @@ async function projectUnit3d<Result>(
 	position: PagePosition = { page: 1 }
 ): Promise<TrackerPage<Result>> {
 	const { name, ...ids } = params
-	const mode = ids.tmdbId || ids.tvdbId ? (name ? 'provider-id-and-name' : 'provider-id') : 'name'
+	const mode = ids.tmdbId || ids.tvdbId || ids.imdbId ? (name ? 'provider-id-and-name' : 'provider-id') : 'name'
 	const fields = { tracker: tracker.name, mode, page: 'page' in position ? position.page : undefined, ...ids }
 	const started = performance.now()
 	log('tracker request', fields)
@@ -731,20 +751,15 @@ async function mergeTrackerQueries(queries: TrackerContinuation[]): Promise<Trac
 function c411Release(
 	tracker: TrackerConfig,
 	item: C411Item,
-	target?: TrackerMetadataMatch | TrackerSearchTarget
+	target?: SearchMatch,
+	matches?: (attributes: JsonRecord) => boolean
 ): IndexedRelease | undefined {
 	const download = trackerUrl(tracker, item.downloadUrl)
 	if (!(item.title && download)) {
 		return
 	}
-	const category = nonnegativeInteger(item.category)
-	const television = category !== null && category >= 5000 && category < 6000
-	const attributes = {
-		name: item.title,
-		tmdb_id: nonnegativeInteger(item.tmdbId) || undefined,
-		category: television ? 'TV' : category !== null && category >= 2000 && category < 3000 ? 'Movie' : '',
-	}
-	if (target && !hasExpectedCoordinates(attributes, target)) {
+	const attributes = c411Attributes(item)
+	if ((target && !hasExpectedCoordinates(attributes, target)) || (matches && !matches(attributes))) {
 		return
 	}
 
@@ -761,6 +776,17 @@ function c411Release(
 	}
 }
 
+function c411Attributes(item: C411Item): JsonRecord {
+	const category = nonnegativeInteger(item.category)
+	const television = category !== null && category >= 5000 && category < 6000
+	return {
+		name: item.title,
+		tmdb_id: nonnegativeInteger(item.tmdbId) || undefined,
+		imdb_id: item.imdbId,
+		category: television ? 'TV' : category !== null && category >= 2000 && category < 3000 ? 'Movie' : '',
+	}
+}
+
 async function projectC411<Result>(
 	tracker: TrackerConfig,
 	log: SearchLog,
@@ -769,7 +795,7 @@ async function projectC411<Result>(
 	offset = 0
 ): Promise<TrackerPage<Result>> {
 	const { name, kind, ...ids } = params
-	const mode = ids.tmdbId ? (name ? 'provider-id-and-name' : 'provider-id') : 'name'
+	const mode = ids.tmdbId || ids.imdbId ? (name ? 'provider-id-and-name' : 'provider-id') : 'name'
 	const fields = { tracker: tracker.name, mode, kind, offset, ...ids }
 	const started = performance.now()
 	log('tracker request', fields)
@@ -804,9 +830,15 @@ async function projectC411<Result>(
 	}
 }
 
-function filterC411(tracker: TrackerConfig, log: SearchLog, params: C411SearchParams, target?: TrackerMetadataMatch | TrackerSearchTarget) {
+function filterC411(
+	tracker: TrackerConfig,
+	log: SearchLog,
+	params: C411SearchParams,
+	target?: SearchMatch,
+	matches?: (attributes: JsonRecord) => boolean
+) {
 	return projectC411(tracker, log, params, (items) =>
-		items.map((item) => c411Release(tracker, item, target)).filter((release) => release !== undefined)
+		items.map((item) => c411Release(tracker, item, target, matches)).filter((release) => release !== undefined)
 	)
 }
 
@@ -887,6 +919,110 @@ function providerFilters(match?: TrackerMetadataMatch | TrackerSearchTarget): Fi
 		return { tvdbId: match.tvdbId, seasonNumber: match.season, episodeNumber: match.episode }
 	}
 	return {}
+}
+
+function librarySearchCriteria(match?: SearchMatch, linkedTmdbId?: number, imdbId?: string): TrackerSearchCriteria {
+	const { tmdbId, tvdbId, seasonNumber, episodeNumber } = providerFilters(match)
+	return { tmdbId: tmdbId ?? linkedTmdbId, tvdbId, imdbId, season: seasonNumber, episode: episodeNumber }
+}
+
+function automaticTrackerCriteria(tracker: SearchTracker, match?: SearchMatch, reference?: Unit3dMediaReference): TrackerSearchCriteria {
+	if (tracker.kind === 'animez') {
+		return {}
+	}
+	if (tracker.kind === 'c411') {
+		const { tmdbId, season, episode } = c411Filters(match)
+		return { tmdbId, season, episode }
+	}
+	const { tmdbId, tvdbId, season, episode } = librarySearchCriteria(match)
+	return reference ? { tmdbId: reference.tmdbId, season, episode } : { tmdbId, tvdbId, season, episode }
+}
+
+const criterionLabels = {
+	tmdbId: 'TMDB ID',
+	tvdbId: 'TVDB ID',
+	imdbId: 'IMDb ID',
+	season: 'season',
+	episode: 'episode',
+} satisfies Record<keyof TrackerSearchCriteria, string>
+const criteriaKeys = Object.keys(criterionLabels) as (keyof TrackerSearchCriteria)[]
+
+function advancedTrackerCriteria(tracker: SearchTracker, criteria: TrackerSearchCriteria): TrackerSearchCriteriaByTracker {
+	const unsupported = criteriaKeys.filter(
+		(key) => criteria[key] !== undefined && (tracker.kind === 'animez' || (tracker.kind === 'c411' && key === 'tvdbId'))
+	)
+	return unsupported.length > 0 ? { tracker: tracker.name, criteria: {}, unsupported } : { tracker: tracker.name, criteria }
+}
+
+function hasSearchId({ imdbId, tmdbId, tvdbId }: TrackerSearchCriteria) {
+	return Boolean(imdbId || tmdbId || tvdbId)
+}
+
+function advancedMediaKind({ tvdbId, season, episode }: TrackerSearchCriteria, fallback?: SearchMediaKind): SearchMediaKind | undefined {
+	return tvdbId || season !== undefined || episode !== undefined ? 'tv' : fallback
+}
+
+function matchesAdvancedCriteria(attributes: JsonRecord, criteria: TrackerSearchCriteria, kind?: SearchMediaKind) {
+	const category = text(attributes.category)
+	if ((kind === 'movie' && televisionCategory.test(category)) || (kind === 'tv' && movieCategory.test(category))) {
+		return false
+	}
+	if (
+		conflicts(positiveInteger(attributes.tmdb_id), criteria.tmdbId) ||
+		conflicts(positiveInteger(attributes.tvdb_id), criteria.tvdbId) ||
+		conflicts(normalizeTrackerImdbId(attributes.imdb_id), criteria.imdbId)
+	) {
+		return false
+	}
+	return criteria.season !== undefined && criteria.episode === undefined
+		? hasExpectedSeason(attributes, criteria.season)
+		: hasExpectedEpisode(attributes, criteria, true)
+}
+
+function conflicts(reported: string | number | undefined, requested: string | number | undefined) {
+	return reported !== undefined && requested !== undefined && reported !== requested
+}
+
+function searchAdvancedC411(
+	tracker: TrackerConfig,
+	log: SearchLog,
+	criteria: TrackerSearchCriteria,
+	name?: string,
+	kind?: SearchMediaKind
+) {
+	const { tmdbId, imdbId, season, episode } = criteria
+	const marker = season !== undefined && episode === undefined ? `s${String(season).padStart(2, '0')}` : undefined
+	const query = marker ? [...new Set([...(name?.split(' ') ?? []), marker])].join(' ') : name
+	const providerSearch = (type?: SearchMediaKind) =>
+		filterC411(tracker, log, { name: query, kind: type, tmdbId, imdbId, season, episode }, undefined, (attributes) =>
+			matchesAdvancedCriteria(attributes, criteria, type)
+		)
+	// A bare ID in Find alternatives may belong to a movie or a show.
+	return !kind && (tmdbId || imdbId)
+		? mergeTrackerQueries([() => providerSearch('movie'), () => providerSearch('tv')])
+		: providerSearch(kind)
+}
+
+function searchAdvancedTracker(
+	tracker: SearchTracker,
+	log: SearchLog,
+	criteria: TrackerSearchCriteria,
+	name: string | undefined,
+	kind: SearchMediaKind | undefined
+): Promise<TrackerPage> {
+	if (tracker.kind === 'animez') {
+		return filterAnimeZ(tracker, log, name)
+	}
+	if (tracker.kind === 'c411') {
+		return searchAdvancedC411(tracker, log, criteria, name, kind)
+	}
+	const { tmdbId, tvdbId, imdbId, season, episode } = criteria
+	return projectUnit3d(
+		tracker,
+		log,
+		{ name, tmdbId, tvdbId, imdbId: imdbId ? Number(imdbId.slice(2)) : undefined, seasonNumber: season, episodeNumber: episode },
+		(items) => parseReleases(tracker, items, (attributes) => matchesAdvancedCriteria(attributes, criteria, kind))
+	)
 }
 
 function filterByMatch(
@@ -1295,6 +1431,24 @@ export function createTrackerSearch(
 		return match.tvdbId ? mediaMatches.resolve(tracker, { kind: 'show', id: match.tvdbId, tmdbId }) : undefined
 	}
 
+	function cachedMediaReference(tracker: SearchTracker, match?: SearchMatch) {
+		if (tracker.kind === 'unit3d' && match) {
+			const id = match.kind === 'movie' ? match.tmdbId : match.tvdbId
+			return id ? mediaMatches?.cached(tracker, { kind: match.kind === 'movie' ? 'movie' : 'show', id }) : undefined
+		}
+	}
+
+	function searchOptions(match?: SearchMatch, linkedTmdbId?: number, imdbId?: string): TrackerSearchOptions {
+		return {
+			trackers: trackers.map(({ name }) => name),
+			criteria: librarySearchCriteria(match, linkedTmdbId, imdbId),
+			trackerCriteria: trackers.map((tracker) => ({
+				tracker: tracker.name,
+				criteria: automaticTrackerCriteria(tracker, match, cachedMediaReference(tracker, match)),
+			})),
+		}
+	}
+
 	function eligibleTrackers(hosts: string[]) {
 		const existingHosts = hosts.map(trackerHost).filter(Boolean)
 		return trackers.filter((tracker) => !existingHosts.some((host) => ownsTrackerHost(tracker, host)))
@@ -1376,8 +1530,9 @@ export function createTrackerSearch(
 		kind: TrackerSearchTarget['kind'] | 'cross-seed' | 'torrent' | 'folder' | 'file',
 		available: SearchTracker[],
 		requested: readonly string[] | undefined,
-		match: TrackerMetadataMatch | TrackerSearchTarget | undefined,
-		search: (log: SearchLog) => (tracker: SearchTracker) => Promise<TrackerPage>
+		match: SearchMatch | undefined,
+		search: (log: SearchLog, recordCriteria: RecordTrackerCriteria) => (tracker: SearchTracker) => Promise<TrackerPage>,
+		criteria?: TrackerSearchCriteria
 	) {
 		const selected = requested ? available.filter(({ name }) => requested.includes(name)) : available
 		const traceId = randomUUID()
@@ -1385,17 +1540,57 @@ export function createTrackerSearch(
 		const log: SearchLog = (event, fields, level) => logTrackerSearch(traceId, event, fields, level)
 		log('search started', {
 			kind,
-			...providerFilters(match),
+			...(criteria ?? providerFilters(match)),
 			trackers: selected.map(({ name }) => name),
 			skippedTrackers: trackers.filter((tracker) => !selected.includes(tracker)).map(({ name }) => name),
 		})
-		const result = await searchTrackers(selected, search(log))
+		const reports = new Map<string, TrackerSearchCriteriaByTracker>()
+		const result = await searchTrackers(
+			selected,
+			search(log, (entry) => reports.set(entry.tracker, entry))
+		)
 		log('search finished', {
 			results: result.releases.length,
 			failures: result.errors.length,
 			durationMs: Math.round(performance.now() - started),
 		})
-		return { ...result, traceId, availableTrackers: available.map(({ name }) => name) }
+		return {
+			...result,
+			traceId,
+			criteria,
+			trackerCriteria: selected.flatMap(({ name }) => reports.get(name) ?? []),
+			availableTrackers: available.map(({ name }) => name),
+		}
+	}
+
+	function searchAdvanced(
+		kind: AdvancedSearchKind,
+		criteria: TrackerSearchCriteria,
+		query: string | undefined,
+		fallbackName: string,
+		requested?: readonly string[],
+		mediaKind?: SearchMediaKind
+	) {
+		const fallback = kind === 'torrent' ? normalizeTorrentSearchPrefill(fallbackName) : fallbackName.replace(releaseExtension, '')
+		const name = normalizeTrackerQuery(query || (hasSearchId(criteria) ? '' : fallback)) || undefined
+		const category = advancedMediaKind(criteria, mediaKind)
+		const hasCriteria = criteriaKeys.some((key) => criteria[key] !== undefined)
+		return runSearch(
+			kind,
+			trackers,
+			name || hasCriteria ? requested : [],
+			undefined,
+			(log, recordCriteria) => async (tracker) => {
+				const entry = advancedTrackerCriteria(tracker, criteria)
+				recordCriteria(entry)
+				if (entry.unsupported) {
+					const fields = entry.unsupported.map((key) => criterionLabels[key]).join(', ')
+					return { releases: [], error: `This tracker does not support the selected search criteria (${fields}).` }
+				}
+				return searchAdvancedTracker(tracker, log, criteria, name, category)
+			},
+			criteria
+		)
 	}
 
 	return {
@@ -1406,13 +1601,20 @@ export function createTrackerSearch(
 		canCrossSeedTo(name: string, hosts: string[]) {
 			return eligibleTrackers(hosts).some((tracker) => tracker.name === name)
 		},
+		searchOptions,
+		searchAdvanced,
 		search(target: TrackerSearchTarget, query?: string, requested?: readonly string[], tmdbId?: number) {
 			return runSearch(
 				target.kind,
 				trackers,
 				requested,
 				target,
-				(log) => async (tracker) => searchMedia(tracker, log, target, query, await mediaReference(tracker, target, tmdbId))
+				(log, recordCriteria) => async (tracker) => {
+					const reference = await mediaReference(tracker, target, tmdbId)
+					recordCriteria({ tracker: tracker.name, criteria: automaticTrackerCriteria(tracker, target, reference) })
+					return searchMedia(tracker, log, target, query, reference)
+				},
+				librarySearchCriteria(target, tmdbId, target.imdbId)
 			)
 		},
 		searchInventoryName(kind: 'file' | 'folder', title: string, requested?: readonly string[]) {
@@ -1431,18 +1633,27 @@ export function createTrackerSearch(
 			const name = normalizeTrackerQuery(
 				initial ? normalizeTorrentSearchPrefill(source.replace(releaseExtension, '')) : query.replace(releaseExtension, '')
 			)
-			return runSearch('torrent', trackers, name || match ? requested : [], match, (log) => async (tracker) => {
-				const supportsId = tracker.kind === 'unit3d' || (tracker.kind === 'c411' && match?.kind === 'movie')
-				const byId = match && initial && supportsId
-				return filterByMatch(
-					tracker,
-					log,
-					match,
-					byId ? undefined : name,
-					tracker.kind === 'unit3d' ? name : undefined,
-					await mediaReference(tracker, match)
-				)
-			})
+			return runSearch(
+				'torrent',
+				trackers,
+				name || match ? requested : [],
+				match,
+				(log, recordCriteria) => async (tracker) => {
+					const supportsId = tracker.kind === 'unit3d' || (tracker.kind === 'c411' && match?.kind === 'movie')
+					const byId = match && initial && supportsId
+					const reference = await mediaReference(tracker, match)
+					recordCriteria({ tracker: tracker.name, criteria: automaticTrackerCriteria(tracker, match, reference) })
+					return filterByMatch(
+						tracker,
+						log,
+						match,
+						byId ? undefined : name,
+						tracker.kind === 'unit3d' ? name : undefined,
+						reference
+					)
+				},
+				librarySearchCriteria(match)
+			)
 		},
 		searchCrossSeed(source: CrossSeedSource, query?: string, match?: TrackerMetadataMatch, requested?: readonly string[]) {
 			return runSearch('cross-seed', eligibleTrackers(source.trackerHosts), requested, match, (log) =>

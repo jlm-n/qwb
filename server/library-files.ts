@@ -261,7 +261,7 @@ async function checkMarker(path: string) {
 	}
 }
 
-async function libraryScanLocation(root: LibraryRoot) {
+export async function libraryScanLocation(root: Pick<LibraryRoot, 'localPath' | 'marker'>) {
 	const localPath = resolve(root.localPath)
 	const stats = await lstat(localPath, { bigint: true })
 	if (!stats.isDirectory()) {

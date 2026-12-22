@@ -2,6 +2,7 @@ import { getLibraryFolders } from '@/api/libraryInventory'
 import { SearchInput } from '@/components/layout/SearchInput'
 import { FolderDeleteDialog, folderLocation } from '@/components/library/FolderDeleteDialog'
 import { LibraryTablePage, PageSearch, useLibraryRefreshes } from '@/components/library/LibraryLayout'
+import { MediaInfoButton } from '@/components/library/MediaInfoButton'
 import { type MediaColumn, MediaTable } from '@/components/library/MediaTable'
 import { TrackerSearchDialog } from '@/components/library/TrackerSearchButton'
 import { FileAssociation, FolderChildControls, FolderFileName, folderTreeIndent } from '@/components/library/folderTreeCells'
@@ -19,7 +20,7 @@ import type {
 	LibraryScanProgress,
 	LibraryStatus,
 } from '@/types/library-inventory'
-import { Button, ButtonGroup, Chip, Progress, type SortDescriptor } from '@heroui/react'
+import { Button, ButtonGroup, Chip, Progress, type Selection, type SortDescriptor } from '@heroui/react'
 import { IconChevronDown, IconChevronRight } from '@tabler/icons-react'
 import prettyBytes from 'pretty-bytes'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -144,6 +145,7 @@ function InventoryActions({
 			<Button size="sm" variant="flat" aria-label={`Search trackers for ${location}`} onPress={() => onAction('search', target)}>
 				Search for torrent
 			</Button>
+			{target.kind === 'file' && <MediaInfoButton target={target} fileName={target.path.slice(target.path.lastIndexOf('/') + 1)} />}
 			<Button
 				size="sm"
 				variant="light"
@@ -168,6 +170,10 @@ function inventoryEntry(row: FolderTreeRow) {
 
 function isTopFolder(row: FolderTreeRow) {
 	return row.kind === 'folder' && row.depth === 0
+}
+
+function canSelectInventoryRow(row: FolderTreeRow) {
+	return row.kind !== 'children'
 }
 
 function inventoryColumns(
@@ -422,6 +428,7 @@ export function LibraryFilesPage() {
 	const [sort, setSort] = useLibraryTablePreference(FILES_TABLE_ID, 'sort', INITIAL_SORT, isFileSort)
 	const [pageSelection, setPageSelection] = useState<InventoryRequest>()
 	const [selection, setSelection] = useState<{ action: InventoryAction; target: InventoryTarget }>()
+	const [selectedRows, setSelectedRows] = useState<Exclude<Selection, 'all'>>(() => new Set())
 	const [deletion, setDeletion] = useState({ revision: 0, count: 0 })
 	const { rowsPerPage, pageSize, tableRef, setRowsPerPage } = useTablePageSize(FILES_TABLE_ID)
 	const filters = useMemo<LibraryFolderFilters>(
@@ -440,6 +447,18 @@ export function LibraryFilesPage() {
 	const { status, revision } = useLibraryRefreshes()
 	const { result, total, error } = useInventory(filters, page, pageSize, setPage, revision, deletion.revision)
 	const { rows, toggle, loadChildren } = useLibraryFolderTree(result?.folders ?? noFolders, revision, deletion.revision)
+	const visibleKeys = useMemo(() => new Set<string | number>(rows.filter(canSelectInventoryRow).map(folderTreeRowKey)), [rows])
+	useEffect(() => {
+		setSelectedRows((current) => {
+			const visibleSelection = [...current].filter((key) => visibleKeys.has(key))
+			return visibleSelection.length === current.size ? current : new Set(visibleSelection)
+		})
+	}, [visibleKeys])
+
+	function changeRowSelection(selection: Selection) {
+		setSelectedRows(selection === 'all' ? new Set(visibleKeys) : selection)
+	}
+
 	const columns = useMemo(
 		() => inventoryColumns((action, target) => setSelection({ action, target }), toggle, loadChildren),
 		[toggle, loadChildren]
@@ -497,6 +516,12 @@ export function LibraryFilesPage() {
 						</Button>
 					))}
 				</ButtonGroup>
+				<div className="flex items-center gap-2 text-small text-default-600">
+					<output>{selectedRows.size.toLocaleString()} selected</output>
+					<Button size="sm" variant="light" onPress={() => setSelectedRows(new Set())} isDisabled={selectedRows.size === 0}>
+						Clear selection
+					</Button>
+				</div>
 			</div>
 			{error && (
 				<p role="alert" className="rounded-medium bg-danger-50 px-3 py-2 text-small text-danger-700">
@@ -515,6 +540,7 @@ export function LibraryFilesPage() {
 				columns={columns}
 				rows={rows}
 				rowKey={folderTreeRowKey}
+				rowSelection={{ keys: selectedRows, onChange: changeRowSelection, isSelectable: canSelectInventoryRow }}
 				measureRow={isTopFolder}
 				loading={!(result || error)}
 				emptyContent={emptyMessage}

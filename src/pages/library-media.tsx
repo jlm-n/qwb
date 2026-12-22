@@ -4,12 +4,14 @@ import { DeleteMediaTitleDialog } from '@/components/library/DeleteMediaTitleDia
 import { FolderDeleteDialog, folderLocation } from '@/components/library/FolderDeleteDialog'
 import { LibraryTablePage, useLibraryCapabilities, useLibraryRefreshes } from '@/components/library/LibraryLayout'
 import { MediaDetailsHeader } from '@/components/library/MediaDetailsHeader'
+import { MediaFileTags } from '@/components/library/MediaFileTags'
 import { MediaMatchDialog, MediaMatchSaveNotice } from '@/components/library/MediaMatchDialog'
 import { MediaPoster } from '@/components/library/MediaPoster'
 import { type MediaColumn, MediaTable } from '@/components/library/MediaTable'
 import { MediaTitleMenu } from '@/components/library/MediaTitleMenu'
 import { PreferredMediaFolder } from '@/components/library/PreferredMediaFolder'
 import { SeasonEpisodeTables } from '@/components/library/SeasonEpisodeTables'
+import { MediaInfoButton } from '@/components/library/MediaInfoButton'
 import { TrackerSearchButton } from '@/components/library/TrackerSearchButton'
 import { FileAssociation } from '@/components/library/folderTreeCells'
 import { localDateKey } from '@/components/library/mediaDates'
@@ -132,6 +134,14 @@ const titleColumns: MediaColumn<MediaTitle>[] = [
 	},
 	{ key: 'files', label: 'Files', sort: (row) => row.fileCount, cell: (row) => row.fileCount.toLocaleString() },
 	{
+		key: 'total-size',
+		label: 'Total size',
+		sort: (row) => row.totalFileSize ?? null,
+		cell: (row) => (
+			<span className="whitespace-nowrap tabular-nums">{row.totalFileSize === undefined ? '—' : prettyBytes(row.totalFileSize)}</span>
+		),
+	},
+	{
 		key: 'local',
 		label: 'Local file',
 		sort: (row) => row.localStatus,
@@ -168,10 +178,13 @@ const fileColumns: MediaColumn<LibraryFile>[] = [
 		rowHeader: true,
 		sort: (file) => file.path,
 		cell: (file) => (
-			<span className="break-all font-medium">
-				{folderLocation(file)}
-				{file.stale ? ' (stale scan)' : ''}
-			</span>
+			<div>
+				<span className="break-all font-medium">
+					{folderLocation(file)}
+					{file.stale ? ' (stale scan)' : ''}
+				</span>
+				<MediaFileTags tags={file.mediaInfo} />
+			</div>
 		),
 	},
 	{ key: 'size', label: 'Size', sort: (file) => file.size, cell: (file) => prettyBytes(file.size) },
@@ -195,6 +208,7 @@ function MovieFiles({ detail, canSearch, onFilesDeleted }: { detail: MediaTitleD
 					{canSearch && (
 						<TrackerSearchButton target={{ kind: 'file', root: file.root, path: file.path }} label={folderLocation(file)} />
 					)}
+					<MediaInfoButton target={{ kind: 'file', root: file.root, path: file.path }} fileName={file.path.slice(file.path.lastIndexOf('/') + 1)} />
 					<Button
 						size="sm"
 						color="danger"

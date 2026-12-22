@@ -33,6 +33,7 @@ function mediaTitle(kind: MediaKind, key: string, title: string, metadata: Media
 		localStatus: 'present',
 		torrentStatus: 'complete',
 		fileCount: 1,
+		totalFileSize: 1_000,
 	}
 }
 
@@ -75,6 +76,18 @@ function detailsHeaderFor(heading: HTMLElement) {
 	}
 	return header
 }
+
+test.each(['movie', 'show'] as const)('shows and sorts the indexed total sizes in the %s library', async (kind) => {
+	const large = { ...mediaTitle(kind, 'large', 'A large title'), totalFileSize: 1_500_000 }
+	const small = { ...mediaTitle(kind, 'small', 'A small title'), totalFileSize: 800_000 }
+	showLibrary(kind, () => titlesResponse([large, small]))
+	const link = await screen.findByRole('link', { name: large.title })
+	expect(within(rowFor(link)).getByText('1.5 MB')).toBeTruthy()
+	expect(within(rowFor(screen.getByRole('link', { name: small.title }))).getByText('800 kB')).toBeTruthy()
+	fireEvent.click(screen.getByRole('columnheader', { name: 'Total size' }))
+	const table = within(screen.getByRole('grid', { name: kind === 'movie' ? 'Movies' : 'TV Shows' }))
+	expect(table.getAllByRole('link').map((entry) => entry.textContent)).toEqual([small.title, large.title])
+})
 
 test('filters movies by review state and skips uncertain or queued missing titles', async () => {
 	const needingReview = { ...mediaTitle('movie', 'needs-review', 'Needs Review'), matchStatus: 'needs-review' as const }
@@ -355,6 +368,7 @@ test('shows observed movie folders and keeps torrent search available with a sav
 		root: 'movies',
 		path: 'Collection A/Canonical Title/Canonical.Title.2024.mkv',
 		size: 1_500_000,
+		mediaInfo: { videoCodecs: ['H265'], hdr: ['DVP8', 'HDR10'], audio: ['pt-br'], subtitles: ['en'] },
 		modifiedAt: '2024-01-03T00:00:00Z',
 		association: 'unassociated',
 		torrents: [],
@@ -397,6 +411,12 @@ test('shows observed movie folders and keeps torrent search available with a sav
 	expect(header.getByText('2024')).toBeTruthy()
 	expect(header.getByText('Total file size').nextElementSibling?.textContent).toBe('1.5 MB')
 	expect(header.getByText('Folder').nextElementSibling?.textContent).toBe('2 observed folders')
+	const movieFiles = within(screen.getByRole('grid', { name: 'Movie files' }))
+	const formats = within(movieFiles.getByRole('list', { name: 'Video formats' }))
+	expect(formats.getByText('H265')).toBeTruthy()
+	expect(formats.getByText('DVP8')).toBeTruthy()
+	expect(formats.getByText('HDR10')).toBeTruthy()
+	expect(within(movieFiles.getByRole('list', { name: 'Audio languages' })).getByText('🇧🇷')).toBeTruthy()
 	const trackerLinks = within(header.getByRole('navigation', { name: 'Tracker links' }))
 	const blutopia = trackerLinks.getByRole('link', { name: `View ${title.title} on Blutopia` })
 	expect(blutopia.getAttribute('href')).toBe(title.trackerLinks[0].url)

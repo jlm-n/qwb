@@ -7,6 +7,7 @@ import type { LibraryFolderDeleteResult, LibraryFolderRef, LibraryShowDeleteResu
 import type { LibraryFile, LibraryRootId, LibraryScanProgress, LibraryStatus, LibraryTorrentLink } from '../src/types/library-inventory.ts'
 import type { MediaTitle, MediaTitleDetail, ShowFilesystemRefreshResult } from '../src/types/library-media.ts'
 import type { TorrentAddPlan } from './cross-seed-add.ts'
+import { createHdrPlot } from './hdr-plot.ts'
 import { type InventorySearchRef, createLibraryAcquisition } from './library-acquisition.ts'
 import {
 	FILE_ORDERS,
@@ -47,6 +48,8 @@ import { mediaResponse, readJsonBody } from './media-api.ts'
 import { MediaCatalogError, createMediaCatalog } from './media-catalog.ts'
 import { type MediaTorrentFile, isMediaVideo } from './media-matching.ts'
 import { createMediaProviders } from './media-providers.ts'
+import { type MediaInfoIndexedFile, createMediaInfoRefresh, readMediaInfoRefreshScope } from './mediainfo-refresh.ts'
+import { createMediaInfo } from './mediainfo.ts'
 import { createQbittorrentAcquisition } from './qbittorrent-acquisition.ts'
 import { type TorrentInventory, readTorrentDestinationInventory, readTorrentInventory } from './qbittorrent-inventory.ts'
 import { createShowRelocation } from './show-relocation.ts'
@@ -101,6 +104,7 @@ const FILE_SEARCH_TIMEOUT_MS = 2_000
 const MAX_FILE_SEARCHES = 2
 const SEASON_FOLDER_NAME = /^(?:(?:season[ ._-]*|s)(\d{1,4})|specials)$/i
 const INCOMPLETE_FILE_SUFFIX = /\.!qb$/i
+const MEDIAINFO_VIDEO_SUFFIX = /\.(?:mkv|mp4|m4v|avi|mov|wmv|webm|mpg|mpeg|ts|m2ts|mts|vob|ogm|flv)$/i
 
 function logScan(scan: ScanRun, message: string, level: 'info' | 'warn' | 'error' = 'info') {
 	const stream = level === 'info' ? process.stdout : process.stderr
@@ -378,6 +382,12 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 	const rootFiles = database.prepare(`SELECT ${cachedFileColumns} FROM (${ACTIVE_LIBRARY_FILES}) WHERE root = ?`)
 	const cachedFiles = database.prepare(`SELECT ${cachedFileColumns} FROM (${ACTIVE_LIBRARY_FILES}) ORDER BY root, path`)
 	const selectIndexedFile = database.prepare(`SELECT ${cachedFileColumns} FROM (${ACTIVE_LIBRARY_FILES}) WHERE root = ? AND path = ?`)
+	const selectMediaInfoFiles = database.prepare(`
+		SELECT f.root, f.path, f.size, f.modified_at AS modifiedAt, f.identity, r.identity AS rootIdentity
+		FROM (${ACTIVE_LIBRARY_FILES}) f JOIN roots r ON f.root = r.id
+		WHERE (? IS NULL OR f.root = ?) AND f.type = 'video' AND f.size > 0 AND f.stale = 0 AND f.incomplete = 0
+		ORDER BY f.root, f.path
+	`)
 	const selectFolderFiles = database.prepare(
 		`SELECT ${cachedFileColumns} FROM (${ACTIVE_LIBRARY_FILES})
 		WHERE root = ? AND path >= ? AND path < ? ORDER BY path LIMIT ?`
@@ -467,6 +477,63 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 
 	function findIndexedFile(root: LibraryRootId, path: string) {
 		return selectIndexedFile.get(root, path) as StoredFile | undefined
+	}
+
+	const mediaInfo = createMediaInfo({
+		target,
+		apiKey,
+		mappings: config.mappings,
+		binaryPath: env.PATH ?? process.env.PATH,
+		indexedFile(root, path) {
+			const mapping = config.roots.find(({ id }) => id === root)
+			const snapshot = rootSelect.get(root) as StoredRoot | undefined
+			const file = findIndexedFile(root, path)
+			return mapping && snapshot && file ? { root: mapping, rootIdentity: snapshot.identity, file } : undefined
+		},
+	})
+	const mediaPlot = createHdrPlot(mediaInfo.withFile, env.PATH ?? process.env.PATH)
+	const mediaInfoRefresh = createMediaInfoRefresh({
+		database,
+		listFiles(root) {
+			return (selectMediaInfoFiles.all(root, root) as unknown as MediaInfoIndexedFile[]).filter(({ path }) =>
+				MEDIAINFO_VIDEO_SUFFIX.test(path)
+			)
+		},
+		currentFile({ root, path }) {
+			const file = findIndexedFile(root, path)
+			const snapshot = rootSelect.get(root) as StoredRoot | undefined
+			return file && snapshot && !file.stale && !file.incomplete ? { ...file, rootIdentity: snapshot.identity } : undefined
+		},
+		probe: mediaInfo.tags,
+	})
+	const indexedFileIdentities = new WeakMap<LibraryFile, MediaInfoIndexedFile>()
+
+	function rootIdentities() {
+		return new Map(config.roots.map(({ id }) => [id, (rootSelect.get(id) as StoredRoot | undefined)?.identity]))
+	}
+
+	function mediaInfoIdentity(
+		{ root, path, size, modifiedAt, identity, stale, incomplete }: InventoryFileRow,
+		roots: ReturnType<typeof rootIdentities>
+	) {
+		const rootIdentity = roots.get(root)
+		return rootIdentity && !stale && !incomplete && MEDIAINFO_VIDEO_SUFFIX.test(path)
+			? { root, path, size, modifiedAt, identity, rootIdentity }
+			: undefined
+	}
+
+	function attachMediaInfo(file: LibraryFile, indexed: MediaInfoIndexedFile | undefined) {
+		const mediaInfo = indexed && !file.stale ? mediaInfoRefresh.tags(indexed) : undefined
+		return mediaInfo ? { ...file, mediaInfo } : file
+	}
+
+	function titleMediaInfo(detail: MediaTitleDetail) {
+		const withTags = (file: LibraryFile) => attachMediaInfo(file, indexedFileIdentities.get(file))
+		return {
+			...detail,
+			files: detail.files.map(withTags),
+			episodes: detail.episodes.map((episode) => ({ ...episode, files: episode.files.map(withTags) })),
+		}
 	}
 
 	function folderRows(root: LibraryRootId, path: string, limit = -1) {
@@ -564,12 +631,14 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 		const movies = rootRefreshStatus('movies')
 		const tvshows = rootRefreshStatus('tvshows')
 		const files = refreshStatus(filesystem, movies.running || tvshows.running, FILESYSTEM_MAX_AGE)
+		const mediaInfo = mediaInfoRefresh.status()
 		return {
 			...status,
 			scanning: Boolean(activeKind),
 			lastScanAt: filesystem.lastRefreshedAt,
 			roots: filesystem.roots,
 			torrentInventory: torrents.inventory ? (torrents.inventory.complete ? 'ready' : 'incomplete') : 'unavailable',
+			mediainfo: mediaInfo,
 			refreshes: {
 				filesystem: { ...files, stale: files.stale || movies.stale || tvshows.stale },
 				movies,
@@ -577,6 +646,7 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 				torrents: refreshStatus(torrents, sourceRunning('torrents'), TORRENTS_MAX_AGE),
 				metadata: catalog.refreshStatus(),
 				tmdb: catalog.refreshStatus('tmdb'),
+				mediainfo: refreshStatus(mediaInfo, mediaInfo.running, Number.POSITIVE_INFINITY),
 				tvdb: catalog.refreshStatus('tvdb'),
 			},
 		}
@@ -586,8 +656,16 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 		const available = new Set(filesystem.roots.filter(({ lastScanAt }) => lastScanAt).map(({ id }) => id))
 		const members = torrents.inventory?.members ?? []
 		const recentlyAdded = new Set(addedSinceTorrentRefresh.map(({ hash }) => hash))
+		const roots = rootIdentities()
 		catalog.update({
-			files: (cachedFiles.all() as unknown as StoredFile[]).map((row) => cachedFile(row, false, linksValid)),
+			files: (cachedFiles.all() as unknown as StoredFile[]).map((row) => {
+				const file = cachedFile(row, false, linksValid)
+				const indexed = mediaInfoIdentity(row, roots)
+				if (indexed) {
+					indexedFileIdentities.set(file, indexed)
+				}
+				return file
+			}),
 			torrentFiles: mediaTorrentFiles(
 				{ complete: false, members: [...members.filter(({ hash }) => !recentlyAdded.has(hash)), ...addedSinceTorrentRefresh] },
 				config.roots,
@@ -1171,7 +1249,10 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 
 	function filePage(rows: InventoryFileRow[], total: number, associationsValid: boolean) {
 		const staleRoots = new Set(filesystem.roots.filter(({ stale }) => stale).map(({ id }) => id))
-		const files = rows.map((row) => cachedFile(row, staleRoots.has(row.root), associationsValid))
+		const roots = rootIdentities()
+		const files = rows.map((row) =>
+			attachMediaInfo(cachedFile(row, staleRoots.has(row.root), associationsValid), mediaInfoIdentity(row, roots))
+		)
 		return { files, total }
 	}
 
@@ -1253,10 +1334,19 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 			}
 			const staleRoots = new Set(filesystem.roots.filter(({ stale }) => stale).map(({ id }) => id))
 			const { entries, total } = folderChildren.read(root, path, offset, limit, linksValid, staleRoots)
+			const roots = rootIdentities()
 			return sendJson(response, 200, {
 				total,
 				entries: entries.map((entry) =>
-					entry.kind === 'file' ? { kind: 'file', file: cachedFile(entry.file, staleRoots.has(root), linksValid) } : entry
+					entry.kind === 'file'
+						? {
+								kind: 'file',
+								file: attachMediaInfo(
+									cachedFile(entry.file, staleRoots.has(root), linksValid),
+									mediaInfoIdentity(entry.file, roots)
+								),
+							}
+						: entry
 				),
 			})
 		} catch (error) {
@@ -1299,6 +1389,53 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 			}
 			process.stderr.write('[library] Could not complete the folder deletion request.\n')
 			return sendJson(response, 500, { error: 'Could not complete the folder deletion request.' })
+		}
+	}
+
+	async function sendMediaInfo(request: IncomingMessage, response: ServerResponse) {
+		try {
+			return sendJson(response, 200, await mediaInfo.probe(await readJsonBody(request)))
+		} catch (error) {
+			if (error instanceof MediaCatalogError) {
+				return sendJson(response, error.status, { error: error.message })
+			}
+			process.stderr.write('[library] Could not complete the MediaInfo request.\n')
+			return sendJson(response, 500, { error: 'Could not complete the MediaInfo request.' })
+		}
+	}
+
+	async function sendMediaPlot(request: IncomingMessage, response: ServerResponse) {
+		const disconnected = new AbortController()
+		const onClose = () => disconnected.abort()
+		response.once('close', onClose)
+		try {
+			const plot = await mediaPlot(await readJsonBody(request), disconnected.signal)
+			if (!disconnected.signal.aborted) {
+				sendJson(response, 200, plot)
+			}
+		} catch (error) {
+			if (disconnected.signal.aborted) {
+				return
+			}
+			if (error instanceof MediaCatalogError) {
+				return sendJson(response, error.status, { error: error.message })
+			}
+			return sendJson(response, 500, { error: 'Could not generate the HDR plot.' })
+		} finally {
+			response.off('close', onClose)
+		}
+	}
+
+	async function sendMediaInfoRefresh(request: IncomingMessage, response: ServerResponse) {
+		try {
+			const root = readMediaInfoRefreshScope(await readJsonBody(request, { allowEmpty: true }))
+			mediaInfoRefresh.start(root)
+			return sendJson(response, 202, currentStatus())
+		} catch (error) {
+			if (error instanceof MediaCatalogError) {
+				return sendJson(response, error.status, { error: error.message })
+			}
+			return sendJson(response, 500, { error: 'Could not start the MediaInfo refresh.' })
 		}
 	}
 
@@ -1386,7 +1523,7 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 		}
 		const result = await (acquisition.matches(url.pathname)
 			? acquisition.respond(request, url)
-			: mediaResponse(catalog, request, url, { showRelocation, onTitleDeleted }))
+			: mediaResponse(catalog, request, url, { showRelocation, onTitleDeleted, titleMediaInfo }))
 		sendJson(response, result.status, result.body)
 	}
 
@@ -1414,6 +1551,7 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 			await showRelocation.close()
 			await Promise.allSettled([activeScan, activeFolderDeletion, activeTitleRefresh])
 			await acquisition.close()
+			await mediaInfoRefresh.close()
 			await catalog.close()
 			trackerSearch.closeMediaMatches()
 			database.close()
@@ -1424,6 +1562,14 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 				return sendMedia(request, response, url)
 			}
 			switch (`${request.method} ${url.pathname}`) {
+				case 'POST /mediainfo':
+					return sendMediaInfo(request, response)
+				case 'POST /mediainfo/plot':
+					return sendMediaPlot(request, response)
+				case 'GET /mediainfo/refresh':
+					return sendJson(response, 200, mediaInfoRefresh.status())
+				case 'POST /refresh/mediainfo':
+					return sendMediaInfoRefresh(request, response)
 				case 'POST /folders/delete-preview':
 				case 'POST /folders/delete':
 					return sendFolderAction(request, response, url.pathname)

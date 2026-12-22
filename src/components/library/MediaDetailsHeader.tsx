@@ -1,5 +1,6 @@
 import { useLibraryMedia } from '@/api/libraryMedia'
 import { TrackerChip } from '@/components/trackerChips/TrackerChip'
+import { indexedFileSize } from '@/lib/libraryFileSize'
 import type { MediaTitleDetail, MediaTrackerLink, TvShowHeader } from '@/types/library-media'
 import prettyBytes from 'pretty-bytes'
 import type { ReactNode } from 'react'
@@ -17,18 +18,6 @@ function showYears(year: number | null, header: TvShowHeader | undefined) {
 		return `${startYear}–${endYear}`
 	}
 	return header?.status === 'continuing' ? `${startYear}–Present` : String(startYear)
-}
-
-function indexedFileSize(files: MediaTitleDetail['files']) {
-	const sizes = new Map<string, number>()
-	for (const { root, path, size } of files) {
-		sizes.set(`${root}/${path}`, size)
-	}
-	let total = 0
-	for (const size of sizes.values()) {
-		total += size
-	}
-	return prettyBytes(total)
 }
 
 export function MediaDetailsHeader({
@@ -83,7 +72,7 @@ export function MediaDetailsHeader({
 					)}
 					<dl className="sm:col-start-2 sm:row-start-3 sm:mt-3">
 						<dt className="text-default-600 max-sm:sr-only">Total file size</dt>
-						<dd className="font-medium">{indexedFileSize(files)}</dd>
+						<dd className="font-medium">{prettyBytes(indexedFileSize(files))}</dd>
 					</dl>
 				</div>
 			</div>

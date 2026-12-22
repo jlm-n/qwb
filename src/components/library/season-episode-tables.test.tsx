@@ -135,6 +135,43 @@ test('shows every episode in a season and in expanded Specials without paginatio
 	expect(screen.queryByText(tableResultCount)).toBeNull()
 })
 
+test('shows indexed file sizes and counts a shared episode file once in the season total', () => {
+	const shared: LibraryFile = {
+		root: 'tvshows',
+		path: 'Fixture Show/Fixture.Show.S01E01E02.mkv',
+		size: 2_000_000,
+		modifiedAt: '2020-01-01T00:00:00.000Z',
+		association: 'unassociated',
+		stale: false,
+		torrents: [],
+	}
+	showEpisodes(
+		[
+			{ ...episode(1, 1, 'First'), files: [shared, { ...shared, path: 'Fixture Show/first.mkv', size: 500_000 }] },
+			{ ...episode(1, 2, 'Second'), files: [shared, { ...shared, path: 'Fixture Show/second.mkv', size: 1_000_000 }] },
+			episode(1, 3, 'Missing'),
+			{ ...episode(0, 1, 'Special'), files: [{ ...shared, path: 'Fixture Show/special.mkv', size: 50_000 }] },
+		],
+		series.id,
+		false
+	)
+	const season = within(screen.getByRole('grid', { name: 'Season 1' }))
+	expect(season.getByRole('columnheader', { name: 'Size' })).toBeTruthy()
+	for (const [code, size] of [
+		['S01E01', '2.5 MB'],
+		['S01E02', '3 MB'],
+		['S01E03', '0 B'],
+	]) {
+		expect(within(season.getByRole('row', { name: new RegExp(code) })).getByText(size)).toBeTruthy()
+	}
+	expect(screen.getByText('3.5 MB')).toBeTruthy()
+	expect(within(specialsDisclosure().summary).getByText('50 kB')).toBeTruthy()
+
+	fireEvent.change(screen.getByRole('textbox', { name: 'Search episodes' }), { target: { value: 'Missing' } })
+	expect(season.queryByText('First')).toBeNull()
+	expect(screen.getByText('3.5 MB')).toBeTruthy()
+})
+
 test('shares episode filters across seasons and restores them for this show only', () => {
 	const episodes = [
 		episode(1, 1, 'Night Shift', 'present'),
@@ -208,7 +245,12 @@ test('shows a compact file count and keeps the file drawer open after deleting o
 		stale: false,
 		torrents: [],
 	}
-	const selected = { ...file, path: 'Fixture Show/Season 1/Fixture.Show.S01E01.1080p.mkv', association: 'linked' as const }
+	const selected = {
+		...file,
+		path: 'Fixture Show/Season 1/Fixture.Show.S01E01.1080p.mkv',
+		association: 'linked' as const,
+		mediaInfo: { videoCodecs: ['H264'], hdr: [], audio: ['fr', 'und'], subtitles: ['en'] },
+	}
 	const target = { kind: 'file', root: selected.root, path: selected.path }
 	const preview = vi.fn()
 	const remove = vi.fn()
@@ -236,6 +278,12 @@ test('shows a compact file count and keeps the file drawer open after deleting o
 	const drawer = within(await screen.findByRole('dialog', { name: episodeDrawerName }))
 	expect(drawer.getByRole('tab', { name: 'Files', selected: true })).toBeTruthy()
 	const evidence = within(drawer.getByRole('list', { name: 'Episode files' }))
+	expect(within(evidence.getByRole('list', { name: 'Video formats' })).getByText('H264')).toBeTruthy()
+	const audioLanguages = within(evidence.getByRole('list', { name: 'Audio languages' }))
+	expect(audioLanguages.getByText('FR')).toBeTruthy()
+	expect(audioLanguages.getByText('UND')).toBeTruthy()
+	expect(audioLanguages.queryByText('🇺🇸')).toBeNull()
+	expect(within(evidence.getByRole('list', { name: 'Subtitle languages' })).getByText('EN')).toBeTruthy()
 	const location = `/${selected.root}/${selected.path}`
 	expect(evidence.getByRole('button', { name: `Delete indexed file /${file.root}/${file.path}` })).toBeTruthy()
 	fireEvent.click(evidence.getByRole('button', { name: `Delete indexed file ${location}` }))
@@ -255,6 +303,7 @@ test('shows a compact file count and keeps the file drawer open after deleting o
 	await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Delete indexed file' })).toBeNull())
 	updateEpisodes([{ ...current, files: [file] }])
 	const visible = within(screen.getByRole('dialog', { name: episodeDrawerName }))
+	expect(visible.queryByRole('list', { name: 'Video formats' })).toBeNull()
 	expect(visible.queryByRole('button', { name: `Delete indexed file ${location}` })).toBeNull()
 	expect(visible.getByRole('button', { name: `Delete indexed file /${file.root}/${file.path}` })).toBeTruthy()
 	fireEvent.click(visible.getByRole('tab', { name: 'Torrents' }))

@@ -19,12 +19,13 @@ import {
 	TableHeader,
 	TableRow,
 } from '@heroui/react'
-import type { CSSProperties, Key, MouseEvent, ReactNode, RefObject } from 'react'
+import type { CSSProperties, MouseEvent, ReactNode, RefObject } from 'react'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { PageSearch } from './LibraryLayout.tsx'
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 const splitWords = /\s+/
+type Key = string | number
 
 export interface MediaColumn<Row> {
 	key: string
@@ -309,6 +310,11 @@ function CompactTableSort<Row>({
 }
 
 type RowJump<Row> = { label: string; find: (rows: readonly Row[]) => Row | undefined }
+type RowSelection<Row> = {
+	keys: Iterable<Key>
+	onChange: (selection: Selection) => void
+	isSelectable: (row: Row) => boolean
+}
 
 type MediaTableProps<Row> = {
 	label: string
@@ -326,6 +332,7 @@ type MediaTableProps<Row> = {
 	emptyContent: ReactNode
 	controls?: ReactNode
 	summary?: ReactNode
+	rowSelection?: RowSelection<Row>
 	onRowContextMenu?: (row: Row, event: MouseEvent<HTMLTableRowElement>) => void
 } & (
 	| { tableId: string; initialSort: SortDescriptor; remote?: never; paginate?: boolean; rowJump?: RowJump<Row>; pageResetKey?: string }
@@ -354,6 +361,7 @@ export function MediaTable<Row>({
 	emptyContent,
 	controls,
 	summary,
+	rowSelection,
 	onRowContextMenu,
 }: MediaTableProps<Row>) {
 	const [search, setSearch] = useLibraryTablePreference(tableId, 'search', '', isSearch)
@@ -389,6 +397,15 @@ export function MediaTable<Row>({
 		: layout.slots
 	const toolbar = tableControls(controls, rowJump?.label, canJump, jump)
 	const sortDescriptor = remote?.sort ?? sort
+	const selectionProps = rowSelection && {
+		selectionMode: 'multiple' as const,
+		selectionBehavior: 'replace' as const,
+		showSelectionCheckboxes: true,
+		disabledBehavior: 'selection' as const,
+		selectedKeys: rowSelection.keys,
+		disabledKeys: items.filter((row) => !rowSelection.isSelectable(row)).map(rowKey),
+		onSelectionChange: rowSelection.onChange,
+	}
 	function changeSort(descriptor: SortDescriptor) {
 		resetTableScroll(pagination.tableRef)
 		if (remote) {
@@ -429,6 +446,7 @@ export function MediaTable<Row>({
 				classNames={tableClasses}
 				sortDescriptor={sortDescriptor}
 				onSortChange={changeSort}
+				{...selectionProps}
 			>
 				<TableHeader>
 					{columns.map((column) => (

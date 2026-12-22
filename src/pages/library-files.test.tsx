@@ -84,9 +84,13 @@ test('pages the cached folder inventory and restores its sorting and filters on 
 	await expectQuery('path', 'asc', '0', '50')
 	await screen.findByText('Film 50')
 
+	const firstFilm = within(screen.getByText('Film 01').closest('tr') as HTMLTableRowElement)
+	fireEvent.click(await firstFilm.findByRole('checkbox'))
+	expect(screen.getByText('1 selected')).toBeTruthy()
 	fireEvent.click(await screen.findByRole('button', { name: 'next page button' }))
 	await screen.findByText('Film 51')
 	await expectQuery('path', 'asc', '50', '50')
+	expect(screen.getByText('0 selected')).toBeTruthy()
 
 	fireEvent.click(table.getByRole('columnheader', { name: 'Size' }))
 	await expectQuery('size', 'asc', '0', '50')
@@ -193,6 +197,7 @@ test('expands, paginates, and reuses cached folder branches recursively', async 
 		modifiedAt,
 		association: index === 0 ? 'linked' : 'unassociated',
 		stale: false,
+		mediaInfo: index === 0 ? { videoCodecs: ['AV1'], hdr: ['HDR10+'], audio: ['en'], subtitles: ['fr'] } : undefined,
 		torrents:
 			index === 0
 				? [{ hash: 'a'.repeat(40), index: 0, name: 'Example Show S01E01', progress: 1, priority: 1, evidence: 'path' }]
@@ -244,6 +249,10 @@ test('expands, paginates, and reuses cached folder branches recursively', async 
 	const first = within((await screen.findByText('Episode 01.mkv')).closest('tr') as HTMLTableRowElement)
 	expect(first.queryByText('/tvshows/Example Show/Season 1/Episode 01.mkv')).toBeNull()
 	expect(first.getByText('Linked')).toBeTruthy()
+	expect(within(first.getByRole('list', { name: 'Video formats' })).getByText('AV1')).toBeTruthy()
+	expect(within(first.getByRole('list', { name: 'Video formats' })).getByText('HDR10+')).toBeTruthy()
+	expect(within(first.getByRole('list', { name: 'Audio languages' })).getByText('EN')).toBeTruthy()
+	expect(within(first.getByRole('list', { name: 'Subtitle languages' })).getByText('🇫🇷')).toBeTruthy()
 	fireEvent.click(first.getByText('1 torrent link'))
 	const links = within(await first.findByRole('list', { name: 'Torrent links for Example Show/Season 1/Episode 01.mkv' }))
 	expect(links.getByText('Example Show S01E01')).toBeTruthy()
@@ -251,12 +260,25 @@ test('expands, paginates, and reuses cached folder branches recursively', async 
 	expect(Object.fromEntries(requests[0])).toEqual({ root: folder.root, path: folder.path, offset: '0', limit: '50' })
 	expect(Object.fromEntries(requests[1])).toEqual({ root: season.root, path: season.path, offset: '0', limit: '50' })
 
+	const loadMore = screen.getByRole('button', { name: 'Load more items in /tvshows/Example Show/Season 1' })
+	const loadMoreRow = within(loadMore.closest('tr') as HTMLTableRowElement)
+	expect(loadMoreRow.getByRole<HTMLInputElement>('checkbox').disabled).toBe(true)
+	fireEvent.click(screen.getByRole('checkbox', { name: 'Select All' }))
+	expect(screen.getByText('52 selected')).toBeTruthy()
+	fireEvent.click(screen.getByRole('button', { name: 'Clear selection' }))
+	expect(screen.getByText('0 selected')).toBeTruthy()
+	const show = within(expandShow.closest('tr') as HTMLTableRowElement)
+	fireEvent.click(show.getByRole('checkbox'))
+	fireEvent.click(first.getByRole('checkbox'))
+	expect(screen.getByText('2 selected')).toBeTruthy()
+
 	fireEvent.click(screen.getByRole('button', { name: 'Expand /tvshows/Example Show/Season 1/Extras' }))
 	await waitFor(() => expect(screen.getAllByText('Episode 01.mkv')).toHaveLength(2))
 	expect(Object.fromEntries(requests[2])).toEqual({ root: extras.root, path: extras.path, offset: '0', limit: '50' })
 
 	fireEvent.click(screen.getByRole('button', { name: 'Collapse /tvshows/Example Show' }))
 	expect(screen.queryByText('Episode 01.mkv')).toBeNull()
+	expect(screen.getByText('1 selected')).toBeTruthy()
 	fireEvent.click(screen.getByRole('button', { name: 'Expand /tvshows/Example Show' }))
 	expect(screen.getAllByText('Episode 01.mkv')).toHaveLength(2)
 	expect(requests).toHaveLength(3)

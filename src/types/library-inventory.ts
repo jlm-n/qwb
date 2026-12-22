@@ -1,10 +1,12 @@
+import type { MediaInfoRefreshStatus, MediaInfoTags } from './media-info.ts'
+
 export type LibraryRootId = 'tvshows' | 'movies'
 export type LibraryAssociation = 'linked' | 'unassociated' | 'unknown'
 export type LibraryFolderAssociation = LibraryAssociation | 'mixed'
 export type LibraryFileType = 'video' | 'subtitle' | 'other'
 export type LibraryFileSort = 'path' | 'size' | 'modified' | 'association'
 type SharedLibraryRefreshSource = 'filesystem' | 'torrents' | 'metadata'
-type ScopedLibraryRefreshSource = LibraryRootId | 'tmdb' | 'tvdb'
+type ScopedLibraryRefreshSource = LibraryRootId | 'tmdb' | 'tvdb' | 'mediainfo'
 export type LibraryRefreshSource = SharedLibraryRefreshSource | ScopedLibraryRefreshSource
 
 export interface LibraryRefreshStatus {
@@ -44,6 +46,7 @@ export interface LibraryFile {
 	stale: boolean
 	torrents: LibraryTorrentLink[]
 	incompleteEvidence?: boolean
+	mediaInfo?: MediaInfoTags
 }
 
 export interface LibraryScanProgress {
@@ -57,6 +60,7 @@ export interface LibraryScanProgress {
 
 export interface LibraryStatus {
 	scanning: boolean
+	mediainfo?: MediaInfoRefreshStatus
 	refreshes?: Record<SharedLibraryRefreshSource, LibraryRefreshStatus> & Partial<Record<ScopedLibraryRefreshSource, LibraryRefreshStatus>>
 	crossSeedAvailable?: boolean
 	trackerSearchAvailable?: boolean

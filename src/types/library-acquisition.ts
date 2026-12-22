@@ -30,7 +30,7 @@ export type TrackerMediaTarget = (
 			folder: string
 			seasonFolder?: string
 	  }
-) & { aliases?: string[]; metadata?: TrackerMetadataMatch }
+) & { aliases?: string[]; imdbId?: string; metadata?: TrackerMetadataMatch }
 
 export type TrackerSearchTarget =
 	| TrackerMediaTarget
@@ -39,6 +39,7 @@ export type TrackerSearchTarget =
 			title: string
 			year: number | null
 			aliases?: string[]
+			imdbId?: string
 			tvdbId: number
 			seasons: number[]
 			season?: never
@@ -50,6 +51,7 @@ export type TrackerSearchTarget =
 			title: string
 			year: number | null
 			aliases?: string[]
+			imdbId?: string
 			tvdbId: number
 			season: number
 			episode?: never
@@ -67,10 +69,32 @@ export interface TrackerRelease {
 	detailsUrl: string | null
 }
 
+export interface TrackerSearchCriteria {
+	tmdbId?: number
+	tvdbId?: number
+	imdbId?: string
+	season?: number
+	episode?: number
+}
+
+export interface TrackerSearchCriteriaByTracker {
+	tracker: string
+	criteria: TrackerSearchCriteria
+	unsupported?: (keyof TrackerSearchCriteria)[]
+}
+
+export interface TrackerSearchOptions {
+	trackers: string[]
+	criteria: TrackerSearchCriteria
+	trackerCriteria: TrackerSearchCriteriaByTracker[]
+}
+
 export interface TrackerSearchResponse {
 	traceId?: string
 	more?: { tracker: string; id: string }[]
 	trackers?: string[]
+	criteria?: TrackerSearchCriteria
+	trackerCriteria?: TrackerSearchCriteriaByTracker[]
 	targetLabel: string
 	releases: TrackerRelease[]
 	errors: { tracker: string; message: string }[]

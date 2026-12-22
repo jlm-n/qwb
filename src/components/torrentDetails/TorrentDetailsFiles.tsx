@@ -5,6 +5,9 @@ import { useGetTorrentFiles } from '@/api/useGetTorrentFiles'
 import { renameAndConfirmTorrentFile, useRenameFile } from '@/api/useRenameFile'
 import { useRenameFolder } from '@/api/useRenameFolder'
 import { useSetFilePriority } from '@/api/useSetFilePriority'
+import { withRequestTimeout } from '@/api/withRequestTimeout'
+import { useLibraryCapabilities } from '@/components/library/LibraryLayout'
+import { MediaInfoButton } from '@/components/library/MediaInfoButton'
 import { useSettings } from '@/hooks/useSettings'
 import type { FileRename } from '@/lib/torrentFileRename'
 
@@ -154,11 +157,12 @@ function TorrentFileList({
 	onSortChange: (descriptor: SortDescriptor) => void
 }) {
 	const [getTorrentFiles] = useGetTorrentFiles()
+	const { sharedClient: libraryAvailable } = useLibraryCapabilities()
 	const [renameFolder, renameFolderLoading] = useRenameFolder()
 	const [renameFile, renameFileLoading] = useRenameFile()
 	const [selectedKeys, setSelectedKeys] = useState<Selection>(new Set([]))
 	const [isRenamePopoverOpen, setIsRenamePopoverOpen] = useState(false)
-	const [batch, setBatch] = useState<{ files: QBittorrentTorrentFile[]; indexes: number[] }>()
+	const [batch, setBatch] = useState<{ files: QBittorrentTorrentFile[]; indexes: number[]; torrentName?: string }>()
 	const { torrentFilesRefreshRate } = useSettings()
 	const [files, setFiles] = useState<QBittorrentTorrentFile[] | undefined>()
 	const refreshTorrentFiles = useRef<(signal?: AbortSignal) => Promise<QBittorrentTorrentFile[] | undefined>>()
@@ -236,14 +240,17 @@ function TorrentFileList({
 		}
 	}, [torrentHash, oldPath, renameFile, renameFolder, newName, fullPath])
 
-	const reloadBatchFiles = useCallback((signal: AbortSignal) => {
-		const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(15_000)])
-		return refreshTorrentFiles.current?.(requestSignal) ?? Promise.resolve(undefined)
-	}, [])
+	const reloadBatchFiles = useCallback(
+		(signal: AbortSignal) =>
+			withRequestTimeout(signal, (requestSignal) => refreshTorrentFiles.current?.(requestSignal) ?? Promise.resolve(undefined)),
+		[]
+	)
 	const renameBatchFile = useCallback(
 		(change: FileRename, signal: AbortSignal) =>
-			torrentHash ? renameAndConfirmTorrentFile(torrentHash, change, signal) : Promise.reject(new Error('Select a torrent first.')),
-		[torrentHash]
+			torrentHash
+				? renameAndConfirmTorrentFile(torrentHash, change, signal, batch?.torrentName)
+				: Promise.reject(new Error('Select a torrent first.')),
+		[torrentHash, batch?.torrentName]
 	)
 	const hasSelection = selectedKeys === 'all' || selectedKeys.size > 0
 	const targetFiles =
@@ -270,7 +277,13 @@ function TorrentFileList({
 						size="sm"
 						variant="flat"
 						isDisabled={targetFiles.length === 0 || renameFileLoading || renameFolderLoading}
-						onPress={() => setBatch({ files, indexes: targetFiles.map(({ index }) => index) })}
+						onPress={() =>
+							setBatch({
+								files,
+								indexes: targetFiles.map(({ index }) => index),
+								torrentName: Array.from(torrents ?? []).find(({ hash }) => hash === torrentHash)?.name,
+							})
+						}
 					>
 						Batch rename
 					</Button>
@@ -316,7 +329,15 @@ function TorrentFileList({
 						<TableRow key={index}>
 							<TableCell>{index}</TableCell>
 							<TableCell>
-								<FileNameCell fileName={name} onNamePressed={onNamePressed} />
+								<div className="flex items-center justify-between gap-2">
+									<FileNameCell fileName={name} onNamePressed={onNamePressed} />
+									{libraryAvailable && torrentHash && progress === 1 && (
+										<MediaInfoButton
+											target={{ kind: 'torrent', hash: torrentHash, index }}
+											fileName={name.slice(name.lastIndexOf('/') + 1)}
+										/>
+									)}
+								</div>
 							</TableCell>
 							<TableCell>{prettyBytes(size)}</TableCell>
 							<TableCell>

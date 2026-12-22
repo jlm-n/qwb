@@ -30,6 +30,7 @@ export interface InventoryFileRow {
 	path: string
 	size: number
 	modifiedAt: string
+	identity: string
 	association: LibraryAssociation
 	torrents: string
 	stale: number
@@ -71,11 +72,11 @@ const FOLDER_ORDERS = makeOrders({ ...FILE_SORTS, association: ['association', '
 
 const VISIBLE_FILES = `
 	WITH inventory AS (
-		SELECT root, path, size, modified_at AS modifiedAt, torrents, stale, incomplete, type, search_text,
+		SELECT root, path, size, modified_at AS modifiedAt, identity, torrents, stale, incomplete, type, search_text,
 			CASE WHEN ? THEN association ELSE 'unknown' END AS association
 		FROM (${ACTIVE_LIBRARY_FILES})
 	)
-	SELECT root, path, size, modifiedAt, association, torrents, stale, incomplete
+	SELECT root, path, size, modifiedAt, identity, association, torrents, stale, incomplete
 	FROM inventory WHERE (? = 'all' OR association = ?) AND (? = 'all' OR root = ?) AND (? = 'all' OR type = ?)
 `
 export const TEXT_SEARCH_FILES = `
@@ -303,7 +304,7 @@ function childrenSql(rootLevel: boolean) {
 	const scope = rootLevel ? "instr(path, '/') = 0" : 'path >= @prefix AND path < @upper'
 	return `
 		WITH scoped AS (
-			SELECT root, path, size, modified_at AS modifiedAt, stale, torrents, incomplete,
+			SELECT root, path, size, modified_at AS modifiedAt, identity, stale, torrents, incomplete,
 				CASE WHEN @linksValid THEN association ELSE 'unknown' END AS state,
 				instr(substr(path, length(@prefix) + 1), '/') AS nextSlash
 			FROM (${ACTIVE_LIBRARY_FILES})
@@ -314,11 +315,11 @@ function childrenSql(rootLevel: boolean) {
 		), grouped AS (
 			SELECT ${GROUPED_FOLDER_FIELDS} FROM members WHERE folder IS NOT NULL GROUP BY root, folder
 		)
-		SELECT 'folder' AS kind, root, path, size, modifiedAt, stale, NULL AS torrents, 0 AS incomplete,
+		SELECT 'folder' AS kind, root, path, size, modifiedAt, NULL AS identity, stale, NULL AS torrents, 0 AS incomplete,
 			${FOLDER_ASSOCIATION} AS association, fileCount, linked, unassociated, unknown
 		FROM grouped
 		UNION ALL
-		SELECT 'file', root, path, size, modifiedAt, stale, torrents, incomplete,
+		SELECT 'file', root, path, size, modifiedAt, identity, stale, torrents, incomplete,
 			state, NULL, NULL, NULL, NULL
 		FROM members WHERE folder IS NULL
 	`
@@ -331,8 +332,8 @@ function asChild(row: ChildRow, staleRoots: ReadonlySet<LibraryRootId>): ChildEn
 	if (row.kind === 'folder') {
 		return { kind: 'folder', folder: asFolder(row, staleRoots) }
 	}
-	const { root, path, size, modifiedAt, stale, torrents, incomplete, association } = row
-	return { kind: 'file', file: { root, path, size, modifiedAt, stale, torrents, incomplete, association } }
+	const { root, path, size, modifiedAt, identity, stale, torrents, incomplete, association } = row
+	return { kind: 'file', file: { root, path, size, modifiedAt, identity, stale, torrents, incomplete, association } }
 }
 
 function childrenStatements(database: DatabaseSync, rootLevel: boolean) {

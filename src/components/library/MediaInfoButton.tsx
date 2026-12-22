@@ -1,0 +1,130 @@
+import { readMediaHdrPlot, readMediaInfo } from '@/api/mediaInfo'
+import type { MediaHdrPlotFormat, MediaHdrPlotResult, MediaInfoResult, MediaInfoTarget } from '@/types/media-info'
+import { Button, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Spinner } from '@heroui/react'
+import { IconChartLine } from '@tabler/icons-react'
+import { useEffect, useRef, useState } from 'react'
+
+const plotLabels: Record<MediaHdrPlotFormat, string> = { dv: 'Dolby Vision', hdr10plus: 'HDR10+' }
+
+function useMediaHdrPlot(target: MediaInfoTarget) {
+	const [plot, setPlot] = useState<{ pending?: true; result?: MediaHdrPlotResult; error?: string }>({})
+	const active = useRef<AbortController>()
+	useEffect(() => () => active.current?.abort(), [])
+	async function generate(format: MediaHdrPlotFormat) {
+		if (active.current) {
+			return
+		}
+		const controller = new AbortController()
+		active.current = controller
+		setPlot({ pending: true })
+		try {
+			const result = await readMediaHdrPlot(target, format, controller.signal)
+			if (!controller.signal.aborted) {
+				setPlot({ result })
+			}
+		} catch (error) {
+			if (!controller.signal.aborted) {
+				setPlot({ error: error instanceof Error ? error.message : 'Could not generate an HDR plot.' })
+			}
+		} finally {
+			active.current = undefined
+		}
+	}
+	return { ...plot, generate }
+}
+
+function MediaInfoDialog({ target, fileName, onClose }: { target: MediaInfoTarget; fileName: string; onClose: () => void }) {
+	const [result, setResult] = useState<MediaInfoResult>()
+	const [error, setError] = useState<string>()
+	const plot = useMediaHdrPlot(target)
+
+	useEffect(() => {
+		const controller = new AbortController()
+		readMediaInfo(target, controller.signal).then(
+			(report) => {
+				if (!controller.signal.aborted) {
+					setResult(report)
+				}
+			},
+			(failure: unknown) => {
+				if (!controller.signal.aborted) {
+					setError(failure instanceof Error ? failure.message : 'Could not read MediaInfo for this file.')
+				}
+			}
+		)
+		return () => controller.abort()
+	}, [target])
+
+	return (
+		<Modal isOpen={true} onClose={onClose} size="4xl" scrollBehavior="inside">
+			<ModalContent>
+				<ModalHeader className="flex flex-col gap-1">
+					<span>MediaInfo</span>
+					<span className="break-all text-small font-normal text-default-600">{result?.name ?? fileName}</span>
+				</ModalHeader>
+				<ModalBody>
+					{plot.pending && <Spinner label="Generating HDR plot" />}
+					{plot.error && (
+						<p role="alert" className="rounded-medium bg-danger-50 p-3 text-small text-danger-700">
+							{plot.error}
+						</p>
+					)}
+					{plot.result && (
+						<figure className="space-y-2">
+							<figcaption className="text-small font-medium">{plotLabels[plot.result.format]} brightness metadata</figcaption>
+							<img
+								src={`data:image/png;base64,${plot.result.png}`}
+								alt={`${plotLabels[plot.result.format]} brightness metadata by frame for ${plot.result.name}`}
+								className="h-auto max-w-full rounded-medium"
+							/>
+						</figure>
+					)}
+					{error && (
+						<p role="alert" className="rounded-medium bg-danger-50 p-3 text-small text-danger-700">
+							{error}
+						</p>
+					)}
+					{result && (
+						<pre className="whitespace-pre-wrap break-words rounded-medium bg-default-100 p-3 text-xs select-text">
+							{result.text}
+						</pre>
+					)}
+					{!(result || error) && <Spinner label="Analyzing file" />}
+				</ModalBody>
+				<ModalFooter className="flex-wrap">
+					<Button
+						variant="flat"
+						isDisabled={!result || plot.pending}
+						startContent={<IconChartLine size={16} aria-hidden="true" />}
+						onPress={() => plot.generate('dv')}
+					>
+						Dolby Vision plot
+					</Button>
+					<Button
+						variant="flat"
+						isDisabled={!result || plot.pending}
+						startContent={<IconChartLine size={16} aria-hidden="true" />}
+						onPress={() => plot.generate('hdr10plus')}
+					>
+						HDR10+ plot
+					</Button>
+					<Button variant="flat" onPress={onClose}>
+						Close
+					</Button>
+				</ModalFooter>
+			</ModalContent>
+		</Modal>
+	)
+}
+
+export function MediaInfoButton({ target, fileName }: { target: MediaInfoTarget; fileName: string }) {
+	const [requested, setRequested] = useState<MediaInfoTarget>()
+	return (
+		<>
+			<Button size="sm" variant="flat" aria-label={`MediaInfo for ${fileName}`} onPress={() => setRequested(target)}>
+				MediaInfo
+			</Button>
+			{requested && <MediaInfoDialog target={requested} fileName={fileName} onClose={() => setRequested(undefined)} />}
+		</>
+	)
+}

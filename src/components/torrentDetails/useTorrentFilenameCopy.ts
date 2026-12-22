@@ -1,4 +1,5 @@
 import { fetchTorrentFiles } from '@/api/useGetTorrentFiles'
+import { withRequestTimeout } from '@/api/withRequestTimeout'
 import { type TorrentFileMatchMethod, matchTorrentFiles } from '@/lib/torrentFileMapping'
 import { planCopiedFileNames } from '@/lib/torrentFileRename'
 import type { QBittorrentTorrentFile } from '@/types/QBittorrentTorrentFile'
@@ -36,7 +37,7 @@ function copyMapping(
 }
 
 function readSourceFiles(hash: string, signal: AbortSignal) {
-	return fetchTorrentFiles(hash, { signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]) })
+	return withRequestTimeout(signal, (requestSignal) => fetchTorrentFiles(hash, { signal: requestSignal }))
 }
 
 export function useTorrentFilenameCopy(files: readonly QBittorrentTorrentFile[], indexes: readonly number[]) {

@@ -8,6 +8,8 @@ import type {
 	TrackerMediaTarget,
 	TrackerMetadataMatch,
 	TrackerRelease,
+	TrackerSearchCriteria,
+	TrackerSearchOptions,
 	TrackerSearchResponse,
 	TrackerSearchTarget,
 	TrackerTargetRef,
@@ -20,6 +22,7 @@ import type { LibraryRoot } from './library-files.ts'
 import { isLibraryFolderPath, libraryFileDirectory } from './library-folder-path.ts'
 import { readDay, readJsonBody } from './media-api.ts'
 import { MediaCatalogError, type createMediaCatalog } from './media-catalog.ts'
+import { mediaIdentityKey } from './media-identities.ts'
 import type { createMediaProviders } from './media-providers.ts'
 import { createMovieWatchlist } from './movie-watchlist.ts'
 import { createQbittorrentAcquisition, safeMediaFolderName } from './qbittorrent-acquisition.ts'
@@ -30,6 +33,7 @@ import {
 	type TrackerContinuation,
 	type createTrackerSearch,
 	logTrackerSearch,
+	normalizeTrackerImdbId,
 	orderReleases,
 	trackerReleaseKey,
 } from './tracker-search.ts'
@@ -43,12 +47,14 @@ const RESULT_TTL = 30 * 60 * 1000
 const MAX_STORED_RESULTS = 2_500
 const MAX_TRACKER_PAGES = 20
 const MAX_STORED_CONTINUATIONS = 750
+const advancedCriteriaKeys = new Set(['tmdbId', 'tvdbId', 'imdbId', 'season', 'episode'])
 const ROUTES = new Set([
 	'/media/watchlist',
 	'/media/watchlist/movies',
 	'/media/watchlist/shows',
 	'/media/cross-seed-sources',
 	'/media/tracker-search',
+	'/media/tracker-search-options',
 	'/media/add-previews',
 	'/media/adds',
 	'/media/add-jobs',
@@ -218,6 +224,37 @@ function readTrackerSelection(value: unknown): string[] | undefined {
 	return [...new Set(value.map((name: string) => name.trim()))]
 }
 
+function readCriterionNumber(value: unknown, label: string, allowZero = false) {
+	if (value === undefined) {
+		return
+	}
+	if (!(validId(value) || (allowZero && value === 0))) {
+		throw new MediaCatalogError(400, `Enter a valid ${label}.`)
+	}
+	return value as number
+}
+
+function readSearchCriteria(value: unknown): TrackerSearchCriteria | undefined {
+	if (value === undefined) {
+		return
+	}
+	const input = objectBody(value)
+	if (Object.keys(input).some((key) => !advancedCriteriaKeys.has(key))) {
+		throw new MediaCatalogError(400, 'Unknown advanced search criterion.')
+	}
+	const imdbId = normalizeTrackerImdbId(input.imdbId)
+	if (input.imdbId !== undefined && imdbId === undefined) {
+		throw new MediaCatalogError(400, 'Enter a valid IMDb ID.')
+	}
+	return {
+		tmdbId: readCriterionNumber(input.tmdbId, 'TMDB ID'),
+		tvdbId: readCriterionNumber(input.tvdbId, 'TVDB ID'),
+		imdbId,
+		season: readCriterionNumber(input.season, 'season number', true),
+		episode: readCriterionNumber(input.episode, 'episode number', true),
+	}
+}
+
 function objectBody(value: unknown): Record<string, unknown> {
 	if (value === null || typeof value !== 'object' || Array.isArray(value)) {
 		throw new MediaCatalogError(400, 'Send a JSON request object.')
@@ -323,6 +360,7 @@ export function createLibraryAcquisition(
 			kind: 'movie',
 			title: metadata.title,
 			aliases: metadata.aliases,
+			imdbId: metadata.imdbId,
 			year: metadata.year,
 			tmdbId: metadata.id,
 			folder: '',
@@ -343,6 +381,7 @@ export function createLibraryAcquisition(
 			kind: 'episode',
 			title: title.metadata.title,
 			aliases: title.metadata.aliases,
+			imdbId: title.metadata.imdbId,
 			year: title.metadata.year,
 			tvdbId,
 			season: episode.season,
@@ -364,6 +403,7 @@ export function createLibraryAcquisition(
 			kind: 'season',
 			title: title.metadata.title,
 			aliases: title.metadata.aliases,
+			imdbId: title.metadata.imdbId,
 			year: title.metadata.year,
 			tvdbId: title.metadata.id,
 			season: ref.season,
@@ -386,6 +426,7 @@ export function createLibraryAcquisition(
 			kind: 'show',
 			title: title.metadata.title,
 			aliases: title.metadata.aliases,
+			imdbId: title.metadata.imdbId,
 			year: title.metadata.year,
 			tvdbId: title.metadata.id,
 			seasons,
@@ -489,42 +530,113 @@ export function createLibraryAcquisition(
 		return title
 	}
 
-	async function searchTorrent(ref: TorrentRef, query?: string, trackers?: string[]) {
+	function torrentMatchMetadata(match?: TrackerMetadataMatch) {
+		if (!match) {
+			return
+		}
+		const key = match.kind === 'movie' ? mediaIdentityKey('movie', match.tmdbId) : mediaIdentityKey('show', match.tvdbId)
+		try {
+			return catalog.detail(key).title.metadata ?? undefined
+		} catch (error) {
+			if (!(error instanceof MediaCatalogError) || error.status !== 404) {
+				throw error
+			}
+		}
+	}
+
+	function searchOptions(ref: TrackerTargetRef): TrackerSearchOptions {
+		if (ref.kind === 'torrent') {
+			const match = catalog.trackerMatch(ref.hash)
+			const metadata = torrentMatchMetadata(match)
+			return trackerSearch.searchOptions(match, metadata?.tmdbId, metadata?.imdbId)
+		}
+		if (ref.kind === 'folder' || ref.kind === 'file' || ref.kind === 'cross-seed') {
+			return trackerSearch.searchOptions()
+		}
+		if (ref.kind === 'movie') {
+			return trackerSearch.searchOptions({ kind: 'movie', tmdbId: ref.tmdbId }, undefined, movieMetadata(ref).imdbId)
+		}
+		const { metadata } = catalog.detail(ref.showKey).title
+		const target = ref.kind === 'episode' ? resolveTarget(ref) : resolveShowPack(ref)
+		return trackerSearch.searchOptions(target, metadata?.tmdbId, metadata?.imdbId)
+	}
+
+	async function searchTorrent(ref: TorrentRef, query?: string, trackers?: string[], criteria?: TrackerSearchCriteria) {
 		const [source] = await qb.listTorrentEntries([ref.hash], { includeTotalSize: true }).catch(() => {
 			throw new MediaCatalogError(502, 'Could not load the selected torrent from qBittorrent.')
 		})
 		if (!source) {
 			throw new MediaCatalogError(404, 'The selected torrent is no longer in qBittorrent.')
 		}
-		const result = await trackerSearch.searchTorrent(source.name, query, catalog.trackerMatch(ref.hash), trackers)
+		const match = catalog.trackerMatch(ref.hash)
+		const result = criteria
+			? await trackerSearch.searchAdvanced(
+					'torrent',
+					criteria,
+					query,
+					source.name,
+					trackers,
+					match && (match.kind === 'movie' ? 'movie' : 'tv')
+				)
+			: await trackerSearch.searchTorrent(source.name, query, match, trackers)
 		return searchResponse(result, { ...ref, sourceSize: source.totalSize, traceId: result.traceId }, source.name)
 	}
 
-	async function search(ref: TrackerTargetRef, query?: string, trackers?: string[]): Promise<TrackerSearchResponse> {
+	function searchMediaTarget(
+		target: TrackerSearchTarget,
+		tmdbId?: number,
+		query?: string,
+		trackers?: string[],
+		criteria?: TrackerSearchCriteria
+	) {
+		return criteria
+			? trackerSearch.searchAdvanced(target.kind, criteria, query, target.title, trackers, target.kind === 'movie' ? 'movie' : 'tv')
+			: trackerSearch.search(target, query, trackers, tmdbId)
+	}
+
+	async function searchIndexed(ref: InventorySearchRef, query?: string, trackers?: string[], criteria?: TrackerSearchCriteria) {
+		const title = inventoryTitle(ref)
+		const result = criteria
+			? await trackerSearch.searchAdvanced(ref.kind, criteria, query, title, trackers)
+			: await trackerSearch.searchInventoryName(ref.kind, query ?? title, trackers)
+		return searchResponse(result, { ...ref, traceId: result.traceId }, title)
+	}
+
+	async function searchForCrossSeed(ref: CrossSeedRef, query?: string, trackers?: string[], criteria?: TrackerSearchCriteria) {
+		if (criteria) {
+			throw new MediaCatalogError(400, 'Advanced criteria are available in Find torrents and Find alternatives.')
+		}
+		const source = await sources.get(ref.hash)
+		const result = await trackerSearch.searchCrossSeed(source, query, crossSeedMatch(source), trackers)
+		return searchResponse(result, { ...ref, traceId: result.traceId }, source.name)
+	}
+
+	async function search(
+		ref: TrackerTargetRef,
+		query?: string,
+		trackers?: string[],
+		criteria?: TrackerSearchCriteria
+	): Promise<TrackerSearchResponse> {
 		if (trackerSearch.trackers.length === 0) {
 			throw new MediaCatalogError(503, 'Configure tracker credentials on the server to find torrents.')
 		}
 		if (ref.kind === 'cross-seed') {
-			const source = await sources.get(ref.hash)
-			const result = await trackerSearch.searchCrossSeed(source, query, crossSeedMatch(source), trackers)
-			return searchResponse(result, { ...ref, traceId: result.traceId }, source.name)
+			return searchForCrossSeed(ref, query, trackers, criteria)
 		}
 		if (ref.kind === 'torrent') {
-			return searchTorrent(ref, query, trackers)
+			return searchTorrent(ref, query, trackers, criteria)
 		}
 		if (ref.kind === 'folder' || ref.kind === 'file') {
-			const title = inventoryTitle(ref)
-			const result = await trackerSearch.searchInventoryName(ref.kind, query ?? title, trackers)
-			return searchResponse(result, { ...ref, traceId: result.traceId }, title)
+			return searchIndexed(ref, query, trackers, criteria)
 		}
 		const tmdbId = 'showKey' in ref ? catalog.detail(ref.showKey).title.metadata?.tmdbId : undefined
 		if (ref.kind === 'season' || ref.kind === 'show') {
 			const target = resolveShowPack(ref)
-			const result = await trackerSearch.search(target, query, trackers, tmdbId)
+			const result = await searchMediaTarget(target, tmdbId, query, trackers, criteria)
 			return searchResponse(result, { ...ref, tvdbId: target.tvdbId, traceId: result.traceId }, label(target))
 		}
 		const target = resolveTarget(ref)
-		const result = await trackerSearch.search(target, query, trackers, tmdbId)
+		const result = await searchMediaTarget(target, tmdbId, query, trackers, criteria)
 		return searchResponse(result, { kind: 'media', ref, target, traceId: result.traceId }, label(target))
 	}
 
@@ -534,6 +646,8 @@ export function createLibraryAcquisition(
 			targetLabel,
 			traceId: result.traceId,
 			trackers: result.availableTrackers,
+			criteria: result.criteria,
+			trackerCriteria: result.trackerCriteria,
 			releases: cacheReleases(result.releases, session),
 			errors: result.errors,
 			more: result.pages.map(({ tracker, next }) => storeContinuation(session, tracker, 2, next)),
@@ -698,11 +812,20 @@ export function createLibraryAcquisition(
 			}
 			case 'GET /media/cross-seed-sources':
 				return { sources: await sources.list(), trackers: trackerSearch.trackers }
+			case 'POST /media/tracker-search-options': {
+				const body = objectBody(await readJsonBody(request))
+				return searchOptions(searchRef(body.target))
+			}
 			case 'POST /media/tracker-search': {
 				const body = objectBody(await readJsonBody(request))
 				return body.continuationId !== undefined
 					? moreResults(requestId(body.continuationId))
-					: search(searchRef(body.target), readQuery(body.query), readTrackerSelection(body.trackers))
+					: search(
+							searchRef(body.target),
+							readQuery(body.query),
+							readTrackerSelection(body.trackers),
+							readSearchCriteria(body.criteria)
+						)
 			}
 			case 'POST /media/add-previews': {
 				const body = objectBody(await readJsonBody(request))

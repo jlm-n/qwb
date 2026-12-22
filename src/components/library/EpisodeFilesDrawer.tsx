@@ -1,9 +1,12 @@
+import { indexedFileSize } from '@/lib/libraryFileSize'
 import type { LibraryFile } from '@/types/library-inventory'
 import type { MediaEpisode } from '@/types/library-media'
 import { Button, Drawer, DrawerBody, DrawerContent, DrawerFooter, DrawerHeader, Tab, Tabs } from '@heroui/react'
 import prettyBytes from 'pretty-bytes'
 import { useState } from 'react'
 import { FolderDeleteDialog, folderLocation } from './FolderDeleteDialog.tsx'
+import { MediaFileTags } from './MediaFileTags.tsx'
+import { MediaInfoButton } from './MediaInfoButton.tsx'
 import { FileAssociation } from './folderTreeCells.tsx'
 import { type EpisodeEvidenceTab, EpisodeTorrentEvidence, episodeCode } from './mediaEvidence.tsx'
 
@@ -19,12 +22,22 @@ function EpisodeFileRow({ file, onDelete }: { file: LibraryFile; onDelete: (file
 				<p className="break-all text-small font-medium">{name}</p>
 				<p className="break-all text-tiny text-default-600">{folder}</p>
 				{file.stale && <span className="text-tiny text-warning-700">Stale file record</span>}
+				<MediaFileTags tags={file.mediaInfo} />
 			</div>
 			<span className="whitespace-nowrap text-small tabular-nums text-default-600">{prettyBytes(file.size)}</span>
 			<FileAssociation file={file} />
-			<Button size="sm" color="danger" variant="light" aria-label={`Delete indexed file ${location}`} onPress={() => onDelete(file)}>
-				Delete
-			</Button>
+			<div className="flex flex-wrap justify-end gap-1">
+				<MediaInfoButton target={{ kind: 'file', root: file.root, path: file.path }} fileName={name} />
+				<Button
+					size="sm"
+					color="danger"
+					variant="light"
+					aria-label={`Delete indexed file ${location}`}
+					onPress={() => onDelete(file)}
+				>
+					Delete
+				</Button>
+			</div>
 		</li>
 	)
 }
@@ -68,11 +81,16 @@ export function EpisodeFilesDrawer({
 						<Tabs aria-label="Episode evidence" defaultSelectedKey={initialTab} size="sm">
 							<Tab key="files" title="Files">
 								{episode.files.length > 0 ? (
-									<ul aria-label="Episode files" className="divide-y divide-divider">
-										{episode.files.map((file) => (
-											<EpisodeFileRow key={folderLocation(file)} file={file} onDelete={setFileToDelete} />
-										))}
-									</ul>
+									<>
+										<p className="text-small text-default-600">
+											Total file size · {prettyBytes(indexedFileSize(episode.files))}
+										</p>
+										<ul aria-label="Episode files" className="divide-y divide-divider">
+											{episode.files.map((file) => (
+												<EpisodeFileRow key={folderLocation(file)} file={file} onDelete={setFileToDelete} />
+											))}
+										</ul>
+									</>
 								) : (
 									<p className="py-2 text-small text-default-600">No local files for this episode.</p>
 								)}

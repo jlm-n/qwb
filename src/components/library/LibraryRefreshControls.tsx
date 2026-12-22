@@ -1,6 +1,7 @@
 import type { LibraryRefreshSource, LibraryRefreshStatus, LibraryStatus } from '@/types/library-inventory'
-import { Button, Popover, PopoverContent, PopoverTrigger } from '@heroui/react'
+import { Button, Popover, PopoverContent, PopoverTrigger, Progress } from '@heroui/react'
 import { IconChevronDown, IconRefresh } from '@tabler/icons-react'
+import type { ReactNode } from 'react'
 import { RefreshStatus } from './RefreshStatus.tsx'
 import { TvdbLanguageSelect } from './TvdbLanguageSelect.tsx'
 import { libraryRefreshSources } from './useLibraryConnection.ts'
@@ -10,6 +11,7 @@ const sourceLabels: Record<LibraryRefreshSource, string> = {
 	movies: 'Refresh movie files',
 	tvshows: 'Refresh TV show files',
 	torrents: 'Refresh torrent state',
+	mediainfo: 'Scan MediaInfo',
 	tvdb: 'Refresh TVDB metadata',
 	tmdb: 'Refresh TMDB metadata',
 	metadata: 'Refresh metadata',
@@ -31,6 +33,7 @@ function RefreshControl({
 	actionError,
 	disabledMessage,
 	refresh,
+	children,
 }: {
 	source: LibraryRefreshSource
 	state: LibraryRefreshStatus
@@ -38,6 +41,7 @@ function RefreshControl({
 	actionError?: string
 	disabledMessage?: string
 	refresh: () => void
+	children?: ReactNode
 }) {
 	const loading = pending || state.running
 	const error = actionError ?? state.error
@@ -63,6 +67,7 @@ function RefreshControl({
 				{sourceLabels[source]}
 			</Button>
 			<RefreshStatus state={state} label={sourceLabels[source]} loading={loading} />
+			{children}
 			{error && (
 				<p className="text-tiny text-danger" role="alert">
 					{error}
@@ -71,6 +76,32 @@ function RefreshControl({
 			{disabledMessage && <p className="text-tiny text-default-600">{disabledMessage}</p>}
 		</div>
 	)
+}
+
+function MediaInfoScanStatus({ job }: { job: NonNullable<LibraryStatus['mediainfo']> }) {
+	const summary = [
+		`${job.processed.toLocaleString()} of ${job.total.toLocaleString()} files`,
+		job.skipped > 0 && `${job.skipped.toLocaleString()} skipped`,
+		job.failed > 0 && `${job.failed.toLocaleString()} failed`,
+	]
+		.filter(Boolean)
+		.join(' · ')
+
+	if (job.running) {
+		return (
+			<div className="w-full space-y-1">
+				<Progress
+					size="sm"
+					aria-label="MediaInfo scan progress"
+					isIndeterminate={job.total === 0}
+					maxValue={Math.max(1, job.total)}
+					value={job.processed}
+				/>
+				<p className="text-tiny text-default-600">{summary}</p>
+			</div>
+		)
+	}
+	return job.lastRefreshedAt && <p className="text-tiny text-default-600">{summary}</p>
 }
 
 export function LibraryRefreshControls({
@@ -99,7 +130,14 @@ export function LibraryRefreshControls({
 					aria-label="Library refresh"
 					className="min-w-0 shrink-0 gap-1.5 px-2.5 sm:px-3"
 					variant="bordered"
-					startContent={<IconRefresh className="size-4 shrink-0" aria-hidden={true} />}
+					startContent={
+						<IconRefresh
+							className={
+								status.mediainfo?.running ? 'size-4 shrink-0 animate-spin motion-reduce:animate-none' : 'size-4 shrink-0'
+							}
+							aria-hidden={true}
+						/>
+					}
 					endContent={<IconChevronDown className="size-3.5 shrink-0 text-default-600" aria-hidden={true} />}
 				>
 					Refresh
@@ -124,7 +162,9 @@ export function LibraryRefreshControls({
 									actionError={actions[source]?.error}
 									disabledMessage={disabledReason(source, status.providers)}
 									refresh={() => onRefresh(source)}
-								/>
+								>
+									{source === 'mediainfo' && status.mediainfo && <MediaInfoScanStatus job={status.mediainfo} />}
+								</RefreshControl>
 								{(source === 'tvdb' || source === 'metadata') && status.providers?.tvdb && <TvdbLanguageSelect />}
 							</div>
 						)

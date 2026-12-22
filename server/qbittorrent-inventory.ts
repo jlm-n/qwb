@@ -295,6 +295,30 @@ export async function readTorrentInventory(target: URL, apiKey: string): Promise
 	return readInventoryMembers(torrents, base, apiKey, signal)
 }
 
+export async function readTorrentMember(target: URL, apiKey: string, hash: string, index: number) {
+	const base = torrentsEndpoint(target)
+	const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+	const response = await requestTorrentData(base, `info?${new URLSearchParams({ hashes: hash })}`, apiKey, signal)
+	if (!response.ok) {
+		await response.body?.cancel()
+		throw new Error('Could not read the selected torrent.')
+	}
+	const torrents: unknown = await response.json()
+	if (!Array.isArray(torrents)) {
+		throw new Error('qBittorrent returned an invalid torrent list.')
+	}
+	const torrent = torrents.find((row: unknown) => unresolvedTorrent(row).hash === hash)
+	if (torrent === undefined) {
+		return { status: 'missing' } as const
+	}
+	const members = await readMembers(torrent, base, apiKey, signal, false)
+	if (!members) {
+		return { status: 'unresolved' } as const
+	}
+	const member = members.find((entry) => entry.index === index)
+	return member ? ({ status: 'found', member } as const) : ({ status: 'missing' } as const)
+}
+
 export async function readTorrentDestinationInventory(
 	target: URL,
 	apiKey: string,

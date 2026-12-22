@@ -14,6 +14,7 @@ const incompleteHash = 'b'.repeat(40)
 const completedName = 'Fixture.Show.2024.S02E03.2160p.WEB-DL.DV.HEVC-RELEASE'
 const incompleteName = '/[Fixture]--Incomplete. (release)'
 const incompleteQuery = '/[Fixture] Incomplete release'
+const searchOptionsPath = '/api/library/v1/media/tracker-search-options'
 const torrents = new Map([
 	[completedHash, { hash: completedHash, name: completedName, progress: 1 } as QBittorrentTorrent],
 	[incompleteHash, { hash: incompleteHash, name: incompleteName, progress: 0.5 } as QBittorrentTorrent],
@@ -25,6 +26,10 @@ afterEach(() => {
 	localStorage.clear()
 })
 
+function requestsWithoutOptions(request: ReturnType<typeof vi.fn<typeof fetch>>) {
+	return request.mock.calls.filter(([url]) => new URL(String(url)).pathname !== searchOptionsPath)
+}
+
 async function openActions(
 	hashes: string[],
 	capabilities: Pick<LibraryStatus, 'crossSeedAvailable' | 'trackerSearchAvailable'>,
@@ -34,6 +39,15 @@ async function openActions(
 		const path = new URL(String(input)).pathname
 		if (path === '/api/library/v1/status') {
 			return Promise.resolve(Response.json({ roots: [], scanning: false, torrentInventory: 'ready', ...capabilities }))
+		}
+		if (path === searchOptionsPath) {
+			return Promise.resolve(
+				Response.json({
+					trackers: ['Aither', 'Blutopia'],
+					criteria: hashes[0] === completedHash ? { tvdbId: 12, season: 2, episode: 3 } : {},
+					trackerCriteria: [],
+				})
+			)
 		}
 		if (path === '/api/library/v1/media/tracker-search') {
 			return Promise.resolve(
@@ -83,13 +97,16 @@ test('prefills a completed torrent’s title, year and episode for Find alternat
 	await panel.findByText('Press Search to find releases.')
 	const cleanQuery = 'Fixture Show 2024 S02E03'
 	expect(panel.getByLabelText<HTMLInputElement>('Tracker search query').value).toBe(cleanQuery)
-	expect(fetchRequest).toHaveBeenCalledTimes(1)
+	expect(await panel.findByText('TVDB ID 12')).toBeTruthy()
+	expect(requestsWithoutOptions(fetchRequest)).toHaveLength(1)
+	expect(new URL(String(fetchRequest.mock.calls[1][0])).pathname).toBe(searchOptionsPath)
 
 	fireEvent.click(panel.getByRole('button', { name: 'Search' }))
 	await panel.findByText('No releases found.')
-	expect(fetchRequest.mock.calls).toHaveLength(2)
-	expect(new URL(String(fetchRequest.mock.calls[1][0])).pathname).toBe('/api/library/v1/media/tracker-search')
-	expect(JSON.parse(String(fetchRequest.mock.calls[1][1]?.body))).toEqual({
+	const searches = requestsWithoutOptions(fetchRequest)
+	expect(searches).toHaveLength(2)
+	expect(new URL(String(searches[1][0])).pathname).toBe('/api/library/v1/media/tracker-search')
+	expect(JSON.parse(String(searches[1][1]?.body))).toEqual({
 		target: { kind: 'torrent', hash: completedHash },
 		query: cleanQuery,
 	})
@@ -111,7 +128,7 @@ test('prefills the normalized name of an incomplete torrent and waits for Search
 	const input = panel.getByLabelText<HTMLInputElement>('Tracker search query')
 	expect(input.value).toBe(incompleteQuery)
 	await panel.findByText('Press Search to find releases.')
-	expect(fetchRequest).toHaveBeenCalledTimes(1)
+	expect(requestsWithoutOptions(fetchRequest)).toHaveLength(1)
 	const search = panel.getByRole<HTMLButtonElement>('button', { name: 'Search' })
 	expect(search.disabled).toBe(false)
 	fireEvent.click(search)
@@ -119,8 +136,8 @@ test('prefills the normalized name of an incomplete torrent and waits for Search
 	expect(panel.getByText(entries[1].name)).toBeTruthy()
 	expect(panel.getByRole('button', { name: 'All trackers' })).toBeTruthy()
 	expect(panel.getByRole('button', { name: 'More from Aither' })).toBeTruthy()
-	expect(fetchRequest.mock.calls).toHaveLength(2)
-	expect(JSON.parse(String(fetchRequest.mock.calls[1][1]?.body))).toEqual({ target, query: incompleteQuery })
+	expect(requestsWithoutOptions(fetchRequest)).toHaveLength(2)
+	expect(JSON.parse(String(requestsWithoutOptions(fetchRequest)[1][1]?.body))).toEqual({ target, query: incompleteQuery })
 	const table = within(panel.getByRole('grid', { name: 'Tracker releases' }))
 	const sizeDifference = table.getByRole('columnheader', { name: 'Size difference' })
 	expect(
@@ -144,19 +161,20 @@ test('prefills the normalized name of an incomplete torrent and waits for Search
 	fireEvent.change(input, { target: { value: '/2160p$' } })
 	expect(panel.queryByText(entries[0].name)).toBeNull()
 	expect(panel.getByText(entries[1].name)).toBeTruthy()
-	expect(fetchRequest).toHaveBeenCalledTimes(2)
+	expect(requestsWithoutOptions(fetchRequest)).toHaveLength(2)
 	fireEvent.change(input, { target: { value: '' } })
 	expect(input.value).toBe('')
 	const editedQuery = 'Edited.Query-(720p)'
 	fireEvent.change(input, { target: { value: editedQuery } })
 	fireEvent.click(panel.getByRole('button', { name: 'Search' }))
 	await panel.findByText(entries[0].name)
-	expect(JSON.parse(String(fetchRequest.mock.calls[2][1]?.body))).toEqual({ target, query: editedQuery })
+	expect(JSON.parse(String(requestsWithoutOptions(fetchRequest)[2][1]?.body))).toEqual({ target, query: editedQuery })
 
 	fireEvent.click(panel.getByRole('button', { name: `Download ${entries[1].name} stopped` }))
 	expect(await panel.findByRole('button', { name: `Added stopped for ${entries[1].name}` })).toBeTruthy()
-	expect(new URL(String(fetchRequest.mock.calls[3][0])).pathname).toBe('/api/library/v1/media/adds')
-	expect(JSON.parse(String(fetchRequest.mock.calls[3][1]?.body))).toEqual({ resultId: entries[1].id })
+	const download = requestsWithoutOptions(fetchRequest)[3]
+	expect(new URL(String(download[0])).pathname).toBe('/api/library/v1/media/adds')
+	expect(JSON.parse(String(download[1]?.body))).toEqual({ resultId: entries[1].id })
 })
 
 test('keeps a long torrent name visible and searches by hash on explicit submission', async () => {
@@ -173,12 +191,12 @@ test('keeps a long torrent name visible and searches by hash on explicit submiss
 	)
 	await screen.findByText('Press Search to find releases.')
 	expect(screen.getByLabelText<HTMLInputElement>('Tracker search query').value).toBe(name)
-	expect(fetchRequest).not.toHaveBeenCalled()
+	expect(requestsWithoutOptions(fetchRequest)).toHaveLength(0)
 	const search = screen.getByRole<HTMLButtonElement>('button', { name: 'Search' })
 	expect(search.disabled).toBe(false)
 	fireEvent.click(search)
 	await screen.findByText('No releases found.')
-	expect(fetchRequest.mock.calls.map(([, request]) => JSON.parse(String(request?.body)))).toEqual([{ target }])
+	expect(requestsWithoutOptions(fetchRequest).map(([, request]) => JSON.parse(String(request?.body)))).toEqual([{ target }])
 })
 
 test('filters loaded tracker releases with a regex without starting a new tracker request', async () => {

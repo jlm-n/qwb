@@ -7,10 +7,10 @@ const searchModes = { movie: 'movie', tv: 'tvsearch' }
 const categories = { movie: '2000,2010,2030,2050,2060,2070,2080,2090', tv: '5000,5060,5070,5080' }
 const digits = /^\d+$/
 
-export type C411SearchParams = { name?: string; tmdbId?: number; kind?: 'movie' | 'tv'; season?: number; episode?: number }
+export type C411SearchParams = { name?: string; tmdbId?: number; imdbId?: string; kind?: 'movie' | 'tv'; season?: number; episode?: number }
 
 export function c411SearchUrl(base: URL, apiKey: string, params: C411SearchParams, offset: number): URL {
-	const { name, tmdbId, kind, season, episode } = params
+	const { name, tmdbId, imdbId, kind, season, episode } = params
 	const url = new URL('api/torznab', base)
 	const query = url.searchParams
 	query.set('apikey', apiKey)
@@ -24,6 +24,9 @@ export function c411SearchUrl(base: URL, apiKey: string, params: C411SearchParam
 	}
 	if (tmdbId !== undefined) {
 		query.set('tmdbid', String(tmdbId))
+	}
+	if (imdbId) {
+		query.set('imdbid', imdbId)
 	}
 	// For a season pack, C411 accepts a season marker in q. It uses season with ep for episodes.
 	if (episode !== undefined) {
@@ -47,12 +50,13 @@ export interface C411Item {
 	completed?: string
 	infoHash?: string
 	tmdbId?: string
+	imdbId?: string
 	category?: string
 }
 
 type C411Feed = { items: C411Item[]; total?: number; offset?: number }
 type TextField = 'title' | 'detailsUrl' | 'size'
-type AttrField = 'seeders' | 'completed' | 'infoHash' | 'tmdbId' | 'category' | 'size'
+type AttrField = 'seeders' | 'completed' | 'infoHash' | 'tmdbId' | 'imdbId' | 'category' | 'size'
 
 const textFields = new Map<string, TextField>([
 	['title', 'title'],
@@ -64,6 +68,7 @@ const attrFields = new Map<string, AttrField>([
 	['grabs', 'completed'],
 	['infohash', 'infoHash'],
 	['tmdbid', 'tmdbId'],
+	['imdbid', 'imdbId'],
 	['category', 'category'],
 	['size', 'size'],
 ])

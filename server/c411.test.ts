@@ -33,6 +33,7 @@ function item({
 	download = `https://c411.org/api?t=get&amp;id=${id}&amp;apikey=fixture-download-key`,
 	size = '<size>131072</size>',
 	tmdbId = '3',
+	imdbId = '',
 	category = '2000',
 	infoHash = hash,
 }: {
@@ -42,6 +43,7 @@ function item({
 	download?: string
 	size?: string
 	tmdbId?: string
+	imdbId?: string
 	category?: string
 	infoHash?: string
 } = {}) {
@@ -52,6 +54,7 @@ function item({
 		<enclosure url="${download}" length="131076" type="application/x-bittorrent"/>
 		<torznab:attr name="category" value="${category}"/>
 		<torznab:attr name="tmdbid" value="${tmdbId}"/>
+		<torznab:attr name="imdbid" value="${imdbId}"/>
 		<torznab:attr name="infohash" value="${infoHash}"/>
 		<torznab:attr name="seeders" value="10"/>
 		<torznab:attr name="grabs" value="20"/>
@@ -83,6 +86,31 @@ afterEach(() => {
 })
 
 describe('C411 indexer', () => {
+	it('sends an IMDb filter and TV coordinates only to trackers that support the entire override', async () => {
+		const fetch = mockFetch().mockResolvedValueOnce(
+			feed([
+				item({ name: 'The Show S00E03', category: '5000', imdbId: '0123456' }),
+				item({ id: 43, name: 'Another Show S00E03', category: '5000', imdbId: 'tt1234567', infoHash: 'b'.repeat(40) }),
+			])
+		)
+		const service = adapter()
+		const criteria = { imdbId: 'tt0123456', season: 0, episode: 3 }
+		const found = await service.searchAdvanced('episode', criteria, undefined, 'The Show')
+		expect(Object.fromEntries(fetch.mock.calls[0][0].searchParams)).toMatchObject({
+			t: 'tvsearch',
+			imdbid: 'tt0123456',
+			season: '0',
+			ep: '3',
+		})
+		expect(found.releases.map(({ name }) => name)).toEqual(['The Show S00E03'])
+
+		const unsupported = await service.searchAdvanced('episode', { ...criteria, tvdbId: 12 }, 'The Show', 'The Show')
+		expect(fetch).toHaveBeenCalledTimes(1)
+		expect(unsupported.releases).toEqual([])
+		expect(unsupported.trackerCriteria).toEqual([{ tracker: 'C411', criteria: {}, unsupported: ['tvdbId'] }])
+		expect(unsupported.errors).toEqual([{ tracker: 'C411', message: expect.stringContaining('TVDB ID') }])
+	})
+
 	it('searches by TMDB ID and maps Torznab RSS fields without putting credentials in details or logs', async () => {
 		const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
 		const fetch = mockFetch().mockResolvedValueOnce(

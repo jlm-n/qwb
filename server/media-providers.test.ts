@@ -30,7 +30,7 @@ describe('media providers', () => {
 		const fetch = vi.fn<(url: URL, init: RequestInit) => Response>().mockImplementation((url, init) => {
 			expect(new Headers(init.headers).get('Authorization')).toBe('Bearer tmdb-token')
 			if (url.pathname === '/3/movie/21') {
-				return Response.json(movie)
+				return Response.json({ ...movie, imdb_id: 'TT0000456' })
 			}
 			expect(url.href).toBe('https://api.themoviedb.org/3/search/movie?query=The+Arrival&year=2021')
 			return Response.json({ results: [movie] })
@@ -47,7 +47,7 @@ describe('media providers', () => {
 		}
 		expect(tvdb).toBeUndefined()
 		await expect(tmdb?.search('The Arrival', 2021)).resolves.toEqual([candidate])
-		await expect(tmdb?.title(21)).resolves.toEqual(candidate)
+		await expect(tmdb?.title(21)).resolves.toEqual({ ...candidate, imdbId: 'tt0000456' })
 	})
 
 	it('marks missing or non-CDN TMDB poster references as unavailable', async () => {
@@ -152,8 +152,9 @@ describe('media providers', () => {
 		expect(logins).toBe(2)
 	})
 
-	it('keeps a unique series TMDB ID from TVDB search and detail records', async () => {
+	it('keeps unique TMDB and IMDb IDs from TVDB series search and detail records', async () => {
 		const tmdb = { sourceName: 'TheMovieDB.com', id: '40008' }
+		const imdb = { sourceName: 'IMDB', id: '2243973' }
 		const fetch = vi.fn<(url: URL) => Response>().mockImplementation((url) => {
 			switch (url.pathname) {
 				case '/v4/login':
@@ -161,20 +162,36 @@ describe('media providers', () => {
 				case '/v4/search':
 					return Response.json({
 						data: [
-							{ ...searchResult, remote_ids: [tmdb, { ...tmdb, id: 40008 }, { sourceName: 'IMDB', id: '2243973' }] },
-							{ ...searchResult, tvdb_id: 68, remote_ids: [tmdb], remoteIds: [{ ...tmdb, id: '40009' }] },
+							{
+								...searchResult,
+								remote_ids: [tmdb, { ...tmdb, id: 40008 }, imdb],
+								remoteIds: [{ ...imdb, id: 'tt2243973' }],
+							},
+							{
+								...searchResult,
+								tvdb_id: 68,
+								remote_ids: [tmdb, imdb],
+								remoteIds: [
+									{ ...tmdb, id: '40009' },
+									{ ...imdb, id: 'tt7654321' },
+								],
+							},
 							{
 								...searchResult,
 								tvdb_id: 69,
 								remote_ids: [
 									{ ...tmdb, id: '0' },
 									{ ...tmdb, id: '../40008' },
+									{ ...imdb, id: '0' },
+									{ ...imdb, id: 'tt2243973/' },
 								],
 							},
 						],
 					})
 				case '/v4/series/67':
-					return Response.json({ data: { id: 67, name: 'Test Show', remoteIds: [tmdb] } })
+					return Response.json({
+						data: { id: 67, name: 'Test Show', remoteIds: [tmdb, { sourceName: 'IMDb.com', id: 'tt2243973' }] },
+					})
 				default:
 					throw new Error(`Unexpected TVDB path: ${url.pathname}`)
 			}
@@ -182,8 +199,12 @@ describe('media providers', () => {
 		vi.stubGlobal('fetch', fetch)
 		const { tvdb } = createMediaProviders({ TVDB_API_KEY: 'tvdb-key' })
 
-		expect((await tvdb?.search('Test Show'))?.map(({ tmdbId }) => tmdbId)).toEqual([40008, undefined, undefined])
-		await expect(tvdb?.title(67)).resolves.toMatchObject({ id: 67, tmdbId: 40008 })
+		expect((await tvdb?.search('Test Show'))?.map(({ tmdbId, imdbId }) => [tmdbId, imdbId])).toEqual([
+			[40008, 'tt2243973'],
+			[undefined, undefined],
+			[undefined, undefined],
+		])
+		await expect(tvdb?.title(67)).resolves.toMatchObject({ id: 67, tmdbId: 40008, imdbId: 'tt2243973' })
 	})
 
 	it('shares the short TVDB extended lookup and validates the returned series ID', async () => {

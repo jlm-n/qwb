@@ -129,6 +129,57 @@ test('searches only the selected trackers and remembers the selection when reope
 	expect(reopened.panel.getByRole('button', { name: 'Trackers (2 selected)' })).toBeTruthy()
 })
 
+test('shows detected IDs and lets the user override them or search by title', async () => {
+	const target = { kind: 'movie', tmdbId: 1161657, movieKey: 'tmdb_1161657' } as const
+	const criteria = { tmdbId: target.tmdbId }
+	const searchRequest = vi.fn<typeof fetch>().mockImplementation(() =>
+		Promise.resolve(
+			Response.json({
+				targetLabel: 'Fixture Movie',
+				releases: [release],
+				errors: [],
+				trackers: ['Aither'],
+				criteria,
+				trackerCriteria: [{ tracker: 'Aither', criteria }],
+			})
+		)
+	)
+	vi.stubGlobal('fetch', searchRequest)
+	render(
+		<MemoryRouter>
+			<TrackerSearchDialog target={target} label="Fixture Movie" onClose={() => undefined} />
+		</MemoryRouter>
+	)
+	const panel = within(await screen.findByRole('dialog'))
+	await panel.findByText(release.name)
+	expect(panel.getByText('TMDB ID 1161657')).toBeTruthy()
+	fireEvent.click(panel.getByRole('button', { name: 'Advanced search' }))
+	const tmdb = panel.getByLabelText<HTMLInputElement>('TMDB ID')
+	const imdb = panel.getByLabelText<HTMLInputElement>('IMDb ID')
+	const search = panel.getByRole<HTMLButtonElement>('button', { name: 'Search' })
+	const body = () => JSON.parse(String(searchRequest.mock.calls.at(-1)?.[1]?.body))
+	expect(tmdb.value).toBe('1161657')
+	fireEvent.change(tmdb, { target: { value: '' } })
+	fireEvent.change(imdb, { target: { value: 'garbage' } })
+	expect(search.disabled).toBe(true)
+	fireEvent.change(imdb, { target: { value: 'tt19848676' } })
+	fireEvent.click(search)
+	await panel.findByText(release.name)
+	expect(body()).toEqual({ target, criteria: { imdbId: 'tt19848676' } })
+
+	fireEvent.click(panel.getByRole('button', { name: 'Use title only' }))
+	fireEvent.change(panel.getByLabelText('Tracker search query'), { target: { value: 'Riley' } })
+	fireEvent.click(search)
+	await panel.findByText(release.name)
+	expect(body()).toEqual({ target, query: 'Riley', criteria: {} })
+
+	fireEvent.click(panel.getByRole('button', { name: 'Use detected criteria' }))
+	expect(tmdb.value).toBe('1161657')
+	fireEvent.click(search)
+	await panel.findByText(release.name)
+	expect(body()).toEqual({ target, query: 'Riley' })
+})
+
 test.each<TrackerTargetRef>([episodeTarget, { kind: 'cross-seed', hash: 'b'.repeat(40) }])(
 	'keeps the pagination below the $kind results when a tracker page is exhausted or filters change',
 	async (target) => {

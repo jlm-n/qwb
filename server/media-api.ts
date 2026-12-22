@@ -1,5 +1,5 @@
 import type { IncomingMessage } from 'node:http'
-import type { MediaTitle } from '../src/types/library-media.ts'
+import type { MediaTitle, MediaTitleDetail } from '../src/types/library-media.ts'
 import { MediaCatalogError, type createMediaCatalog } from './media-catalog.ts'
 import type { createShowRelocation } from './show-relocation.ts'
 
@@ -62,6 +62,7 @@ type MediaCatalog = ReturnType<typeof createMediaCatalog>
 interface MediaTitleActions {
 	showRelocation: ReturnType<typeof createShowRelocation>
 	onTitleDeleted: (title: MediaTitle) => void
+	titleMediaInfo: (detail: MediaTitleDetail) => MediaTitleDetail
 }
 
 async function savePreferredFolder(catalog: MediaCatalog, key: string, request: IncomingMessage, titleActions?: MediaTitleActions) {
@@ -105,8 +106,10 @@ async function titleResponse(
 	titleActions?: MediaTitleActions
 ) {
 	switch (`${request.method} ${action ?? 'title'}`) {
-		case 'GET title':
-			return catalog.detail(key)
+		case 'GET title': {
+			const detail = catalog.detail(key)
+			return titleActions?.titleMediaInfo(detail) ?? detail
+		}
 		case 'GET show-header':
 			return catalog.showHeader(key)
 		case 'GET tracker-links':

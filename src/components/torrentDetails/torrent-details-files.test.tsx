@@ -8,6 +8,7 @@ afterEach(() => {
 	cleanup()
 	vi.useRealTimers()
 	vi.unstubAllGlobals()
+	vi.restoreAllMocks()
 	localStorage.clear()
 })
 
@@ -307,7 +308,10 @@ async function chooseSourceFile(dialog: Awaited<ReturnType<typeof openCopyFilena
 	fireEvent.click(await screen.findByRole('option', { name: new RegExp(search) }))
 }
 
-test('copies filenames by unique file sizes between torrents with different indexes', async () => {
+test('copies filenames by unique file sizes without requiring AbortSignal.any', async () => {
+	vi.spyOn(AbortSignal, 'any').mockImplementation(() => {
+		throw new Error('AbortSignal.any is unavailable in this browser')
+	})
 	const { rename, load } = batchRenameFixture(destinationFiles, referenceFiles)
 	const dialog = await openCopyFilenames()
 	const preview = within(dialog.getByRole('table', { name: 'Rename preview' }))

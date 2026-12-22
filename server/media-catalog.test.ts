@@ -659,9 +659,11 @@ describe('media catalog', () => {
 		await settle(catalog)
 		expect(mock.tmdb.search).toHaveBeenCalledWith('The Arrival', 2021)
 		expect(mock.tvdb.search).toHaveBeenCalledWith('Harbor Lights', 2025)
-		expect(catalog.titles('movie').titles).toMatchObject([{ title: 'The Arrival', matchStatus: 'matched', localStatus: 'present' }])
+		expect(catalog.titles('movie').titles).toMatchObject([
+			{ title: 'The Arrival', matchStatus: 'matched', localStatus: 'present', totalFileSize: 4096 },
+		])
 		const [matched] = catalog.titles('show').titles
-		expect(matched).toMatchObject({ title: 'Harbor Lights', matchStatus: 'matched' })
+		expect(matched).toMatchObject({ title: 'Harbor Lights', matchStatus: 'matched', totalFileSize: 4096 })
 		expect(catalog.detail(matched.key).episodes).toMatchObject([...episodes, special])
 		expect(catalog.calendar(null, '2026-12-03').episodes).toMatchObject([
 			{ id: 101, showKey: matched.key, localStatus: 'present', torrentStatus: 'complete' },
@@ -1185,6 +1187,8 @@ describe('media catalog', () => {
 
 	it('refreshes a show’s TVDB episodes and cached header while saved media requests remain available', async () => {
 		const mock = providers()
+		const imdbId = 'tt2243973'
+		mock.tvdb.search.mockResolvedValue([{ ...show, imdbId }])
 		const fetchHeader = vi.fn<(id: number) => Promise<TvShowHeader>>().mockResolvedValue(showHeader)
 		const { catalog, database } = open({ ...mock, tvdb: { ...mock.tvdb, showHeader: fetchHeader } })
 		catalog.update(data())
@@ -1239,7 +1243,7 @@ describe('media catalog', () => {
 		await expect(refresh).resolves.toMatchObject({
 			status: 200,
 			body: {
-				title: { key: 'tvdb_67', metadata: updated },
+				title: { key: 'tvdb_67', metadata: { ...updated, imdbId } },
 				files: previous.files,
 				episodes: [
 					{ ...updatedEpisodes[0], localStatus: 'present', torrentStatus: 'complete' },

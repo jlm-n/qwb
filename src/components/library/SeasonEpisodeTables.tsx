@@ -1,13 +1,35 @@
 import { SearchInput } from '@/components/layout/SearchInput'
 import { useLibraryTablePreference } from '@/hooks/useLibraryTablePreference'
+import { indexedFileSize } from '@/lib/libraryFileSize'
 import type { MediaEpisode, MediaTitleDetail } from '@/types/library-media'
+import prettyBytes from 'pretty-bytes'
 import { useMemo, useState } from 'react'
 import { EpisodeFilesDrawer } from './EpisodeFilesDrawer.tsx'
 import { PageSearch } from './LibraryLayout.tsx'
-import { MediaTable, compileMediaSearch, filterMediaRows } from './MediaTable.tsx'
+import { type MediaColumn, MediaTable, compileMediaSearch, filterMediaRows } from './MediaTable.tsx'
 import { TrackerSearchButton } from './TrackerSearchButton.tsx'
 import { type EpisodeEvidenceTab, episodeColumns, episodeSearchFields, episodeTrackerColumn } from './mediaEvidence.tsx'
 import { type MediaAvailability, MediaAvailabilityFilter, isMediaAvailability, matchesAvailability } from './mediaStatus.tsx'
+
+function episodeFileSize(episode: MediaEpisode) {
+	return indexedFileSize(episode.files)
+}
+
+const episodeSizeColumn: MediaColumn<MediaEpisode> = {
+	key: 'size',
+	label: 'Size',
+	sort: episodeFileSize,
+	cell: (episode) => <span className="tabular-nums">{prettyBytes(episodeFileSize(episode))}</span>,
+}
+
+function SeasonFileSize({ episodes }: { episodes: MediaEpisode[] }) {
+	return (
+		<span className="whitespace-nowrap text-small font-normal tabular-nums text-default-600">
+			<span className="sr-only">Total file size </span>
+			{prettyBytes(indexedFileSize(episodes.flatMap(({ files }) => files)))}
+		</span>
+	)
+}
 
 export function SeasonEpisodeTables({
 	detail,
@@ -39,6 +61,7 @@ export function SeasonEpisodeTables({
 	const { key: showKey, title, metadata } = detail.title
 	const searchEnabled = canSearch && Boolean(metadata)
 	const columns = episodeColumns<MediaEpisode>(undefined, (episode, tab) => setViewed({ episodeId: episode.id, tab }))
+	columns.push(episodeSizeColumn)
 	if (searchEnabled) {
 		columns.push(episodeTrackerColumn(() => detail.title, { includePresent: true }))
 	}
@@ -87,7 +110,10 @@ export function SeasonEpisodeTables({
 				return (
 					<section className="flex min-w-0 flex-col gap-2" key={number}>
 						<div className="flex flex-wrap items-center justify-between gap-2">
-							<h2 className="text-lg font-semibold">{label}</h2>
+							<div className="flex items-baseline gap-3">
+								<h2 className="text-lg font-semibold">{label}</h2>
+								<SeasonFileSize episodes={episodes} />
+							</div>
 							{searchEnabled && seasonSearch(number, label)}
 						</div>
 						{seasonTable(number, label, episodes)}
@@ -98,6 +124,9 @@ export function SeasonEpisodeTables({
 				<details className="min-w-0 rounded-medium border border-divider">
 					<summary className="cursor-pointer rounded-medium px-3 py-2 text-lg font-semibold focus-visible:outline focus-visible:outline-focus">
 						<h2 className="inline">Specials</h2>
+						<span className="ml-3">
+							<SeasonFileSize episodes={specials} />
+						</span>
 					</summary>
 					<div className="flex flex-col gap-2 px-3 pb-3">
 						{searchEnabled && <div className="flex justify-end">{seasonSearch(0, 'Specials')}</div>}

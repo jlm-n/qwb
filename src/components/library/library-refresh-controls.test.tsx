@@ -84,6 +84,39 @@ test('keeps TV show file refresh available while movie files are refreshing', as
 	expect(refresh).toHaveBeenCalledExactlyOnceWith('tvshows')
 })
 
+test('starts a MediaInfo scan and shows its progress beside the refresh sources', async () => {
+	const refresh = vi.fn<(source: LibraryRefreshSource) => void>()
+	const job = { root: null, startedAt: null, running: false, processed: 0, total: 0, failed: 0, skipped: 0, lastRefreshedAt, error: null }
+	const state = { lastRefreshedAt, running: false, stale: false, error: null }
+	const status: LibraryStatus = {
+		...fixtureStatus,
+		mediainfo: job,
+		refreshes: { ...fixtureStatus.refreshes, mediainfo: state },
+	}
+	const { rerender } = render(<LibraryRefreshControls status={status} actions={{}} onRefresh={refresh} />)
+	fireEvent.click(screen.getByRole('button', { name: 'Library refresh' }))
+	const panel = within(await screen.findByRole('region', { name: 'Library refresh actions' }))
+	const button = panel.getByRole('button', { name: 'Scan MediaInfo' })
+	fireEvent.click(button)
+	expect(refresh).toHaveBeenCalledExactlyOnceWith('mediainfo')
+
+	rerender(
+		<LibraryRefreshControls
+			status={{
+				...status,
+				mediainfo: { ...job, running: true, processed: 2, total: 5, skipped: 1 },
+				refreshes: { ...fixtureStatus.refreshes, mediainfo: { ...state, running: true } },
+			}}
+			actions={{}}
+			onRefresh={refresh}
+		/>
+	)
+	expect(panel.getByRole('progressbar', { name: 'MediaInfo scan progress' }).getAttribute('aria-valuenow')).toBe('2')
+	expect(panel.getByText('2 of 5 files · 1 skipped')).toBeTruthy()
+	fireEvent.click(button)
+	expect(refresh).toHaveBeenCalledTimes(1)
+})
+
 test('keeps metadata details available when no metadata provider is configured', async () => {
 	const refresh = vi.fn()
 	render(<LibraryRefreshControls status={{ ...fixtureStatus, providers: undefined }} actions={{}} onRefresh={refresh} />)

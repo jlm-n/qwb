@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { setImmediate } from 'node:timers/promises'
+import { indexedFileSize } from '../src/lib/libraryFileSize.ts'
 import type { TrackerMetadataMatch } from '../src/types/library-acquisition.ts'
 import type { LibraryShowDeleteResult } from '../src/types/library-folder-actions.ts'
 import type { LibraryFile, LibraryRefreshStatus, LibraryRootId, LibraryTorrentLink } from '../src/types/library-inventory.ts'
@@ -238,6 +239,16 @@ function includesAirDate(date: string | null, from: string | null, to: string | 
 
 function needsPoster(match: Match | undefined): match is Match & { metadata: MediaCandidate } {
 	return Boolean(match?.metadata && match.metadata.posterUrl === undefined)
+}
+
+function storedMediaMetadata(kind: MediaKind, { metadata, candidates }: Match, previous?: MediaCandidate): MediaCandidate | null {
+	if (!metadata) {
+		return null
+	}
+	// TVDB's series details can omit remote IDs already reported by a search record.
+	const knownImdbId = kind === 'show' ? (previous?.imdbId ?? candidates.find(({ id }) => id === metadata.id)?.imdbId) : undefined
+	const imdbId = metadata.imdbId ?? knownImdbId
+	return { ...metadata, posterUrl: metadata.posterUrl ?? null, ...(imdbId && { imdbId }) }
 }
 
 function movieSearchTitles(title: string, knownTitles: string[] = []) {
@@ -813,9 +824,9 @@ export function createMediaCatalog(
 
 	function save(keys: string[], kind: MediaKind, match: Match, options: MatchSaveOptions = {}) {
 		const { restoredShow } = options
-		const metadata = match.metadata && { ...match.metadata, posterUrl: match.metadata.posterUrl ?? null }
-		const identityKey = metadata && mediaIdentityKey(kind, metadata.id)
+		const identityKey = match.metadata && mediaIdentityKey(kind, match.metadata.id)
 		const previous = identityKey ? identities.get(identityKey) : undefined
+		const metadata = storedMediaMetadata(kind, match, previous?.metadata)
 		const groupChanged = keys.some((key) => matches.get(key)?.metadata?.id !== metadata?.id)
 		const namesChanged = metadata && !sameNames(previous?.metadata, metadata)
 		const episodeLabelsChanged = metadata && kind === 'show' && !sameEpisodeLabels(previous?.episodes, match.episodes)
@@ -958,6 +969,7 @@ export function createMediaCatalog(
 			torrentStatus: statuses.torrentStatus,
 			torrentEvidenceStale: statuses.torrentEvidenceStale,
 			fileCount: group.files.length,
+			totalFileSize: indexedFileSize(group.files),
 		}
 	}
 
