@@ -7,10 +7,15 @@ import { useState } from 'react'
 import { FolderDeleteDialog, folderLocation } from './FolderDeleteDialog.tsx'
 import { MediaFileTags } from './MediaFileTags.tsx'
 import { MediaInfoButton } from './MediaInfoButton.tsx'
+import { ScopedMediaInfoProgress, type ScopedMediaInfoRefresh } from './ScopedMediaInfoRefresh.tsx'
 import { FileAssociation } from './folderTreeCells.tsx'
 import { type EpisodeEvidenceTab, EpisodeTorrentEvidence, episodeCode } from './mediaEvidence.tsx'
 
-function EpisodeFileRow({ file, onDelete }: { file: LibraryFile; onDelete: (file: LibraryFile) => void }) {
+function EpisodeFileRow({
+	file,
+	onDelete,
+	onMediaInfoSaved,
+}: { file: LibraryFile; onDelete: (file: LibraryFile) => void; onMediaInfoSaved?: () => void }) {
 	const separator = file.path.lastIndexOf('/')
 	const name = file.path.slice(separator + 1)
 	const folder = folderLocation({ root: file.root, path: file.path.substring(0, separator) })
@@ -27,7 +32,7 @@ function EpisodeFileRow({ file, onDelete }: { file: LibraryFile; onDelete: (file
 			<span className="whitespace-nowrap text-small tabular-nums text-default-600">{prettyBytes(file.size)}</span>
 			<FileAssociation file={file} />
 			<div className="flex flex-wrap justify-end gap-1">
-				<MediaInfoButton target={{ kind: 'file', root: file.root, path: file.path }} fileName={name} />
+				<MediaInfoButton target={{ kind: 'file', root: file.root, path: file.path }} fileName={name} onSaved={onMediaInfoSaved} />
 				<Button
 					size="sm"
 					color="danger"
@@ -44,19 +49,27 @@ function EpisodeFileRow({ file, onDelete }: { file: LibraryFile; onDelete: (file
 
 export function EpisodeFilesDrawer({
 	episode,
+	showKey,
 	showTitle,
 	initialTab,
+	mediaInfo,
 	onClose,
 	onFilesDeleted,
+	onMediaInfoSaved,
 }: {
 	episode: MediaEpisode
+	showKey: string
 	showTitle: string
 	initialTab: EpisodeEvidenceTab
+	mediaInfo?: ScopedMediaInfoRefresh
 	onClose: () => void
 	onFilesDeleted?: () => void
+	onMediaInfoSaved?: () => void
 }) {
 	const [fileToDelete, setFileToDelete] = useState<LibraryFile>()
 	const confirming = fileToDelete !== undefined
+	const code = episodeCode(episode)
+	const episodeJob = mediaInfo?.job?.scope.episodeId === episode.id ? mediaInfo.job : undefined
 
 	return (
 		<>
@@ -74,20 +87,41 @@ export function EpisodeFilesDrawer({
 					<DrawerHeader className="flex flex-col gap-1">
 						<span>Episode details</span>
 						<span className="break-words text-small font-normal text-default-600">
-							{showTitle} · {episodeCode(episode)} · {episode.title}
+							{showTitle} · {code} · {episode.title}
 						</span>
 					</DrawerHeader>
 					<DrawerBody className="min-h-0">
+						<ScopedMediaInfoProgress job={episodeJob} />
 						<Tabs aria-label="Episode evidence" defaultSelectedKey={initialTab} size="sm">
 							<Tab key="files" title="Files">
 								{episode.files.length > 0 ? (
 									<>
-										<p className="text-small text-default-600">
-											Total file size · {prettyBytes(indexedFileSize(episode.files))}
-										</p>
+										<div className="flex flex-wrap items-center justify-between gap-2">
+											<p className="text-small text-default-600">
+												Total file size · {prettyBytes(indexedFileSize(episode.files))}
+											</p>
+											{mediaInfo && (
+												<Button
+													size="sm"
+													variant="flat"
+													aria-label={`Scan MediaInfo for ${code}`}
+													isDisabled={mediaInfo.pending}
+													onPress={() =>
+														mediaInfo.start({ showKey, episodeId: episode.id }, `${showTitle} · ${code}`)
+													}
+												>
+													Scan MediaInfo
+												</Button>
+											)}
+										</div>
 										<ul aria-label="Episode files" className="divide-y divide-divider">
 											{episode.files.map((file) => (
-												<EpisodeFileRow key={folderLocation(file)} file={file} onDelete={setFileToDelete} />
+												<EpisodeFileRow
+													key={folderLocation(file)}
+													file={file}
+													onDelete={setFileToDelete}
+													onMediaInfoSaved={onMediaInfoSaved}
+												/>
 											))}
 										</ul>
 									</>

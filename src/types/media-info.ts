@@ -5,7 +5,10 @@ export type MediaInfoTarget = { kind: 'file'; root: LibraryRootId; path: string 
 export interface MediaInfoResult {
 	name: string
 	text: string
+	saved?: true
 }
+
+export type MediaInfoShowScope = { showKey: string; season?: number; episodeId?: number }
 
 export type MediaHdrPlotFormat = 'dv' | 'hdr10plus'
 
@@ -25,6 +28,7 @@ export interface MediaInfoTags {
 export interface MediaInfoRefreshStatus {
 	running: boolean
 	root: LibraryRootId | null
+	scope?: MediaInfoShowScope
 	processed: number
 	total: number
 	failed: number

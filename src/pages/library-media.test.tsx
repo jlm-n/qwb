@@ -3,6 +3,7 @@ import { LibraryLayout } from '@/components/library/LibraryLayout'
 import { localDateKey } from '@/components/library/mediaDates'
 import type { LibraryFile } from '@/types/library-inventory'
 import type { MediaCandidate, MediaEpisode, MediaKind, MediaTitle, MediaTitlesResponse, TvShowHeader } from '@/types/library-media'
+import type { MediaInfoRefreshStatus, MediaInfoShowScope } from '@/types/media-info'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, expect, test, vi } from 'vitest'
@@ -13,6 +14,7 @@ const api = '/api/library/v1/media'
 const moviePoster = 'https://image.tmdb.org/t/p/w185/fixture.jpg'
 const showPoster = 'https://artworks.thetvdb.com/banners/posters/fixture.jpg'
 const providerPoster = 'https://artworks.thetvdb.com/banners/posters/provider-fixture.jpg'
+const episodeDrawerName = /^Episode details/
 
 afterEach(() => {
 	cleanup()
@@ -195,6 +197,105 @@ test('reviews and confirms a TMDB match directly from the filtered Movies table'
 		[`${api}/titles/${review.key}/match`, 'PUT'],
 		[`${api}/titles`, 'GET'],
 	])
+})
+
+test('scans MediaInfo for a show, season, or episode and reloads the detail when each scan finishes', async () => {
+	const title = mediaTitle('show', 'tvdb_12', 'Fixture Show', candidate(12, 'Fixture Show'))
+	const file: LibraryFile = {
+		root: 'tvshows',
+		path: 'Fixture Show/Fixture.Show.S01E01.mkv',
+		size: 1_000,
+		modifiedAt: '2024-01-03T00:00:00Z',
+		association: 'unassociated',
+		torrents: [],
+		stale: false,
+	}
+	const episode: MediaEpisode = {
+		id: 9341,
+		season: 1,
+		number: 1,
+		title: 'Fixture episode',
+		airDate: '2024-01-01',
+		localStatus: 'present',
+		torrentStatus: 'none',
+		files: [file],
+		torrents: [],
+	}
+	const detailPath = `${api}/titles/${title.key}`
+	const post = vi.fn<(scope: MediaInfoShowScope) => void>()
+	const details = vi.fn()
+	const libraryStatus = { scanning: false, roots: [], torrentInventory: 'ready' } as const
+	let finishShowScan: () => void = () => undefined
+	const showScanFinished = new Promise<void>((resolve) => {
+		finishShowScan = resolve
+	})
+	const status = {
+		running: false,
+		root: 'tvshows',
+		processed: 5,
+		total: 5,
+		failed: 0,
+		skipped: 0,
+		startedAt: '2024-01-04T00:00:00Z',
+		lastRefreshedAt: '2024-01-04T00:00:01Z',
+		error: null,
+	} satisfies MediaInfoRefreshStatus
+	const request = vi.fn<typeof fetch>().mockImplementation((input, init) => {
+		const { pathname } = new URL(String(input))
+		switch (pathname) {
+			case detailPath: {
+				details()
+				return Promise.resolve(Response.json({ title, files: [file], episodes: [episode] }))
+			}
+			case `${detailPath}/show-header`:
+				return Promise.resolve(Response.json({}))
+			case '/api/library/v1/refresh/mediainfo': {
+				expect(init?.method).toBe('POST')
+				const scope = JSON.parse(String(init?.body)) as MediaInfoShowScope
+				post(scope)
+				const first = post.mock.calls.length === 1 ? { ...status, running: true, processed: 2 } : status
+				return Promise.resolve(Response.json({ ...libraryStatus, mediainfo: { ...first, scope } }, { status: 202 }))
+			}
+			case '/api/library/v1/status': {
+				expect(init?.method).toBe('GET')
+				const scope = post.mock.calls.at(-1)?.[0]
+				return showScanFinished.then(() => Response.json({ ...libraryStatus, mediainfo: { ...status, scope } }))
+			}
+			default:
+				throw new Error(`Unexpected request ${pathname}`)
+		}
+	})
+	vi.stubGlobal('fetch', request)
+	render(
+		<MemoryRouter initialEntries={[`/library/tv/${title.key}`]}>
+			<Routes>
+				<Route element={<LibraryMediaTitlePage />} path="/library/tv/:key" />
+			</Routes>
+		</MemoryRouter>
+	)
+
+	const actions = within(await screen.findByRole('region', { name: 'TV show actions' }))
+	fireEvent.click(actions.getByRole('button', { name: 'Scan MediaInfo' }))
+	await actions.findByRole('progressbar', { name: 'Refreshing MediaInfo · Fixture Show', value: { now: 2, max: 5 } })
+	expect((screen.getByRole('button', { name: 'Scan MediaInfo for Season 1' }) as HTMLButtonElement).disabled).toBe(true)
+	finishShowScan()
+	await actions.findByText('MediaInfo · Fixture Show · 5 analyzed · 0 skipped', undefined, { timeout: 3_000 })
+
+	fireEvent.click(screen.getByRole('button', { name: 'Scan MediaInfo for Season 1' }))
+	await screen.findByText('MediaInfo · Fixture Show · Season 1 · 5 analyzed · 0 skipped')
+	fireEvent.click(screen.getByRole('button', { name: 'View 1 file for S01E01' }))
+	const drawer = within(await screen.findByRole('dialog', { name: episodeDrawerName }))
+	fireEvent.click(drawer.getByRole('button', { name: 'Scan MediaInfo for S01E01' }))
+	await drawer.findByText('MediaInfo · Fixture Show · S01E01 · 5 analyzed · 0 skipped')
+	fireEvent.click(drawer.getByRole('button', { name: 'Close' }))
+	await waitFor(() => expect(screen.queryByRole('dialog', { name: episodeDrawerName })).toBeNull())
+	expect(screen.getByText('MediaInfo · Fixture Show · S01E01 · 5 analyzed · 0 skipped')).toBeTruthy()
+	expect(post.mock.calls.map(([scope]) => scope)).toEqual([
+		{ showKey: title.key },
+		{ showKey: title.key, season: 1 },
+		{ showKey: title.key, episodeId: episode.id },
+	])
+	await waitFor(() => expect(details).toHaveBeenCalledTimes(4))
 })
 
 test.each([

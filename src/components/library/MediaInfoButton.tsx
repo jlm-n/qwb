@@ -33,17 +33,36 @@ function useMediaHdrPlot(target: MediaInfoTarget) {
 	return { ...plot, generate }
 }
 
-function MediaInfoDialog({ target, fileName, onClose }: { target: MediaInfoTarget; fileName: string; onClose: () => void }) {
+function MediaInfoDialog({
+	target,
+	fileName,
+	onClose,
+	onSaved,
+}: {
+	target: MediaInfoTarget
+	fileName: string
+	onClose: () => void
+	onSaved?: () => void
+}) {
 	const [result, setResult] = useState<MediaInfoResult>()
 	const [error, setError] = useState<string>()
+	const [revision, setRevision] = useState(0)
+	const savedCallback = useRef(onSaved)
 	const plot = useMediaHdrPlot(target)
 
 	useEffect(() => {
+		savedCallback.current = onSaved
+	}, [onSaved])
+
+	useEffect(() => {
 		const controller = new AbortController()
-		readMediaInfo(target, controller.signal).then(
+		readMediaInfo(target, controller.signal, revision === 0).then(
 			(report) => {
 				if (!controller.signal.aborted) {
 					setResult(report)
+					if (report.saved) {
+						savedCallback.current?.()
+					}
 				}
 			},
 			(failure: unknown) => {
@@ -53,7 +72,13 @@ function MediaInfoDialog({ target, fileName, onClose }: { target: MediaInfoTarge
 			}
 		)
 		return () => controller.abort()
-	}, [target])
+	}, [target, revision])
+
+	function regenerate() {
+		setResult(undefined)
+		setError(undefined)
+		setRevision((value) => value + 1)
+	}
 
 	return (
 		<Modal isOpen={true} onClose={onClose} size="4xl" scrollBehavior="inside">
@@ -92,6 +117,9 @@ function MediaInfoDialog({ target, fileName, onClose }: { target: MediaInfoTarge
 					{!(result || error) && <Spinner label="Analyzing file" />}
 				</ModalBody>
 				<ModalFooter className="flex-wrap">
+					<Button variant="flat" onPress={regenerate} isDisabled={!(result || error)}>
+						Refresh report
+					</Button>
 					<Button
 						variant="flat"
 						isDisabled={!result || plot.pending}
@@ -117,14 +145,16 @@ function MediaInfoDialog({ target, fileName, onClose }: { target: MediaInfoTarge
 	)
 }
 
-export function MediaInfoButton({ target, fileName }: { target: MediaInfoTarget; fileName: string }) {
+export function MediaInfoButton({ target, fileName, onSaved }: { target: MediaInfoTarget; fileName: string; onSaved?: () => void }) {
 	const [requested, setRequested] = useState<MediaInfoTarget>()
 	return (
 		<>
 			<Button size="sm" variant="flat" aria-label={`MediaInfo for ${fileName}`} onPress={() => setRequested(target)}>
 				MediaInfo
 			</Button>
-			{requested && <MediaInfoDialog target={requested} fileName={fileName} onClose={() => setRequested(undefined)} />}
+			{requested && (
+				<MediaInfoDialog target={requested} fileName={fileName} onSaved={onSaved} onClose={() => setRequested(undefined)} />
+			)}
 		</>
 	)
 }

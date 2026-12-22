@@ -8,7 +8,7 @@ QWB connects to qBittorrent **5.2 or later** using an API token created in the q
 
 | Setting | Value |
 | --- | --- |
-| Docker image | `ghcr.io/jlm-n/qwb:1.2.5` is an example. Replace `1.2.5` with the release you want. |
+| Docker image | `ghcr.io/jlm-n/qwb:1.2.6` is an example. Replace `1.2.6` with the release you want. |
 | Architectures | `linux/amd64` and `linux/arm64` |
 | Container port | `5173/tcp` |
 | Persistent data | `/data`, writable by QWB for its authentication, monitoring, and library databases |
@@ -33,7 +33,7 @@ In `tools/.env`, set `QBITTORRENT_INSTANCE_URL`, `QBITTORRENT_API_TOKEN`, `BETTE
 The example Compose file reads `tools/.env` for QWB’s runtime configuration. Compose uses a separate `.env` at the project root for the image, host port, and host paths. [Example Compose file](https://github.com/jlm-n/qwb/blob/main/compose.example.yaml)
 
 ```dotenv
-QWB_IMAGE=ghcr.io/jlm-n/qwb:1.2.5
+QWB_IMAGE=ghcr.io/jlm-n/qwb:1.2.6
 QWB_HOST_BIND=127.0.0.1
 QWB_HOST_PORT=5173
 QWB_TVSHOWS_HOST_PATH=/srv/media/tvshows
@@ -65,7 +65,7 @@ With the default ports and origin, open `http://localhost:5173` from the Docker 
 | Unraid field | Value or example |
 | --- | --- |
 | Name | `QWB`, or the name used in your network configuration |
-| Repository | Defaults to `ghcr.io/jlm-n/qwb:latest`. To pin a release, enter a version such as `ghcr.io/jlm-n/qwb:1.2.5`. |
+| Repository | Defaults to `ghcr.io/jlm-n/qwb:latest`. To pin a release, enter a version such as `ghcr.io/jlm-n/qwb:1.2.6`. |
 | Network Type | `Bridge` for a published port, or a custom Docker network shared with the reverse proxy |
 | WebUI port | Keep the container port at `5173/tcp`. Choose an available host port, `5173` by default. |
 | Appdata | Defaults to `/mnt/user/appdata/qwb`, mounted at `/data` with read/write access. Reuse your existing path if QWB is already installed. |

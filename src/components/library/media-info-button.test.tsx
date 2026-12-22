@@ -36,3 +36,27 @@ test('generates a Dolby Vision plot for the file opened in MediaInfo', async () 
 	expect(new URL(String(url)).pathname).toBe('/api/library/v1/mediainfo/plot')
 	expect(JSON.parse(String(options?.body))).toEqual({ ...target, format: 'dv' })
 })
+
+test('opens the current saved report and updates it when refreshed', async () => {
+	const name = 'Fixture.mkv'
+	const target = { kind: 'file', root: 'movies', path: name } as const
+	const onSaved = vi.fn()
+	const request = vi
+		.fn<typeof fetch>()
+		.mockResolvedValueOnce(Response.json({ name, text: 'Previous report' }))
+		.mockResolvedValueOnce(Response.json({ name, text: 'Refreshed report', saved: true }))
+	vi.stubGlobal('fetch', request)
+
+	render(<MediaInfoButton target={target} fileName={name} onSaved={onSaved} />)
+	fireEvent.click(screen.getByRole('button', { name: `MediaInfo for ${name}` }))
+	const dialog = within(await screen.findByRole('dialog'))
+	await dialog.findByText('Previous report')
+	expect(onSaved).not.toHaveBeenCalled()
+	fireEvent.click(dialog.getByRole('button', { name: 'Refresh report' }))
+	await dialog.findByText('Refreshed report')
+	expect(onSaved).toHaveBeenCalledTimes(1)
+	expect(request.mock.calls.map(([, options]) => JSON.parse(String(options?.body)))).toEqual([
+		{ ...target, preferSaved: true },
+		{ ...target, preferSaved: false },
+	])
+})

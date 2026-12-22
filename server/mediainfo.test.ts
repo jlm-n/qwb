@@ -1,6 +1,6 @@
 // @vitest-environment node
 
-import { lstat, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -8,8 +8,10 @@ import { DatabaseSync } from 'node:sqlite'
 import { Readable } from 'node:stream'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { LibraryFilePage, LibraryStatus } from '../src/types/library-inventory.ts'
+import type { MediaTitleDetail } from '../src/types/library-media.ts'
 import type { MediaInfoRefreshStatus } from '../src/types/media-info.ts'
 import { createLibraryService } from './library-service.ts'
+import { legacyShowFolder } from './media-matching.ts'
 
 const hash = 'a'.repeat(40)
 const movie = 'Example Movie.2024.mkv'
@@ -48,7 +50,7 @@ beforeEach(async () => {
 			.run('movies', JSON.stringify([movies, '/movies', null]), `${root.dev}:${root.ino}`, date)
 		database
 			.prepare('INSERT INTO files (root, path, size, modified_at, identity, association, torrents) VALUES (?, ?, ?, ?, ?, ?, ?)')
-			.run('movies', movie, Number(file.size), date, `${file.dev}:${file.ino}`, 'unassociated', '[]')
+			.run('movies', movie, Number(file.size), date, '', 'unassociated', '[]')
 	} finally {
 		database.close()
 	}
@@ -108,7 +110,33 @@ function torrentFiles({ progress = 1, storage = '/downloads' } = {}) {
 
 it('runs MediaInfo against an indexed local file and labels the report with its file name', async () => {
 	const result = await probe({ kind: 'file', root: 'movies', path: movie })
-	expect(result).toEqual({ status: 200, result: { name: movie, text: `General\nComplete name : ${movie}\n${movieContents}` } })
+	expect(result).toEqual({
+		status: 200,
+		result: { name: movie, text: `General\nComplete name : ${movie}\n${movieContents}`, saved: true },
+	})
+})
+
+it('saves an on-demand report and tags for a regular indexed file, and invalidates them after a change', async () => {
+	const target = { kind: 'file', root: 'movies', path: movie }
+	const binary = join(env.PATH ?? '', 'mediainfo')
+	const video = JSON.stringify({ media: { track: [{ '@type': 'Video', Format: 'AV1' }] } })
+	await writeFile(
+		binary,
+		`#!/bin/sh\nif [ "$1" = "--Output=JSON" ]; then printf '%s' '${video}'; else printf '%s' 'A saved report'; fi\n`,
+		{
+			mode: 0o700,
+		}
+	)
+	expect(await probe(target)).toEqual({ status: 200, result: { name: movie, text: 'A saved report', saved: true } })
+	expect((await requestMediaInfo<LibraryFilePage>('/files?type=video', 'GET')).result?.files).toMatchObject([
+		{ path: movie, mediaInfo: { videoCodecs: ['AV1'] } },
+	])
+	await service?.close()
+	service = undefined
+	await rm(binary)
+	expect(await probe({ ...target, preferSaved: true })).toEqual({ status: 200, result: { name: movie, text: 'A saved report' } })
+	await writeFile(join(movies, movie), 'A changed file')
+	expect(await probe({ ...target, preferSaved: true })).toMatchObject({ status: 409 })
 })
 
 it('rejects paths outside the inventory and indexed files replaced by symlinks', async () => {
@@ -129,13 +157,55 @@ it('uses the current qBittorrent member index and configured storage mapping', a
 	const paths = torrentFiles()
 	expect(await probe({ kind: 'torrent', hash, index: 2 })).toEqual({
 		status: 200,
-		result: { name: 'Second.wav', text: `General\nComplete name : Second.wav\n${movieContents}` },
+		result: { name: 'Second.wav', text: `General\nComplete name : Second.wav\n${movieContents}`, saved: true },
 	})
 	expect(paths.map((url) => url.pathname + url.search)).toEqual([
 		`/client/api/v2/torrents/info?hashes=${hash}`,
 		`/client/api/v2/torrents/files?hash=${hash}`,
 	])
 	expect(await probe({ kind: 'torrent', hash, index: 1 })).toMatchObject({ status: 404 })
+})
+
+it('reuses a persisted torrent-only report until the mapped file fingerprint changes', async () => {
+	await mkdir(join(downloads, 'Pack'))
+	const path = join(downloads, 'Pack', 'Second.wav')
+	await writeFile(path, movieContents)
+	torrentFiles()
+	const target = { kind: 'torrent', hash, index: 2, preferSaved: true }
+	expect(await probe(target)).toMatchObject({ status: 200, result: { saved: true } })
+	await service?.close()
+	service = undefined
+	await rm(join(env.PATH ?? '', 'mediainfo'))
+	expect(await probe(target)).toEqual({
+		status: 200,
+		result: { name: 'Second.wav', text: `General\nComplete name : Second.wav\n${movieContents}` },
+	})
+	await writeFile(path, 'x'.repeat(movieContents.length))
+	await utimes(path, 1, 1)
+	expect(await probe(target)).toMatchObject({ status: 503 })
+})
+
+it('saves a torrent report against the indexed file at its verified current path', async () => {
+	vi.stubGlobal(
+		'fetch',
+		vi.fn((url: URL) => {
+			const path = `/movies/${movie}`
+			return Promise.resolve(
+				url.pathname.endsWith('/info')
+					? Response.json([{ hash, name: movie, save_path: '/movies', root_path: '', content_path: path }])
+					: Response.json([{ name: movie, size: movieContents.length, index: 0, progress: 1, priority: 1 }])
+			)
+		})
+	)
+	expect(await probe({ kind: 'torrent', hash, index: 0 })).toMatchObject({
+		status: 200,
+		result: { name: movie, saved: true },
+	})
+	await rm(join(env.PATH ?? '', 'mediainfo'))
+	expect(await probe({ kind: 'file', root: 'movies', path: movie, preferSaved: true })).toMatchObject({
+		status: 200,
+		result: { name: movie, text: expect.stringContaining(movieContents) },
+	})
 })
 
 it('rejects unfinished torrent files, unmapped paths and symlinked storage subfolders', async () => {
@@ -237,4 +307,75 @@ it('refreshes tags from compatible indexed files, persists them, and hides obsol
 	changed.prepare('UPDATE files SET modified_at = ? WHERE root = ? AND path = ?').run('2027-01-01T00:00:00.000Z', 'movies', movie)
 	changed.close()
 	expect((await files()).result?.files[0].mediaInfo).toBeUndefined()
+})
+
+it('limits a show, season, or episode MediaInfo refresh to its indexed video files', async () => {
+	const showKey = 'tvdb_67'
+	const title = 'Harbor Lights'
+	const tvshows = join(scratch, 'tvshows')
+	const paths = [`${title}/Harbor.Lights.S01E01.mkv`, `${title}/Harbor.Lights.S01E02.mkv`, `${title}/Harbor.Lights.S02E01.mkv`]
+	await mkdir(join(tvshows, title), { recursive: true })
+	const root = await lstat(tvshows, { bigint: true })
+	const database = new DatabaseSync(env.QWB_LIBRARY_DATABASE ?? '')
+	database
+		.prepare('INSERT INTO roots (id, configuration, identity, last_scan_at) VALUES (?, ?, ?, ?)')
+		.run('tvshows', JSON.stringify([tvshows, '/tvshows', null]), `${root.dev}:${root.ino}`, new Date().toISOString())
+	const insert = database.prepare(
+		'INSERT INTO files (root, path, size, modified_at, identity, association, torrents) VALUES (?, ?, ?, ?, ?, ?, ?)'
+	)
+	for (const path of paths) {
+		await writeFile(join(tvshows, path), movieContents)
+		const file = await lstat(join(tvshows, path), { bigint: true })
+		insert.run('tvshows', path, Number(file.size), file.mtime.toISOString(), '', 'unassociated', '[]')
+	}
+	await writeFile(join(tvshows, title, 'Harbor.Lights.S02E02.mkv'), movieContents)
+	const entry = legacyShowFolder(paths[0])
+	if (!entry) {
+		throw new Error('TV show fixture has no observed group.')
+	}
+	const match = {
+		metadata: { id: 67, title, year: null, slug: null, aliases: [] },
+		episodes: [
+			{ id: 101, season: 1, number: 1, title: 'The Departure', airDate: null },
+			{ id: 102, season: 1, number: 2, title: 'The Return', airDate: null },
+			{ id: 201, season: 2, number: 1, title: 'The Next Day', airDate: null },
+		],
+		checkedAt: Date.now(),
+		candidates: [],
+	}
+	database.prepare('INSERT INTO media_matches (entry_key, match_json) VALUES (?, ?)').run(entry.key, JSON.stringify(match))
+	database.close()
+	const mediaTags = { videoCodecs: ['H265'], hdr: [], audio: [], subtitles: [] }
+	const output = JSON.stringify({ media: { track: [{ '@type': 'Video', Format: 'HEVC' }] } })
+	await writeFile(join(env.PATH ?? '', 'mediainfo'), `#!/bin/sh\n[ "$1" = "--Output=JSON" ] || exit 1\nprintf '%s' '${output}'\n`, {
+		mode: 0o700,
+	})
+
+	const start = async (scope: object, total: number) => {
+		expect(await requestMediaInfo<LibraryStatus>('/refresh/mediainfo', 'POST', { showKey, ...scope })).toMatchObject({
+			status: 202,
+			result: { mediainfo: { running: true, root: 'tvshows', scope: { showKey, ...scope } } },
+		})
+		await vi.waitFor(async () => {
+			expect((await requestMediaInfo<MediaInfoRefreshStatus>('/mediainfo/refresh', 'GET')).result).toMatchObject({
+				running: false,
+				total,
+				processed: total,
+				skipped: 0,
+				failed: 0,
+				lastRefreshedAt: null,
+			})
+		})
+	}
+	const readTagged = async () => {
+		const detail = (await requestMediaInfo<MediaTitleDetail>(`/media/titles/${showKey}`, 'GET')).result
+		return detail?.files.filter((file) => file.mediaInfo).map(({ path, mediaInfo }) => ({ path, mediaInfo }))
+	}
+	await start({ episodeId: 102 }, 1)
+	expect(await readTagged()).toEqual([{ path: paths[1], mediaInfo: mediaTags }])
+	await start({ season: 1 }, 2)
+	expect(await readTagged()).toEqual(paths.slice(0, 2).map((path) => ({ path, mediaInfo: mediaTags })))
+	await start({}, 3)
+	expect(await readTagged()).toEqual(paths.map((path) => ({ path, mediaInfo: mediaTags })))
+	expect(await requestMediaInfo('/refresh/mediainfo', 'POST', { showKey, season: 3 })).toMatchObject({ status: 404 })
 })

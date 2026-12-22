@@ -1,13 +1,14 @@
 import { spawn } from 'node:child_process'
-import { constants } from 'node:fs'
+import { type BigIntStats, constants } from 'node:fs'
 import { type FileHandle, lstat, mkdtemp, open, realpath, rm, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, posix } from 'node:path'
 import type { LibraryRootId } from '../src/types/library-inventory.ts'
-import type { MediaInfoResult, MediaInfoTarget } from '../src/types/media-info.ts'
+import type { MediaInfoResult, MediaInfoTags, MediaInfoTarget } from '../src/types/media-info.ts'
 import { type LibraryRoot, type ObservedFile, type PathMapping, libraryScanLocation, mapTorrentPath } from './library-files.ts'
 import { isLibraryFolderPath } from './library-folder-path.ts'
 import { MediaCatalogError } from './media-catalog.ts'
+import type { MediaInfoIndexedFile, MediaInfoTorrentFile } from './mediainfo-refresh.ts'
 import { readMediaInfoTags } from './mediainfo-tags.ts'
 import { readTorrentMember } from './qbittorrent-inventory.ts'
 
@@ -22,6 +23,20 @@ const COMPLETE_NAME = /^(Complete name\s*: ).+$/m
 
 type IndexedFile = { root: LibraryRoot; rootIdentity: string; file: ObservedFile & { incomplete: number } }
 type ProbeFile = Pick<ObservedFile, 'path' | 'size'> & Partial<Pick<ObservedFile, 'identity' | 'modifiedAt'>>
+type ResolvedFile = {
+	root: Pick<LibraryRoot, 'localPath' | 'marker'>
+	file: ProbeFile
+	rootIdentity?: string
+	indexed?: MediaInfoIndexedFile
+}
+type ReportStorage = {
+	report(file: MediaInfoIndexedFile): string | undefined
+	save(file: MediaInfoIndexedFile, updates: { report: string; tags?: MediaInfoTags }): boolean
+	torrentReport(file: MediaInfoTorrentFile): string | undefined
+	saveTorrentReport(file: MediaInfoTorrentFile, report: string): boolean
+}
+type ReopenFile = () => Promise<FileHandle>
+type ProbeContext = { indexed?: MediaInfoIndexedFile; torrent?: MediaInfoTorrentFile; reopen: ReopenFile }
 
 function readSelection(body: unknown): MediaInfoTarget {
 	if (body && typeof body === 'object' && 'kind' in body) {
@@ -85,7 +100,7 @@ async function openFile(root: Pick<LibraryRoot, 'localPath' | 'marker'>, file: P
 		) {
 			throw changedFile()
 		}
-		return handle
+		return { handle, opened, location, path }
 	} catch (error) {
 		await handle?.close()
 		if (error instanceof MediaCatalogError) {
@@ -158,17 +173,23 @@ export function createMediaInfo({
 	apiKey,
 	mappings,
 	indexedFile,
+	currentIndexedFile,
+	indexedTorrentFile,
+	canReadTags,
 	binaryPath,
 }: {
 	target: URL
 	apiKey: string
 	mappings: (PathMapping & { marker?: string })[]
 	indexedFile: (root: LibraryRootId, path: string) => IndexedFile | undefined
+	currentIndexedFile: (root: LibraryRootId, path: string) => MediaInfoIndexedFile | undefined
+	indexedTorrentFile: (path: string) => Promise<MediaInfoIndexedFile | undefined>
+	canReadTags: (path: string) => boolean
 	binaryPath: string | undefined
 }) {
 	let active = 0
 
-	function resolveIndexedFile({ root, path }: Extract<MediaInfoTarget, { kind: 'file' }>) {
+	function resolveIndexedFile({ root, path }: Extract<MediaInfoTarget, { kind: 'file' }>): ResolvedFile {
 		const indexed = indexedFile(root, path)
 		if (!indexed) {
 			throw new MediaCatalogError(404, 'This file is no longer in the library inventory.')
@@ -176,14 +197,10 @@ export function createMediaInfo({
 		if (indexed.file.incomplete || INCOMPLETE_FILE.test(path)) {
 			throw new MediaCatalogError(409, 'Wait for this file to finish downloading before running MediaInfo.')
 		}
-		return indexed
+		return { ...indexed, indexed: currentIndexedFile(root, path) }
 	}
 
-	async function resolveTorrentFile({ hash, index }: Extract<MediaInfoTarget, { kind: 'torrent' }>): Promise<{
-		root: Pick<LibraryRoot, 'localPath' | 'marker'>
-		file: ProbeFile
-		rootIdentity?: string
-	}> {
+	async function resolveTorrentFile({ hash, index }: Extract<MediaInfoTarget, { kind: 'torrent' }>): Promise<ResolvedFile> {
 		const result = await readTorrentMember(target, apiKey, hash, index).catch(() => {
 			throw new MediaCatalogError(502, 'Could not load this file from qBittorrent.')
 		})
@@ -202,23 +219,52 @@ export function createMediaInfo({
 			throw new MediaCatalogError(404, 'The torrent file location has no path mapping on the QWB server.')
 		}
 		const root = { localPath: mapped.root, marker: mappings.find(({ localPath }) => localPath === mapped.root)?.marker }
-		return { root, file: { path: mapped.relativePath, size: member.size }, rootIdentity: undefined }
+		return {
+			root,
+			file: { path: mapped.relativePath, size: member.size },
+			indexed: await indexedTorrentFile(join(mapped.root, mapped.relativePath)),
+		}
 	}
 
-	async function withFile<Result>(body: unknown, run: (handle: FileHandle, name: string) => Promise<Result>): Promise<Result> {
+	function verifiedIndex(info: BigIntStats, indexed?: MediaInfoIndexedFile) {
+		if (!indexed) {
+			return undefined
+		}
+		if (
+			(!indexed.identity || `${info.dev}:${info.ino}` === indexed.identity) &&
+			Number(info.size) === indexed.size &&
+			info.mtime.toISOString() === indexed.modifiedAt
+		) {
+			return indexed
+		}
+	}
+
+	function sameContents(before: BigIntStats, after: BigIntStats) {
+		return before.dev === after.dev && before.ino === after.ino && before.mtimeNs === after.mtimeNs && before.size === after.size
+	}
+
+	async function withFile<Result>(
+		body: unknown,
+		run: (handle: FileHandle, name: string, context: ProbeContext) => Promise<Result>
+	): Promise<Result> {
 		const selection = readSelection(body)
 		if (active >= MAX_ACTIVE_PROBES) {
 			throw new MediaCatalogError(429, 'MediaInfo is busy. Try again when an analysis finishes.')
 		}
 		active++
 		try {
-			const { root, file, rootIdentity } =
+			const { root, file, rootIdentity, indexed } =
 				selection.kind === 'file' ? resolveIndexedFile(selection) : await resolveTorrentFile(selection)
-			const handle = await openFile(root, file, rootIdentity)
+			const { handle, opened, location, path } = await openFile(root, file, rootIdentity)
 			try {
-				const result = await run(handle, posix.basename(file.path))
-				const after = await handle.stat({ bigint: true })
-				if (Number(after.size) !== file.size || (file.modifiedAt && after.mtime.toISOString() !== file.modifiedAt)) {
+				const verified = verifiedIndex(opened, indexed)
+				const torrent =
+					selection.kind === 'torrent' && !verified
+						? { path, fingerprint: [location.rootIdentity, opened.dev, opened.ino, opened.size, opened.mtimeNs].join(':') }
+						: undefined
+				const reopen = async () => (await openFile(root, file, rootIdentity)).handle
+				const result = await run(handle, posix.basename(file.path), { indexed: verified, torrent, reopen })
+				if (!sameContents(opened, await handle.stat({ bigint: true }))) {
 					throw changedFile()
 				}
 				return result
@@ -230,13 +276,60 @@ export function createMediaInfo({
 		}
 	}
 
+	async function readReportTags(path: string, original: FileHandle, reopen: ReopenFile) {
+		// Inherited descriptors may share a cursor with the text probe. Start the JSON probe with a fresh verified handle.
+		const handle = await reopen()
+		try {
+			const [before, reopened] = await Promise.all([original.stat({ bigint: true }), handle.stat({ bigint: true })])
+			if (!sameContents(before, reopened)) {
+				throw changedFile()
+			}
+			return await mediaInfoOutput(handle, path, binaryPath, true)
+				.then(readMediaInfoTags)
+				.catch(() => undefined)
+		} finally {
+			await handle.close()
+		}
+	}
+
+	function savedReport(store: ReportStorage, { indexed, torrent }: ProbeContext) {
+		if (indexed) {
+			return store.report(indexed)
+		}
+		return torrent ? store.torrentReport(torrent) : undefined
+	}
+
+	function saveReport(
+		store: ReportStorage,
+		updates: { indexed?: MediaInfoIndexedFile; torrent?: MediaInfoTorrentFile; report: string; tags?: MediaInfoTags }
+	) {
+		if (updates.indexed) {
+			return store.save(updates.indexed, updates)
+		}
+		return updates.torrent ? store.saveTorrentReport(updates.torrent, updates.report) : false
+	}
+
 	return {
 		withFile,
-		probe(body: unknown): Promise<MediaInfoResult> {
-			return withFile(body, async (handle, name) => {
-				const text = await withMediaInput(name, (path) => mediaInfoOutput(handle, path, binaryPath, false))
-				return { name, text: text.replace(COMPLETE_NAME, (_, label: string) => label + name) }
+		async probe(body: unknown, store: ReportStorage): Promise<MediaInfoResult> {
+			const preferSaved = body && typeof body === 'object' && 'preferSaved' in body && body.preferSaved === true
+			const { response, updates } = await withFile(body, async (handle, name, context) => {
+				const { indexed, torrent, reopen } = context
+				const saved = preferSaved ? savedReport(store, context) : undefined
+				if (saved) {
+					return { response: { name, text: saved }, updates: undefined }
+				}
+				return withMediaInput(name, async (path) => {
+					const output = await mediaInfoOutput(handle, path, binaryPath, false)
+					const text = output.replace(COMPLETE_NAME, (_, label: string) => label + name)
+					const tags = indexed && canReadTags(indexed.path) ? await readReportTags(path, handle, reopen) : undefined
+					return { response: { name, text }, updates: { indexed, torrent, report: text, tags } }
+				})
 			})
+			if (updates && saveReport(store, updates)) {
+				return { ...response, saved: true }
+			}
+			return response
 		},
 		tags(target: Extract<MediaInfoTarget, { kind: 'file' }>) {
 			return withFile(target, async (handle, name) => {

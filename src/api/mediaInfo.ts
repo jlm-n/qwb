@@ -18,13 +18,13 @@ async function requestMediaInfo(path: string, value: object, signal: AbortSignal
 	return result
 }
 
-export async function readMediaInfo(target: MediaInfoTarget, signal: AbortSignal): Promise<MediaInfoResult> {
+export async function readMediaInfo(target: MediaInfoTarget, signal: AbortSignal, preferSaved = true): Promise<MediaInfoResult> {
 	const fallback = 'Could not read MediaInfo for this file.'
-	const result = await requestMediaInfo('', target, signal, fallback)
+	const result = await requestMediaInfo('', { ...target, preferSaved }, signal, fallback)
 	if (typeof result.text !== 'string') {
 		throw new Error(fallback)
 	}
-	return { name: result.name, text: result.text }
+	return { name: result.name, text: result.text, saved: result.saved === true ? true : undefined }
 }
 
 export async function readMediaHdrPlot(

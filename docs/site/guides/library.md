@@ -74,7 +74,9 @@ In **Watchlist → TV shows**, choose **Add TV show**, search TVDB, and add the 
 
 Choose **MediaInfo** beside a compatible file in **Files**, in movie or episode details, or in **Torrents → Content** for a completed file. The report lists video, audio, and subtitle streams along with their properties.
 
-**Refresh → Scan MediaInfo** analyzes videos already in the inventory and stores their codec, audio and subtitle languages, and HDR format. QWB reuses saved results for unchanged files and probes a file again when its identity or version changes. The progress bar shows how many files were processed, skipped, or failed.
+QWB saves on-demand reports against the current file. Reopening the report reuses it while the file remains unchanged. Use **Refresh report** to generate a new report and update the saved one.
+
+**Refresh → Scan MediaInfo** analyzes videos already in the inventory and stores their codec, audio and subtitle languages, and HDR format. In a TV show, use **Scan MediaInfo** from the show actions, a season header, or an episode’s **Files** drawer to analyze only those indexed files. The progress bar shows how many files were processed, skipped, or failed. The Library-wide scan skips unchanged files with saved tags.
 
 In a file's report, use **Dolby Vision plot** or **HDR10+ plot** to graph dynamic brightness metadata. For static HDR10, see the MediaInfo report. The Docker image includes MediaInfo, FFmpeg, and the HDR tools. For local setup, see [Installation](./install.md).
 

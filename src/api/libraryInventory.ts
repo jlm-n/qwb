@@ -10,12 +10,20 @@ import type {
 	LibraryRefreshSource,
 	LibraryStatus,
 } from '@/types/library-inventory'
+import type { MediaInfoShowScope } from '@/types/media-info'
 
 export type LibraryFileFilter = LibraryFileFilters['association']
 
-async function request(path: string, method: 'GET' | 'POST', signal: AbortSignal): Promise<unknown> {
+async function request(path: string, method: 'GET' | 'POST', signal: AbortSignal, body?: MediaInfoShowScope): Promise<unknown> {
 	const url = new URL(`api/library/v1/${path}`, document.baseURI)
-	const response = await qwbFetch(url, { method, signal, credentials: 'same-origin', cache: 'no-store' })
+	const response = await qwbFetch(url, {
+		method,
+		signal,
+		credentials: 'same-origin',
+		cache: 'no-store',
+		headers: body ? { 'Content-Type': 'application/json' } : undefined,
+		body: body ? JSON.stringify(body) : undefined,
+	})
 	const data = response.headers.get('content-type')?.includes('application/json') ? await response.json() : null
 	if (!(response.ok && data)) {
 		throw new Error(typeof data?.error === 'string' ? data.error : 'The library service is unavailable.')
@@ -23,8 +31,8 @@ async function request(path: string, method: 'GET' | 'POST', signal: AbortSignal
 	return data
 }
 
-async function readStatus(path: string, method: 'GET' | 'POST', signal: AbortSignal): Promise<LibraryStatus> {
-	const status = (await request(path, method, signal)) as Partial<LibraryStatus> | null
+async function readStatus(path: string, method: 'GET' | 'POST', signal: AbortSignal, body?: MediaInfoShowScope): Promise<LibraryStatus> {
+	const status = (await request(path, method, signal, body)) as Partial<LibraryStatus> | null
 	if (
 		typeof status?.scanning !== 'boolean' ||
 		!Array.isArray(status.roots) ||
@@ -39,8 +47,8 @@ export function getLibraryStatus(signal: AbortSignal): Promise<LibraryStatus> {
 	return readStatus('status', 'GET', signal)
 }
 
-export function startLibraryRefresh(source: LibraryRefreshSource, signal: AbortSignal): Promise<LibraryStatus> {
-	return readStatus(libraryRefreshPath(source), 'POST', signal)
+export function startLibraryRefresh(source: LibraryRefreshSource, signal: AbortSignal, scope?: MediaInfoShowScope): Promise<LibraryStatus> {
+	return readStatus(libraryRefreshPath(source), 'POST', signal, scope)
 }
 
 export async function getLibraryFiles(

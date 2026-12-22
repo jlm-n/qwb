@@ -76,7 +76,7 @@ COPY src/components/torrentTable/normalizeTorrentName.ts src/components/torrentT
 COPY tools/dev-proxy.js ./tools/
 COPY --chmod=755 tools/docker-entrypoint.sh /usr/local/bin/qwb-entrypoint
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core mediainfo util-linux \
+    && apt-get install -y --no-install-recommends attr ffmpeg fonts-dejavu-core mediainfo util-linux \
     && rm -rf /var/lib/apt/lists/* \
     && install -d -m 0700 -o node -g node /data
 
@@ -85,6 +85,7 @@ RUN --network=none --mount=type=tmpfs,target=/data <<'SMOKE_TEST'
 set -eu
 mediainfo --Version >/dev/null
 ffmpeg -version >/dev/null
+getfattr --version >/dev/null
 dovi_tool --version >/dev/null
 hdr10plus_tool --version >/dev/null
 export QWB_LIBRARY_ENABLED=1 QWB_LIBRARY_SCAN_INTERVAL_SECONDS=0 QWB_MCP_HTTP_TOKEN=smoke-mcp-token

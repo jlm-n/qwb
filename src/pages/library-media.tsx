@@ -5,13 +5,18 @@ import { FolderDeleteDialog, folderLocation } from '@/components/library/FolderD
 import { LibraryTablePage, useLibraryCapabilities, useLibraryRefreshes } from '@/components/library/LibraryLayout'
 import { MediaDetailsHeader } from '@/components/library/MediaDetailsHeader'
 import { MediaFileTags } from '@/components/library/MediaFileTags'
+import { MediaInfoButton } from '@/components/library/MediaInfoButton'
 import { MediaMatchDialog, MediaMatchSaveNotice } from '@/components/library/MediaMatchDialog'
 import { MediaPoster } from '@/components/library/MediaPoster'
 import { type MediaColumn, MediaTable } from '@/components/library/MediaTable'
 import { MediaTitleMenu } from '@/components/library/MediaTitleMenu'
 import { PreferredMediaFolder } from '@/components/library/PreferredMediaFolder'
+import {
+	ScopedMediaInfoProgress,
+	type ScopedMediaInfoRefresh,
+	useScopedMediaInfoRefresh,
+} from '@/components/library/ScopedMediaInfoRefresh'
 import { SeasonEpisodeTables } from '@/components/library/SeasonEpisodeTables'
-import { MediaInfoButton } from '@/components/library/MediaInfoButton'
 import { TrackerSearchButton } from '@/components/library/TrackerSearchButton'
 import { FileAssociation } from '@/components/library/folderTreeCells'
 import { localDateKey } from '@/components/library/mediaDates'
@@ -196,7 +201,7 @@ const fileColumns: MediaColumn<LibraryFile>[] = [
 	},
 ]
 
-function MovieFiles({ detail, canSearch, onFilesDeleted }: { detail: MediaTitleDetail; canSearch: boolean; onFilesDeleted: () => void }) {
+function MovieFiles({ detail, canSearch, onFilesChanged }: { detail: MediaTitleDetail; canSearch: boolean; onFilesChanged: () => void }) {
 	const [fileToDelete, setFileToDelete] = useState<LibraryFile>()
 	const columns: MediaColumn<LibraryFile>[] = [
 		...fileColumns,
@@ -208,7 +213,11 @@ function MovieFiles({ detail, canSearch, onFilesDeleted }: { detail: MediaTitleD
 					{canSearch && (
 						<TrackerSearchButton target={{ kind: 'file', root: file.root, path: file.path }} label={folderLocation(file)} />
 					)}
-					<MediaInfoButton target={{ kind: 'file', root: file.root, path: file.path }} fileName={file.path.slice(file.path.lastIndexOf('/') + 1)} />
+					<MediaInfoButton
+						target={{ kind: 'file', root: file.root, path: file.path }}
+						fileName={file.path.slice(file.path.lastIndexOf('/') + 1)}
+						onSaved={onFilesChanged}
+					/>
 					<Button
 						size="sm"
 						color="danger"
@@ -242,7 +251,7 @@ function MovieFiles({ detail, canSearch, onFilesDeleted }: { detail: MediaTitleD
 					onClose={() => setFileToDelete(undefined)}
 					onDeleted={(deleted) => {
 						if (deleted > 0) {
-							onFilesDeleted()
+							onFilesChanged()
 						}
 					}}
 				/>
@@ -416,11 +425,13 @@ type TitleAction = {
 	href?: string
 	onPress?: () => void
 	pending?: boolean
+	disabled?: boolean
 	danger?: boolean
 }
 
 function TitleActionButtons({ actions, menuLabel }: { actions: TitleAction[]; menuLabel: string }) {
-	const disabledKeys = actions.filter((action) => action.pending).map((action) => action.key)
+	const disabledKeys = actions.filter((action) => action.pending || action.disabled).map((action) => action.key)
+	const pending = actions.some((action) => action.pending)
 
 	return (
 		<>
@@ -444,6 +455,7 @@ function TitleActionButtons({ actions, menuLabel }: { actions: TitleAction[]; me
 							variant={action.danger ? 'light' : 'flat'}
 							onPress={action.onPress}
 							isLoading={action.pending}
+							isDisabled={action.disabled}
 						>
 							{action.label}
 						</Button>
@@ -457,11 +469,7 @@ function TitleActionButtons({ actions, menuLabel }: { actions: TitleAction[]; me
 						variant="flat"
 						className="min-h-11 sm:hidden"
 						endContent={
-							disabledKeys.length > 0 ? (
-								<Spinner size="sm" aria-label="Refreshing" />
-							) : (
-								<IconChevronDown aria-hidden={true} size={16} />
-							)
+							pending ? <Spinner size="sm" aria-label="Refreshing" /> : <IconChevronDown aria-hidden={true} size={16} />
 						}
 					>
 						Actions
@@ -506,29 +514,25 @@ function TitleRefreshFeedback({ refresh, message }: { refresh: ReturnType<typeof
 	)
 }
 
-function MediaTitleActions({
-	title,
-	canMatch,
-	canSearch,
-	onChanged,
-	onSetFolder,
-	onMetadataRefreshed,
-	onMatch,
-	onDelete,
-}: {
+interface MediaTitleActionProps {
 	title: MediaTitle
 	canMatch: boolean
 	canSearch: boolean
+	mediaInfo?: ScopedMediaInfoRefresh
 	onChanged: () => void
 	onSetFolder?: () => void
 	onMetadataRefreshed: () => void
 	onMatch: () => void
 	onDelete: () => void
-}) {
+}
+
+function useTitleActions(
+	{ title, canMatch, mediaInfo, onChanged, onSetFolder, onMetadataRefreshed, onMatch, onDelete }: MediaTitleActionProps,
+	scanPending: boolean
+) {
 	const files = useTitleRefresh(title.key, 'filesystem', onChanged)
 	const metadata = useTitleRefresh(title.key, 'metadata', onMetadataRefreshed)
 	const href = providerUrl(title)
-	const kindLabel = title.kind === 'movie' ? 'Movie' : 'TV show'
 
 	const actions: TitleAction[] = []
 	if (href) {
@@ -536,6 +540,15 @@ function MediaTitleActions({
 	}
 	if (title.folder || title.preferredFolder || title.observedFolders?.some(Boolean)) {
 		actions.push({ key: 'files', label: `Refresh ${title.kind} files`, onPress: files.run, pending: files.pending })
+	}
+	if (mediaInfo) {
+		actions.push({
+			key: 'mediainfo',
+			label: 'Scan MediaInfo',
+			onPress: () => mediaInfo.start({ showKey: title.key }, title.title),
+			pending: scanPending,
+			disabled: mediaInfo.pending,
+		})
 	}
 	if (onSetFolder) {
 		actions.push({ key: 'download-folder', label: 'Set download folder', onPress: onSetFolder })
@@ -547,7 +560,15 @@ function MediaTitleActions({
 		actions.push({ key: 'match', label: title.metadata ? 'Change match' : 'Match title', onPress: onMatch })
 	}
 	actions.push({ key: 'delete', label: `Delete ${title.kind}`, onPress: onDelete, danger: true })
+	return { actions, files, href, metadata }
+}
 
+function MediaTitleActions(props: MediaTitleActionProps) {
+	const { title, canSearch, mediaInfo } = props
+	const job = mediaInfo?.job
+	const showJob = job?.scope.season === undefined && job?.scope.episodeId === undefined ? job : undefined
+	const { actions, files, href, metadata } = useTitleActions(props, Boolean(showJob && mediaInfo?.pending))
+	const kindLabel = title.kind === 'movie' ? 'Movie' : 'TV show'
 	return (
 		<>
 			{!href && <MetadataMatchStatus status={title.matchStatus} />}
@@ -563,6 +584,11 @@ function MediaTitleActions({
 				/>
 			)}
 			<TitleActionButtons actions={actions} menuLabel={`${kindLabel} actions`} />
+			{showJob && (
+				<div className="basis-full">
+					<ScopedMediaInfoProgress job={showJob} />
+				</div>
+			)}
 			<TitleRefreshFeedback refresh={files} message={`${kindLabel} files refreshed.`} />
 			<TitleRefreshFeedback refresh={metadata} message="Metadata refreshed." />
 		</>
@@ -596,6 +622,7 @@ function TitleContent({
 	const [folderOpen, setFolderOpen] = useState<boolean>()
 	const [metadataRevision, setMetadataRevision] = useState(0)
 	const { title } = detail
+	const mediaInfo = useScopedMediaInfoRefresh(onChanged)
 	const { saveState, save } = useMediaMatch((next) => {
 		setMatchOpen(false)
 		onMatched(next)
@@ -611,6 +638,7 @@ function TitleContent({
 					title={title}
 					canMatch={canMatch}
 					canSearch={canSearch}
+					mediaInfo={title.kind === 'show' ? mediaInfo : undefined}
 					onChanged={onChanged}
 					onSetFolder={title.kind === 'show' && title.metadata ? () => setFolderOpen(true) : undefined}
 					onMetadataRefreshed={() => {
@@ -630,9 +658,15 @@ function TitleContent({
 			)}
 			<TrackerAvailability available={canSearch} />
 			{title.kind === 'show' ? (
-				<SeasonEpisodeTables detail={detail} canSearch={canSearch} onFilesDeleted={onChanged} />
+				<SeasonEpisodeTables
+					detail={detail}
+					canSearch={canSearch}
+					mediaInfo={mediaInfo}
+					onFilesDeleted={onChanged}
+					onMediaInfoSaved={onChanged}
+				/>
 			) : (
-				<MovieFiles detail={detail} canSearch={canSearch} onFilesDeleted={onChanged} />
+				<MovieFiles detail={detail} canSearch={canSearch} onFilesChanged={onChanged} />
 			)}
 			{matchOpen && (
 				<MediaMatchDialog

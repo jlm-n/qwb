@@ -6,7 +6,9 @@ import { compileSearch } from '../src/lib/search.ts'
 import type { LibraryFolderDeleteResult, LibraryFolderRef, LibraryShowDeleteResult } from '../src/types/library-folder-actions.ts'
 import type { LibraryFile, LibraryRootId, LibraryScanProgress, LibraryStatus, LibraryTorrentLink } from '../src/types/library-inventory.ts'
 import type { MediaTitle, MediaTitleDetail, ShowFilesystemRefreshResult } from '../src/types/library-media.ts'
+import type { MediaInfoShowScope } from '../src/types/media-info.ts'
 import type { MonitoringUnassociated } from '../src/types/monitoring.ts'
+import type { StoragePreview } from '../src/types/storage-preview.ts'
 import type { TorrentAddPlan } from './cross-seed-add.ts'
 import { createHdrPlot } from './hdr-plot.ts'
 import { type InventorySearchRef, createLibraryAcquisition } from './library-acquisition.ts'
@@ -28,6 +30,7 @@ import {
 	type RootSnapshot,
 	inspectMappedPath,
 	isUnreadablePath,
+	libraryScanLocation,
 	mapTorrentPath,
 	reconcileFiles,
 	scanLibrarySubfolders,
@@ -54,6 +57,9 @@ import { createMediaInfo } from './mediainfo.ts'
 import { createQbittorrentAcquisition } from './qbittorrent-acquisition.ts'
 import { type TorrentInventory, readTorrentDestinationInventory, readTorrentInventory } from './qbittorrent-inventory.ts'
 import { createShowRelocation } from './show-relocation.ts'
+import { type UnraidPreviewEntry, createUnraidPreviewResolver } from './storage-preview-unraid.ts'
+import { type PreviewFile, type PreviewVolume, planStoragePreview } from './storage-preview.ts'
+import { readStoragePreviewVolumes, storagePreviewVolumeReader } from './storage-preview-volumes.ts'
 import { createTrackerSearch } from './tracker-search.ts'
 
 interface LibraryConfig {
@@ -382,6 +388,7 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 	const cachedFileColumns = 'root, path, size, modified_at AS modifiedAt, identity, association, torrents, stale, incomplete'
 	const rootFiles = database.prepare(`SELECT ${cachedFileColumns} FROM (${ACTIVE_LIBRARY_FILES}) WHERE root = ?`)
 	const cachedFiles = database.prepare(`SELECT ${cachedFileColumns} FROM (${ACTIVE_LIBRARY_FILES}) ORDER BY root, path`)
+	const storagePreviewFiles = database.prepare(`SELECT ${cachedFileColumns} FROM (${ACTIVE_LIBRARY_FILES}) WHERE torrents != '[]'`)
 	const selectUnassociatedTotals = database.prepare(`
 		SELECT COALESCE(SUM(size), 0) AS bytes, COUNT(*) AS fileCount FROM (
 			SELECT f.size FROM roots r JOIN inventory_files f ON f.root=r.id AND f.generation=r.generation
@@ -489,11 +496,38 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 		return selectIndexedFile.get(root, path) as StoredFile | undefined
 	}
 
+	function currentMediaInfoFile(root: LibraryRootId, path: string): MediaInfoIndexedFile | undefined {
+		const file = findIndexedFile(root, path)
+		const snapshot = rootSelect.get(root) as StoredRoot | undefined
+		return file && snapshot && !file.stale && !file.incomplete ? { ...file, rootIdentity: snapshot.identity } : undefined
+	}
+
+	async function indexedTorrentMediaInfoFile(path: string) {
+		const candidates = config.roots.flatMap((root) => {
+			const indexedPath = relative(root.localPath, path).split(sep).join('/')
+			if (!(indexedPath && isLibraryFolderPath(indexedPath))) {
+				return []
+			}
+			const file = currentMediaInfoFile(root.id, indexedPath)
+			return file ? [{ root, file }] : []
+		})
+		const candidate = candidates.length === 1 ? candidates[0] : undefined
+		if (candidate) {
+			const location = await libraryScanLocation(candidate.root).catch(() => undefined)
+			if (location?.rootIdentity === candidate.file.rootIdentity) {
+				return candidate.file
+			}
+		}
+	}
+
 	const mediaInfo = createMediaInfo({
 		target,
 		apiKey,
 		mappings: config.mappings,
 		binaryPath: env.PATH ?? process.env.PATH,
+		currentIndexedFile: currentMediaInfoFile,
+		indexedTorrentFile: indexedTorrentMediaInfoFile,
+		canReadTags: (path) => MEDIAINFO_VIDEO_SUFFIX.test(path),
 		indexedFile(root, path) {
 			const mapping = config.roots.find(({ id }) => id === root)
 			const snapshot = rootSelect.get(root) as StoredRoot | undefined
@@ -509,11 +543,7 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 				MEDIAINFO_VIDEO_SUFFIX.test(path)
 			)
 		},
-		currentFile({ root, path }) {
-			const file = findIndexedFile(root, path)
-			const snapshot = rootSelect.get(root) as StoredRoot | undefined
-			return file && snapshot && !file.stale && !file.incomplete ? { ...file, rootIdentity: snapshot.identity } : undefined
-		},
+		currentFile: ({ root, path }) => currentMediaInfoFile(root, path),
 		probe: mediaInfo.tags,
 	})
 	const indexedFileIdentities = new WeakMap<LibraryFile, MediaInfoIndexedFile>()
@@ -688,6 +718,165 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 				tvdb: catalog.refreshStatus('tvdb'),
 			},
 		}
+	}
+
+	const storageVolumes = (() => {
+		try {
+			const volumes = readStoragePreviewVolumes(env.QWB_STORAGE_PREVIEW_VOLUMES)
+			const unraidSources = volumes.flatMap(({ id, path, unraidDevice }) => (unraidDevice ? [{ id, path, unraidDevice }] : []))
+			const overlapsSharedRoot = volumes.some(
+				({ torrentPath: path }) =>
+					path &&
+					config.roots.some(
+						({ torrentPath: prefix }) =>
+							prefix === '/' || path === prefix || path.startsWith(`${prefix}/`) || prefix.startsWith(`${path}/`)
+					)
+			)
+			if (unraidSources.length > 0 && overlapsSharedRoot) {
+				throw new Error('Unraid storage preview cannot assign a shared library prefix to a direct volume.')
+			}
+			return {
+				error: false,
+				unraidSources,
+				read:
+					volumes.some(({ role }) => role === 'source') && volumes.some(({ role }) => role === 'target')
+						? storagePreviewVolumeReader(volumes)
+						: null,
+			}
+		} catch {
+			return { error: true, read: null, unraidSources: [] }
+		}
+	})()
+	const storagePathMappings = [...config.mappings].sort((a, b) => b.torrentPath.length - a.torrentPath.length)
+	const locateUnraidFiles = createUnraidPreviewResolver(env.PATH ?? process.env.PATH)
+
+	function mappedStorageEvidence(members: TorrentInventory['members']): PreviewFile[] {
+		if (filesystem.mappedFiles.length === 0) {
+			return []
+		}
+		const mappedFiles = new Map(filesystem.mappedFiles)
+		return members.flatMap(({ path, hash, name, index, size, progress, priority }) => {
+			const mapping = mapTorrentPath(path, storagePathMappings)
+			const observation = mapping && mappedFiles.get(resolve(mapping.root, mapping.relativePath))
+			if (!(observation?.identity && observation.size === size)) {
+				return []
+			}
+			return [
+				{
+					torrentPath: path,
+					identity: observation.identity,
+					size,
+					// These cached hardlink observations have no per-path refresh timestamp.
+					stale: true,
+					incomplete: progress !== 1,
+					torrents: [{ hash, name, index, progress, priority, evidence: 'path' }],
+				},
+			]
+		})
+	}
+
+	function previewFileEvidence(members: TorrentInventory['members']) {
+		const files: PreviewFile[] = []
+		const unraidEntries: UnraidPreviewEntry[] = []
+		if (!linksValid) {
+			return { files, unraidEntries }
+		}
+		const membersByPath = storageVolumes.unraidSources.length > 0 ? new Set(members.map(({ path }) => path)) : undefined
+		const roots = new Map(config.roots.map((root) => [root.id, { root, stale: rootRefreshStatus(root.id).stale }]))
+		for (const row of storagePreviewFiles.all() as unknown as StoredFile[]) {
+			const entry = roots.get(row.root)
+			if (!(entry && row.path && isLibraryFolderPath(row.path))) {
+				continue
+			}
+			const file = cachedFile(row, entry.stale, true)
+			const torrentPath = posix.join(entry.root.torrentPath, row.path)
+			files.push({
+				torrentPath,
+				identity: row.identity,
+				size: row.size,
+				stale: file.stale,
+				incomplete: row.incomplete === 1,
+				torrents: file.torrents,
+			})
+			if (membersByPath?.has(torrentPath)) {
+				unraidEntries.push({
+					torrentPath,
+					localPath: resolve(entry.root.localPath, row.path),
+					share: row.root,
+					relativePath: row.path,
+					size: row.size,
+				})
+			}
+		}
+		return { files: files.concat(mappedStorageEvidence(members)), unraidEntries }
+	}
+
+	function inventoryWithPendingStorageMembers(inventory: TorrentInventory | null): TorrentInventory | null {
+		if (!inventory || addedSinceTorrentRefresh.length === 0) {
+			return inventory
+		}
+		const known = new Set(inventory.members.map(({ hash }) => hash.toLowerCase()))
+		return {
+			...inventory,
+			complete: false,
+			members: [...inventory.members, ...addedSinceTorrentRefresh.filter(({ hash }) => !known.has(hash.toLowerCase()))],
+		}
+	}
+
+	async function checkUnraidStorage(volumes: PreviewVolume[], entries: UnraidPreviewEntry[]) {
+		if (storageVolumes.unraidSources.length === 0) {
+			return undefined
+		}
+		const available = new Set(volumes.filter(({ capacityId }) => capacityId !== null).map(({ id }) => id))
+		const sources = storageVolumes.unraidSources.filter(({ id }) => available.has(id))
+		if (sources.length === 0) {
+			return { locations: undefined, coverage: { checkedPaths: 0, totalPaths: entries.length, complete: false } }
+		}
+		const physical = await locateUnraidFiles(entries, sources)
+		const allSourcesAvailable = sources.length === storageVolumes.unraidSources.length
+		const locations = allSourcesAvailable
+			? physical.locations
+			: new Map([...physical.locations].map(([path, location]) => [path, { ...location, verified: false }]))
+		return {
+			locations,
+			coverage: {
+				checkedPaths: physical.checkedPaths,
+				totalPaths: physical.totalPaths,
+				complete: physical.complete && allSourcesAvailable,
+			},
+		}
+	}
+
+	async function storagePreview(): Promise<StoragePreview> {
+		const read = storageVolumes.read
+		if (!read) {
+			return {
+				status: storageVolumes.error ? 'configuration-error' : 'unconfigured',
+				inventory: { torrentsAt: torrents.lastRefreshedAt, filesystemAt: filesystem.lastRefreshedAt },
+				volumes: [],
+				totals: { reclaimableBytes: 0, blockedBytes: 0, unknownBytes: 0 },
+				items: [],
+			}
+		}
+		const volumes = await read()
+		const torrentSnapshot = torrents
+		const filesystemAt = filesystem.lastRefreshedAt
+		const previewInventory = inventoryWithPendingStorageMembers(torrentSnapshot.inventory)
+		const evidence = previewInventory ? previewFileEvidence(previewInventory.members) : { files: [], unraidEntries: [] }
+		const physical = previewInventory ? await checkUnraidStorage(volumes, evidence.unraidEntries) : undefined
+		const result = planStoragePreview({
+			volumes,
+			inventory: previewInventory,
+			torrentsAt: torrentSnapshot.lastRefreshedAt,
+			filesystemAt,
+			torrentsStale: refreshStatus(torrentSnapshot, false, TORRENTS_MAX_AGE).stale,
+			files: evidence.files,
+			unraidLocations: physical?.locations,
+		})
+		if (physical) {
+			result.unraid = physical.coverage
+		}
+		return result
 	}
 
 	function updateCatalog(refreshMetadata = false, removedTorrentHashes?: ReadonlySet<string>) {
@@ -1432,7 +1621,7 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 
 	async function sendMediaInfo(request: IncomingMessage, response: ServerResponse) {
 		try {
-			return sendJson(response, 200, await mediaInfo.probe(await readJsonBody(request)))
+			return sendJson(response, 200, await mediaInfo.probe(await readJsonBody(request), mediaInfoRefresh))
 		} catch (error) {
 			if (error instanceof MediaCatalogError) {
 				return sendJson(response, error.status, { error: error.message })
@@ -1464,10 +1653,33 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 		}
 	}
 
+	function mediaInfoShowFiles({ showKey, season, episodeId }: MediaInfoShowScope) {
+		const { title, files, episodes } = catalog.detail(showKey)
+		if (title.kind !== 'show') {
+			throw new MediaCatalogError(404, 'Could not find this TV show.')
+		}
+		const selectedEpisodes = episodes.filter(
+			(episode) => (season === undefined || episode.season === season) && (episodeId === undefined || episode.id === episodeId)
+		)
+		const narrowerScope = season !== undefined || episodeId !== undefined
+		if (narrowerScope && selectedEpisodes.length === 0) {
+			throw new MediaCatalogError(404, 'Could not find this season or episode.')
+		}
+		const selected = narrowerScope ? selectedEpisodes.flatMap((episode) => episode.files) : files
+		return [...new Set(selected.map(({ path }) => path))].flatMap((path) => {
+			const file = currentMediaInfoFile('tvshows', path)
+			return file && file.size > 0 && MEDIAINFO_VIDEO_SUFFIX.test(path) ? [file] : []
+		})
+	}
+
 	async function sendMediaInfoRefresh(request: IncomingMessage, response: ServerResponse) {
 		try {
-			const root = readMediaInfoRefreshScope(await readJsonBody(request, { allowEmpty: true }))
-			mediaInfoRefresh.start(root)
+			const scope = readMediaInfoRefreshScope(await readJsonBody(request, { allowEmpty: true }))
+			if (scope && typeof scope === 'object') {
+				mediaInfoRefresh.start('tvshows', { scope, files: mediaInfoShowFiles(scope) })
+			} else {
+				mediaInfoRefresh.start(scope)
+			}
 			return sendJson(response, 202, currentStatus())
 		} catch (error) {
 			if (error instanceof MediaCatalogError) {
@@ -1618,6 +1830,8 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 					return sendInventoryFolderChildren(url.searchParams, response)
 				case 'GET /status':
 					return sendJson(response, 200, currentStatus())
+				case 'GET /storage/preview':
+					return storagePreview().then((preview) => sendJson(response, 200, preview))
 				case 'POST /scans': {
 					startScan('combined', 'manual')
 					return sendJson(response, 202, currentStatus())
