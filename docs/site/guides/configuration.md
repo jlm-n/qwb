@@ -1,6 +1,14 @@
 # Configure QWB
 
-For a local installation, copy the example environment file to `tools/.env`. Docker Compose passes this file to the container by default. In Unraid, add the settings as container variables. Restart QWB after changing its local configuration. If you change a variable supplied by Docker, recreate the container. [Example environment file](https://github.com/jlm-n/qwb/blob/main/tools/.env.sample) · [Installation guide](./install.md)
+For a local installation, copy the example environment file to `tools/.env`. Docker Compose passes this file to the container by default. You can also put your server settings in `qwb.conf` alongside the SQLite databases. [Example environment file](https://github.com/jlm-n/qwb/blob/main/tools/.env.sample) · [Installation guide](./install.md)
+
+## Configuration file
+
+QWB reads `/data/qwb.conf` in Docker and `.qwb-library/qwb.conf` in a local checkout when using the default database paths. If you set a database path before startup, QWB looks beside the first configured database in this order: library, authentication, monitoring. To select a different file, set the environment variable `QWB_CONFIG_PATH` to a path inside the container. The default file is optional. Startup reports an error if an explicitly selected file cannot be read.
+
+Use the same `KEY=value` format as `docker run --env-file`. Lines beginning with `#` are comments. Values are literal, so keep any `#` or `$` in secrets and leave off shell quotes. Container environment variables take precedence, even when empty. QWB falls back to local `tools/.env` and built-in defaults for settings absent from both. Restart QWB after changing the file. Recreate the container if you change its environment.
+
+In Unraid, place `qwb.conf` in the existing **Appdata** directory mapped to `/data`. If you used `--env-file`, you can copy its contents into `qwb.conf` and remove that Docker option and any **Variable** entries you moved. Keep `PUID` and `PGID` as container variables. Give that user read access to the config file and keep its secrets private. If you configure a database at a custom path in `qwb.conf`, give the same user write access to the database and its directory.
 
 ## Connection, identity, and databases
 

@@ -58,12 +58,7 @@ INSTALL_HDR_TOOLS
 FROM node:${NODE_VERSION}-bookworm-slim AS runtime
 LABEL org.opencontainers.image.source="https://github.com/jlm-n/qwb"
 WORKDIR /app
-ENV NODE_ENV=production \
-    QWB_BIND_HOST=0.0.0.0 \
-    QWB_PORT=5173 \
-    QWB_LIBRARY_DATABASE=/data/inventory.sqlite \
-    QWB_MONITORING_DATABASE=/data/monitoring.sqlite \
-    QWB_AUTH_DATABASE=/data/auth.sqlite
+ENV NODE_ENV=production QWB_DOCKER=1
 COPY package.json LICENSE ./
 COPY --from=production-dependencies /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
@@ -88,17 +83,26 @@ ffmpeg -version >/dev/null
 getfattr --version >/dev/null
 dovi_tool --version >/dev/null
 hdr10plus_tool --version >/dev/null
-export QWB_LIBRARY_ENABLED=1 QWB_LIBRARY_SCAN_INTERVAL_SECONDS=0 QWB_MCP_HTTP_TOKEN=smoke-mcp-token
-export QBITTORRENT_INSTANCE_URL=http://127.0.0.1:9 QBITTORRENT_API_TOKEN=smoke-qbittorrent-token
-export BETTER_AUTH_SECRET=qwb-docker-smoke-test-disposable-auth-secret
-export QWB_ADMIN_USERNAME=qwb-admin QWB_ADMIN_PASSWORD=docker-smoke-password
+cat > /data/qwb.conf <<'QWB_CONF'
+QWB_PORT=15173
+QWB_LIBRARY_ENABLED=1
+QWB_LIBRARY_SCAN_INTERVAL_SECONDS=0
+QWB_MCP_HTTP_TOKEN=smoke-mcp-token
+QBITTORRENT_INSTANCE_URL=http://127.0.0.1:9
+QBITTORRENT_API_TOKEN=smoke-qbittorrent-token
+BETTER_AUTH_SECRET=qwb-docker-smoke-test-disposable-auth-secret
+QWB_ADMIN_USERNAME=qwb-admin
+QWB_ADMIN_PASSWORD=docker-smoke-password
+QWB_CONF
+chown node:node /data/qwb.conf
+chmod 600 /data/qwb.conf
 
 qwb-entrypoint node tools/dev-proxy.js --static &
 server_pid=$!
 trap 'kill "$server_pid" 2>/dev/null || true' EXIT
 for attempt in $(seq 1 30); do
     kill -0 "$server_pid" 2>/dev/null || { wait "$server_pid"; exit 1; }
-    if node -e 'fetch("http://127.0.0.1:5173/healthz", { signal: AbortSignal.timeout(1000) }).then(response => process.exit(response.ok ? 0 : 1), () => process.exit(1))'; then
+    if node -e 'fetch("http://127.0.0.1:15173/healthz", { signal: AbortSignal.timeout(1000) }).then(response => process.exit(response.ok ? 0 : 1), () => process.exit(1))'; then
         exit 0
     fi
     sleep 1
@@ -109,6 +113,6 @@ SMOKE_TEST
 
 EXPOSE 5173
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
-  CMD ["node", "-e", "fetch('http://127.0.0.1:' + process.env.QWB_PORT + '/healthz').then(response => process.exit(response.ok ? 0 : 1), () => process.exit(1))"]
+  CMD ["node", "--input-type=module", "-e", "import { readQwbConfig } from './server/runtime-config.ts'; const { settings } = readQwbConfig(); fetch('http://127.0.0.1:' + (settings.QWB_PORT ?? 5173) + '/healthz').then(response => process.exit(response.ok ? 0 : 1), () => process.exit(1))"]
 ENTRYPOINT ["qwb-entrypoint"]
 CMD ["node", "tools/dev-proxy.js", "--static"]

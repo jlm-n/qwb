@@ -15,6 +15,7 @@ docs/site/.vitepress/cache/
 *.local
 .env
 */.env
+qwb.conf
 # Keep data from earlier deployments out of version control.
 /deploy/authelia/data/
 /deploy/authelia/secrets/

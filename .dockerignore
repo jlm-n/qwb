@@ -22,4 +22,5 @@ tools/**
 !tools/docker-entrypoint.sh
 
 **/.env*
+**/qwb.conf
 **/*.test.*

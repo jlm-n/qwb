@@ -2,20 +2,20 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { once } from 'node:events';
 import { isIP } from 'node:net';
 import { fromNodeHeaders } from 'better-auth/node';
-import { config } from 'dotenv';
 import express from 'express';
 import { createProxyMiddleware } from 'http-proxy-middleware';
 import { createQwbAuthentication } from '../server/auth.ts';
 import { createMonitoring } from '../server/monitoring.ts';
 import { QbittorrentLiveError, createQbittorrentLive } from '../server/qbittorrent-live.ts';
+import { readQwbConfig } from '../server/runtime-config.ts';
 
 const loopback = '127.0.0.1';
 const ipv6Loopback = '::1';
 const staticMode = process.argv.includes('--static');
 const internalMcpHeader = 'x-qwb-mcp-internal';
 
-function readSeconds(name, defaultSeconds) {
-  const seconds = Number(process.env[name]?.trim() || defaultSeconds);
+function readSeconds(settings, name, defaultSeconds) {
+  const seconds = Number(settings[name]?.trim() || defaultSeconds);
   const milliseconds = seconds * 1000;
   if (!Number.isInteger(seconds) || seconds < 1 || milliseconds > 2147483647) {
     throw new Error(`${name} must be a positive number of whole seconds within the timer limit.`);
@@ -56,37 +56,35 @@ function listen(app, port, address, optional = false) {
 }
 
 async function startServer() {
-  const { error } = config({ path: new URL('./.env', import.meta.url), quiet: true });
-  if (error && error.code !== 'ENOENT') {
-    throw error;
-  }
+  const { settings, loadedPath } = readQwbConfig();
+  if (loadedPath) console.log(`Loaded QWB configuration from ${loadedPath}`);
 
-  const configuredBindHost = process.env.QWB_BIND_HOST?.trim();
+  const configuredBindHost = settings.QWB_BIND_HOST?.trim();
   const host = configuredBindHost || loopback;
   const urlHost = isIP(host) === 6 ? `[${host}]` : host;
-  const port = Number(process.env.QWB_PORT ?? 5173);
+  const port = Number(settings.QWB_PORT ?? 5173);
   if (!Number.isInteger(port) || port < 1 || port > (staticMode ? 65535 : 65534)) {
     throw new Error('QWB_PORT must be a valid port');
   }
-  const origin = URL.parse(process.env.QWB_ORIGIN?.trim() || `http://localhost:${port}`);
+  const origin = URL.parse(settings.QWB_ORIGIN?.trim() || `http://localhost:${port}`);
   if (!origin || !['https:', 'http:'].includes(origin.protocol) || origin.href !== `${origin.origin}/`) {
     throw new Error('QWB_ORIGIN must be an HTTP or HTTPS origin');
   }
 
-  const target = URL.parse(process.env.QBITTORRENT_INSTANCE_URL?.trim() || '');
+  const target = URL.parse(settings.QBITTORRENT_INSTANCE_URL?.trim() || '');
   if (!target || !['http:', 'https:'].includes(target.protocol) || target.username || target.password || target.search || target.hash) {
     throw new Error('QBITTORRENT_INSTANCE_URL must be an HTTP or HTTPS URL');
   }
-  const apiKey = process.env.QBITTORRENT_API_TOKEN?.trim();
+  const apiKey = settings.QBITTORRENT_API_TOKEN?.trim();
   if (!apiKey) throw new Error('QBITTORRENT_API_TOKEN is required to connect QWB to qBittorrent');
-  const intervalMs = readSeconds('QWB_QBITTORRENT_POLL_INTERVAL_SECONDS', 1);
-  const idleIntervalMs = readSeconds('QWB_QBITTORRENT_IDLE_POLL_INTERVAL_SECONDS', 60);
-  const activeWindowMs = readSeconds('QWB_QBITTORRENT_ACTIVE_WINDOW_SECONDS', 30);
+  const intervalMs = readSeconds(settings, 'QWB_QBITTORRENT_POLL_INTERVAL_SECONDS', 1);
+  const idleIntervalMs = readSeconds(settings, 'QWB_QBITTORRENT_IDLE_POLL_INTERVAL_SECONDS', 60);
+  const activeWindowMs = readSeconds(settings, 'QWB_QBITTORRENT_ACTIVE_WINDOW_SECONDS', 30);
 
-  const mcpToken = process.env.QWB_MCP_HTTP_TOKEN?.trim();
+  const mcpToken = settings.QWB_MCP_HTTP_TOKEN?.trim();
   // Authenticate the MCP server's own API requests independently of the browser origin checks.
   const internalMcpToken = mcpToken ? Buffer.from(randomBytes(32).toString('hex')) : undefined;
-  const authentication = await createQwbAuthentication({ origin: origin.origin });
+  const authentication = await createQwbAuthentication({ origin: origin.origin, env: settings });
   const app = express();
   const localBrowserOrigin = origin.protocol === 'http:' && origin.hostname === 'localhost';
   if (localBrowserOrigin) {
@@ -114,14 +112,15 @@ async function startServer() {
   }
 
   let library;
-  if (process.env.QWB_LIBRARY_ENABLED === '1') {
+  if (settings.QWB_LIBRARY_ENABLED === '1') {
     const { createLibraryService } = await import('../server/library-service.ts');
-    library = createLibraryService(target, apiKey);
+    library = createLibraryService(target, apiKey, settings);
   }
 
   let monitoring;
   try {
     monitoring = createMonitoring({
+      env: settings,
       getUnassociated: () => library?.unassociatedTotals() ?? null,
       maxSampleGapMs: Math.max(intervalMs, idleIntervalMs) + 5000,
     });

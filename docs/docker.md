@@ -34,7 +34,7 @@ Create `tools/.env` from the [environment sample](../tools/.env.sample). Protect
 test -e tools/.env || cp tools/.env.sample tools/.env
 ```
 
-Set these variables in the runtime file or as Unraid container variables.
+Set these variables in the runtime environment or in `qwb.conf`. With the default database paths, Docker reads `/data/qwb.conf` at startup. Set `QWB_CONFIG_PATH` in the container environment to select a different file. Environment variables take precedence over file values. Keep `PUID` and `PGID` in the container environment and give that process read access to the file. [Configuration file reference](site/guides/configuration.md#configuration-file)
 
 | Variable | Value |
 | --- | --- |

@@ -2,7 +2,7 @@
 
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { type IncomingMessage, createServer, request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -34,8 +34,12 @@ async function close(server: ReturnType<typeof createServer>) {
 	})
 }
 
-async function startProxy(hostname = 'localhost') {
+async function startProxy(hostname = 'localhost', useConfigFile = false) {
 	const scratch = await mkdtemp(join(tmpdir(), 'qwb-auth-proxy-'))
+	const secret = 'QWB auth proxy fixture with a disposable secret'
+	if (useConfigFile) {
+		await writeFile(join(scratch, 'qwb.conf'), `BETTER_AUTH_SECRET=${secret}\nQBITTORRENT_API_TOKEN=${qbtToken}\n`, { mode: 0o600 })
+	}
 	const requests: { authorization?: string; cookie?: string }[] = []
 	const syncRequests: { rid: string | null; authorization?: string; cookie?: string }[] = []
 	const upstream = createServer((request, response) => {
@@ -72,6 +76,7 @@ async function startProxy(hostname = 'localhost') {
 		env: {
 			...process.env,
 			NODE_ENV: 'production',
+			QWB_CONFIG_PATH: '',
 			QWB_PORT: String(port),
 			QWB_BIND_HOST: '',
 			QWB_ORIGIN: origin,
@@ -81,7 +86,7 @@ async function startProxy(hostname = 'localhost') {
 			QWB_QBITTORRENT_POLL_INTERVAL_SECONDS: '1',
 			QWB_QBITTORRENT_IDLE_POLL_INTERVAL_SECONDS: '60',
 			QWB_QBITTORRENT_ACTIVE_WINDOW_SECONDS: '30',
-			BETTER_AUTH_SECRET: 'QWB auth proxy fixture with a disposable secret',
+			BETTER_AUTH_SECRET: useConfigFile ? undefined : secret,
 			QWB_ADMIN_USERNAME: 'qwb-admin',
 			QWB_ADMIN_PASSWORD: password,
 			QWB_LIBRARY_ENABLED: '1',
@@ -93,7 +98,7 @@ async function startProxy(hostname = 'localhost') {
 			QWB_LIBRARY_MOVIES_SCAN_INTERVAL_SECONDS: '0',
 			QWB_LIBRARY_TVSHOWS_SCAN_INTERVAL_SECONDS: '0',
 			QBITTORRENT_INSTANCE_URL: `http://${host}:${upstreamPort}`,
-			QBITTORRENT_API_TOKEN: qbtToken,
+			QBITTORRENT_API_TOKEN: useConfigFile ? undefined : qbtToken,
 			QWB_MCP_HTTP_TOKEN: mcpToken,
 			TMDB_ACCESS_TOKEN: '',
 			TVDB_API_KEY: '',
@@ -232,8 +237,8 @@ test('requires a QWB session for browser APIs while HTTP and stdio MCP keep usin
 	}
 })
 
-test('signs the administrator in over HTTP on the configured LAN host only', { timeout: 20_000 }, async () => {
-	const proxy = await startProxy('qwb.lan.test')
+test('signs the administrator in over HTTP on the configured LAN host using qwb.conf', { timeout: 20_000 }, async () => {
+	const proxy = await startProxy('qwb.lan.test', true)
 	const { origin, port } = proxy
 	const loginPath = '/api/auth/sign-in/username'
 	const torrentsPath = '/api/v2/torrents/info'
@@ -265,6 +270,7 @@ test('signs the administrator in over HTTP on the configured LAN host only', { t
 		expect(attributes).not.toContain('secure')
 		const Cookie = login.cookies?.map((cookie) => cookie.split(';', 1)[0]).join('; ') ?? ''
 		expect((await send(torrentsPath, { Cookie })).status).toBe(200)
+		expect(proxy.requests).toEqual([{ authorization: `Bearer ${qbtToken}`, cookie: undefined }])
 		expect((await send(torrentsPath, { Cookie, Origin: 'http://other.lan.test' })).status).toBe(403)
 		expect((await send(torrentsPath, { Cookie, Host: `other.lan.test:${port}` })).status).toBe(403)
 	} finally {

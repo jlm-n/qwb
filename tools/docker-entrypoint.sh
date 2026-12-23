@@ -29,7 +29,7 @@ set_data_owner() {
 if [ "$(id -u)" -eq 0 ]; then
     set_data_owner /data
     # Update existing SQLite files in the dedicated data directory.
-    for database in "$QWB_AUTH_DATABASE" "$QWB_LIBRARY_DATABASE" "${QWB_MONITORING_DATABASE:-/data/monitoring.sqlite}"; do
+    for database in "${QWB_AUTH_DATABASE:-/data/auth.sqlite}" "${QWB_LIBRARY_DATABASE:-/data/inventory.sqlite}" "${QWB_MONITORING_DATABASE:-/data/monitoring.sqlite}"; do
         [ "$(dirname -- "$database")" = /data ] || continue
         for path in "$database" "$database-wal" "$database-shm" "$database-journal"; do
             if [ -f "$path" ] && [ ! -L "$path" ]; then
