@@ -2,7 +2,7 @@ import { useLibraryMediaAction } from '@/api/libraryMedia'
 import { compileSearchPattern } from '@/lib/search'
 import type { WatchlistShow } from '@/types/library-acquisition'
 import type { MediaCandidate } from '@/types/library-media'
-import { Button, Input, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader } from '@heroui/react'
+import { Button, Form, Input, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader } from '@heroui/react'
 import { IconPlus } from '@tabler/icons-react'
 import { useState } from 'react'
 import { MediaPoster } from './MediaPoster.tsx'
@@ -38,8 +38,8 @@ function AddShowDialog({ onClose, onAdded }: { onClose: () => void; onAdded: () 
 			<ModalContent>
 				<ModalHeader>Add TV show to watchlist</ModalHeader>
 				<ModalBody>
-					<form
-						className="flex items-start gap-2"
+					<Form
+						className="flex-row items-start"
 						onSubmit={(event) => {
 							event.preventDefault()
 							if (canSearch) {
@@ -62,7 +62,7 @@ function AddShowDialog({ onClose, onAdded }: { onClose: () => void; onAdded: () 
 						<Button color="primary" type="submit" className="shrink-0" isDisabled={!canSearch} isLoading={lookup.pending}>
 							Search TVDB
 						</Button>
-					</form>
+					</Form>
 					<MediaError message={lookup.error ?? add.error} />
 					{results?.length === 0 && !pattern?.error && (
 						<p className="text-small text-default-600">

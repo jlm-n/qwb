@@ -98,6 +98,35 @@ describe('cached folder inventory', () => {
 		})
 	})
 
+	it('returns all matching root folders for explicit text and regex All queries while keeping numeric limits', async () => {
+		const insert = database.prepare('INSERT INTO files VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+		const modifiedAt = '2026-03-20T12:00:00.000Z'
+		const count = 205
+		const paths = Array.from({ length: count }, (_, index) => `Batch Top ${String(index + 1).padStart(3, '0')}`)
+		for (const [index, path] of paths.entries()) {
+			insert.run('tvshows', `${path}/Episode.mkv`, index + 1, modifiedAt, path, 'unassociated', '[]', 0)
+		}
+		insert.run('movies', 'Batch Top 999/Movie.mkv', 300, modifiedAt, 'ignored root', 'unassociated', '[]', 0)
+		const params = { root: 'tvshows', type: 'video', association: 'unassociated', sort: 'size', direction: 'desc' }
+		const results = await Promise.all([
+			read({ ...params, limit: 'all', offset: '0', q: 'Batch Top' }),
+			read({ ...params, limit: 'all', q: '/^Batch Top [0-9]+$' }),
+			read({ ...params, q: 'Batch Top' }),
+			read({ ...params, limit: '200', q: 'Batch Top' }),
+		])
+
+		const orderedPaths = [...paths].reverse()
+		const expectedLimits = [count, count, 50, 200]
+		for (const [index, result] of results.entries()) {
+			expect(result.total).toBe(count)
+			expect(result.folders.map(({ path }) => path)).toEqual(orderedPaths.slice(0, expectedLimits[index]))
+		}
+		for (const limit of ['-1', 'Infinity', '0', '201']) {
+			expect(readFolderQuery(new URLSearchParams({ limit }))).toBeUndefined()
+		}
+		expect(readFolderQuery(new URLSearchParams({ limit: 'all', offset: '1' }))).toBeUndefined()
+	})
+
 	it('pages only immediate child folders and direct files, while child folders summarize all descendants', () => {
 		const children = createInventoryFolderChildren(database)
 		const staleRoots = new Set<LibraryRootId>(['movies'])

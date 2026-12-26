@@ -1,5 +1,5 @@
 import type { QBittorrentTorrentFile } from '@/types/QBittorrentTorrentFile'
-import { Autocomplete, AutocompleteItem, Button } from '@heroui/react'
+import { Autocomplete, AutocompleteItem, Button, Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from '@heroui/react'
 import prettyBytes from 'pretty-bytes'
 import { useMemo, useState } from 'react'
 
@@ -38,95 +38,97 @@ export function CopyTorrentMappings({ targets, sources, mapping, onMappingChange
 			<output className="text-small text-default-600">
 				{mappedCount} mapped · {targets.length - mappedCount} unmapped
 			</output>
-			<div className="max-h-72 overflow-auto rounded-medium border border-divider">
-				<table aria-label="File mappings" className="w-full table-fixed text-left text-small">
-					<thead className="sticky top-0 z-10 bg-content2">
-						<tr>
-							<th className="px-3 py-2" scope="col">
-								Target file
-							</th>
-							<th className="px-3 py-2" scope="col">
-								Source file
-							</th>
-						</tr>
-					</thead>
-					<tbody className="divide-y divide-divider">
-						{targets.map((target) => {
-							const source = sourceByIndex.get(mapping.get(target.index) ?? -1)
-							const editing = target.index === editingIndex && !isDisabled
-							const action = source ? 'Change source' : 'Choose source'
-							return (
-								<tr key={target.index}>
-									<th className="px-3 py-2 align-top font-normal" scope="row">
-										<FileReference file={target} />
-									</th>
-									<td className="px-3 py-2 align-top">
-										{source ? <FileReference file={source} /> : <span className="text-default-600">Unmapped</span>}
-										{editing && (
-											<Autocomplete
-												aria-label="Source file"
-												placeholder="Search source files"
-												className="mt-2"
-												size="sm"
-												autoFocus={true}
-												defaultItems={sources}
-												disabledKeys={unavailableKeys}
-												itemHeight={48}
-												onSelectionChange={(key) => {
-													if (key !== null) {
-														onMappingChange(target.index, Number(key))
-														setEditingIndex(undefined)
-													}
-												}}
-											>
-												{(file) => (
-													<AutocompleteItem
-														key={String(file.index)}
-														className="h-12"
-														textValue={`${file.name} ${fileDetails(file.index, file.size)}`}
-													>
-														<span className="block truncate" title={file.name}>
-															{file.name}
-														</span>
-														<span className="block text-tiny tabular-nums text-default-600">
-															{fileDetails(file.index, file.size)}
-														</span>
-													</AutocompleteItem>
-												)}
-											</Autocomplete>
-										)}
-										<div className="mt-1 flex flex-wrap gap-1">
+			<Table
+				aria-label="File mappings"
+				isHeaderSticky={true}
+				isKeyboardNavigationDisabled={true}
+				classNames={{
+					wrapper: 'max-h-72 rounded-medium border border-divider p-0 shadow-none',
+					table: 'table-fixed text-left text-small',
+					tbody: 'divide-y divide-divider',
+					td: 'px-3 py-2 align-top font-normal',
+				}}
+			>
+				<TableHeader>
+					<TableColumn isRowHeader={true}>Target file</TableColumn>
+					<TableColumn>Source file</TableColumn>
+				</TableHeader>
+				<TableBody>
+					{targets.map((target) => {
+						const source = sourceByIndex.get(mapping.get(target.index) ?? -1)
+						const editing = target.index === editingIndex && !isDisabled
+						const action = source ? 'Change source' : 'Choose source'
+						return (
+							<TableRow key={target.index}>
+								<TableCell>
+									<FileReference file={target} />
+								</TableCell>
+								<TableCell>
+									{source ? <FileReference file={source} /> : <span className="text-default-600">Unmapped</span>}
+									{editing && (
+										<Autocomplete
+											aria-label="Source file"
+											placeholder="Search source files"
+											className="mt-2"
+											size="sm"
+											autoFocus={true}
+											defaultItems={sources}
+											disabledKeys={unavailableKeys}
+											itemHeight={48}
+											onSelectionChange={(key) => {
+												if (key !== null) {
+													onMappingChange(target.index, Number(key))
+													setEditingIndex(undefined)
+												}
+											}}
+										>
+											{(file) => (
+												<AutocompleteItem
+													key={String(file.index)}
+													className="h-12"
+													textValue={`${file.name} ${fileDetails(file.index, file.size)}`}
+												>
+													<span className="block truncate" title={file.name}>
+														{file.name}
+													</span>
+													<span className="block text-tiny tabular-nums text-default-600">
+														{fileDetails(file.index, file.size)}
+													</span>
+												</AutocompleteItem>
+											)}
+										</Autocomplete>
+									)}
+									<div className="mt-1 flex flex-wrap gap-1">
+										<Button
+											aria-label={`${editing ? 'Cancel mapping' : action} for ${target.name}`}
+											size="sm"
+											variant="light"
+											isDisabled={isDisabled}
+											onPress={() => setEditingIndex(editing ? undefined : target.index)}
+										>
+											{editing ? 'Cancel' : action}
+										</Button>
+										{source && (
 											<Button
-												aria-label={`${editing ? 'Cancel mapping' : action} for ${target.name}`}
+												aria-label={`Skip ${target.name}`}
 												size="sm"
 												variant="light"
 												isDisabled={isDisabled}
-												onPress={() => setEditingIndex(editing ? undefined : target.index)}
+												onPress={() => {
+													onMappingChange(target.index, undefined)
+													setEditingIndex(undefined)
+												}}
 											>
-												{editing ? 'Cancel' : action}
+												Skip
 											</Button>
-											{source && (
-												<Button
-													aria-label={`Skip ${target.name}`}
-													size="sm"
-													variant="light"
-													isDisabled={isDisabled}
-													onPress={() => {
-														onMappingChange(target.index, undefined)
-														setEditingIndex(undefined)
-													}}
-												>
-													Skip
-												</Button>
-											)}
-										</div>
-									</td>
-								</tr>
-							)
-						})}
-					</tbody>
-				</table>
-			</div>
+										)}
+									</div>
+								</TableCell>
+							</TableRow>
+						)
+					})}
+				</TableBody>
+			</Table>
 		</div>
 	)
 }

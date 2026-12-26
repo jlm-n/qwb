@@ -1,0 +1,241 @@
+import type { ColumnOption } from '@/types/ColumnOption'
+import type { QBittorrentTorrent } from '@/types/QBittorrentTorrent'
+import {
+	Table as HeroTable,
+	TableBody as HeroTableBody,
+	TableCell as HeroTableCell,
+	TableColumn as HeroTableColumn,
+	TableHeader as HeroTableHeader,
+	TableRow as HeroTableRow,
+	type Selection,
+	type SortDescriptor,
+	Spinner,
+} from '@heroui/react'
+import { IconChevronDown } from '@tabler/icons-react'
+import type { FocusEvent, MouseEvent, RefObject } from 'react'
+import { Cell, Column, ResizableTableContainer, Row, Table, TableBody, TableHeader, TableLayout, Virtualizer } from 'react-aria-components'
+import type { TorrentNameGroup } from './cells/TorrentNameCell.tsx'
+import { renderCell } from './cells/renderCells.tsx'
+
+export const TORRENT_VIRTUALIZATION_THRESHOLD = 500
+
+export interface TorrentTableItem {
+	torrent: QBittorrentTorrent
+	copy: boolean
+	group?: TorrentNameGroup
+}
+
+interface VirtualizedTorrentTableProps {
+	columns: ColumnOption[]
+	items: TorrentTableItem[]
+	viewportRef: RefObject<HTMLDivElement>
+	selectedKeys: Selection
+	sortDescriptor: SortDescriptor
+	onSelectionChange: (selection: Selection) => void
+	onSortChange: (sort: SortDescriptor) => void
+	onTorrentContextMenu: (torrentHash: string, target: HTMLElement, x: number) => void
+}
+
+interface TorrentTableProps extends VirtualizedTorrentTableProps {
+	virtualized: boolean
+	tableRef: RefObject<HTMLTableElement>
+	isLoading: boolean
+}
+
+const layoutOptions = { rowHeight: 40, headingHeight: 40 }
+// React Aria forwards this option to React Stately to retain an updated Shift-selection anchor.
+const selectionOptions = { selectionMode: 'multiple', selectionBehavior: 'replace', allowDuplicateSelectionEvents: true } as const
+const focusClasses =
+	'outline-none data-[focus-visible]:outline data-[focus-visible]:outline-2 data-[focus-visible]:-outline-offset-2 data-[focus-visible]:outline-focus'
+
+function isIconColumn(column: ColumnOption) {
+	return column.uid === 'state' || column.uid === 'normalized_priority' || column.uid === 'actions'
+}
+
+function torrentColumnWidth(column: ColumnOption) {
+	if (column.uid === 'name') {
+		return { width: '1fr' as const, minWidth: 340 }
+	}
+	if (isIconColumn(column)) {
+		return { width: 44 }
+	}
+	return { width: column.width ?? 340 }
+}
+
+export function TorrentTable({ virtualized, tableRef, isLoading, ...props }: TorrentTableProps) {
+	if (virtualized && props.items.length > 0) {
+		return <VirtualizedTorrentTable {...props} />
+	}
+	const { columns, items, selectedKeys, sortDescriptor, onSelectionChange, onSortChange, onTorrentContextMenu } = props
+	return (
+		<HeroTable
+			isHeaderSticky={true}
+			ref={tableRef}
+			aria-label="Torrent list"
+			classNames={{ base: 'flex-1 min-h-0', wrapper: 'flex-1 min-h-0 rounded-none' }}
+			isStriped={true}
+			color="primary"
+			{...selectionOptions}
+			selectedKeys={selectedKeys}
+			sortDescriptor={sortDescriptor}
+			onSelectionChange={onSelectionChange}
+			onSortChange={onSortChange}
+		>
+			<HeroTableHeader columns={columns}>
+				{(column) => (
+					<HeroTableColumn
+						key={column.uid}
+						align={['actions', 'state'].includes(column.uid) ? 'center' : 'start'}
+						allowsSorting={column.sortable}
+						hideHeader={column.hideHeader}
+						maxWidth={column.uid === 'tracker' ? 80 : undefined}
+						width={column.width}
+					>
+						{column.name}
+					</HeroTableColumn>
+				)}
+			</HeroTableHeader>
+			<HeroTableBody isLoading={isLoading && items.length === 0} items={items} loadingContent={<Spinner />}>
+				{({ torrent, group, copy }) => (
+					<HeroTableRow
+						key={torrent.hash}
+						data-role="torrent-table-row"
+						aria-roledescription="torrent table row"
+						onContextMenu={(event) => {
+							event.preventDefault()
+							onTorrentContextMenu(torrent.hash, event.currentTarget, event.clientX)
+						}}
+					>
+						{(columnKey) => (
+							<HeroTableCell data-role="torrent-table-cell" className="text-nowrap">
+								{renderCell(columnKey as ColumnOption['uid'], torrent, group, copy)}
+							</HeroTableCell>
+						)}
+					</HeroTableRow>
+				)}
+			</HeroTableBody>
+		</HeroTable>
+	)
+}
+
+function VirtualizedTorrentTable({
+	columns,
+	items,
+	viewportRef,
+	selectedKeys,
+	sortDescriptor,
+	onSelectionChange,
+	onSortChange,
+	onTorrentContextMenu,
+}: VirtualizedTorrentTableProps) {
+	const rowHeader = columns.find(({ uid }) => uid === 'name')?.uid ?? columns[0]?.uid
+	function onContextMenu(event: MouseEvent<HTMLElement>) {
+		const row = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-torrent-hash]') : null
+		const hash = row?.dataset.torrentHash
+		if (row && hash) {
+			event.preventDefault()
+			onTorrentContextMenu(hash, row, event.clientX)
+		}
+	}
+	function onFocusCapture(event: FocusEvent<HTMLElement>) {
+		const viewport = viewportRef.current
+		const row = event.target.closest<HTMLElement>('[data-torrent-hash]')
+		if (!(viewport && row)) {
+			return
+		}
+		// A focused item can be mounted outside the viewport after a keyboard jump.
+		const bounds = viewport.getBoundingClientRect()
+		const visibleTop = bounds.top + layoutOptions.headingHeight
+		const rowBounds = row.getBoundingClientRect()
+		if (rowBounds.top < visibleTop) {
+			viewport.scrollTop += rowBounds.top - visibleTop
+		} else if (rowBounds.bottom > bounds.bottom) {
+			viewport.scrollTop += rowBounds.bottom - bounds.bottom
+		}
+	}
+
+	return (
+		<ResizableTableContainer
+			className="relative z-0 flex min-h-0 min-w-0 flex-1 flex-col bg-content1 p-4 shadow-small"
+			render={(containerProps) => <div {...containerProps} onFocusCapture={onFocusCapture} />}
+		>
+			<Virtualizer layout={TableLayout} layoutOptions={layoutOptions}>
+				<Table
+					ref={viewportRef}
+					aria-label="Torrent list"
+					className={`min-h-0 min-w-0 flex-1 overflow-auto ${focusClasses}`}
+					{...selectionOptions}
+					selectedKeys={selectedKeys}
+					onSelectionChange={onSelectionChange}
+					sortDescriptor={sortDescriptor}
+					onSortChange={onSortChange}
+					onContextMenu={onContextMenu}
+				>
+					<TableHeader columns={columns} className="h-full bg-default-100 shadow-small">
+						{(column) => (
+							<Column
+								id={column.uid}
+								textValue={column.name}
+								isRowHeader={column.uid === rowHeader}
+								allowsSorting={column.sortable}
+								{...torrentColumnWidth(column)}
+								className={`flex h-full items-center gap-1 whitespace-nowrap px-3 text-tiny font-semibold text-foreground-500 data-[allows-sorting]:cursor-pointer ${focusClasses}`}
+							>
+								{({ sortDirection }) => (
+									<>
+										<span className={column.hideHeader ? 'sr-only' : undefined}>{column.name}</span>
+										{sortDirection && (
+											<IconChevronDown
+												size={14}
+												className={sortDirection === 'ascending' ? 'rotate-180' : undefined}
+												aria-hidden="true"
+											/>
+										)}
+									</>
+								)}
+							</Column>
+						)}
+					</TableHeader>
+					<TableBody items={items} dependencies={[columns]}>
+						{({ torrent, group, copy }) => (
+							<Row
+								id={torrent.hash}
+								columns={columns}
+								textValue={torrent.name}
+								aria-roledescription="torrent table row"
+								data-role="torrent-table-row"
+								data-torrent-hash={torrent.hash}
+								className={({ isSelected, state }) => {
+									const index = state.collection.getItem(torrent.hash)?.index ?? 0
+									const background = isSelected
+										? 'bg-primary/20 text-primary'
+										: index % 2
+											? 'bg-default-100'
+											: 'bg-content1'
+									return `h-full ${background} ${isSelected ? '' : 'data-[hovered]:bg-default-200/50'} ${focusClasses}`
+								}}
+							>
+								{(column) => (
+									<Cell
+										id={`${torrent.hash}:${column.uid}`}
+										data-role="torrent-table-cell"
+										className={`flex h-full min-w-0 items-center whitespace-nowrap px-3 text-small ${isIconColumn(column) ? 'justify-center' : ''} ${focusClasses}`}
+									>
+										{() => (
+											<div
+												className="min-w-0 overflow-hidden text-ellipsis [&>div>p]:truncate"
+												title={column.uid === 'name' ? torrent.name : undefined}
+											>
+												{renderCell(column.uid, torrent, group, copy)}
+											</div>
+										)}
+									</Cell>
+								)}
+							</Row>
+						)}
+					</TableBody>
+				</Table>
+			</Virtualizer>
+		</ResizableTableContainer>
+	)
+}

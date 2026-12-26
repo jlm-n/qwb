@@ -12,6 +12,7 @@ export interface MediaGroup {
 	folder: string
 	folders?: string[]
 	knownTitles?: string[]
+	legacyMovieKeys?: string[]
 	files: LibraryFile[]
 }
 
@@ -76,11 +77,11 @@ const NON_EPISODE_REFERENCE = /(?:^|[\W_])(?:creditless|textless)(?=$|[\W_])/i
 const TRAILING_YEAR = /(?:[ ._-]+|\s*[[\(])((?:18|19|20)\d{2})[\])]?$/
 const MOVIE_ALIAS_SEPARATOR = /(?<![\p{L}\p{N}])[[(]?(?:aka|a\.[ ._]*k\.[ ._]*a\.?)(?![\p{L}\p{N}])[\])]?/iu
 const MOVIE_YEAR_BEFORE_QUALIFIERS = /(?:[ ._-]+|\s*[[\(])((?:18|19|20)\d{2})[\])]?(?![\p{L}\p{N}])/gu
-const MOVIE_RELEASE_FORMATS = /uhd|4k|hybrid|imax(?: enhanced)?|hdr|dv|dovi|(?:repack|proper)(?: ?\d{1,3})?/
+const MOVIE_RELEASE_FORMATS = /uhd|4k|hybrid|imax(?: enhanced)?|hdr|dv|dovi|internal|(?:repack|proper)(?: ?\d{1,3})?/
 const MOVIE_RELEASE_EDITIONS =
-	/(?:the )?(?:(?:directors?|extended|theatrical|international|unrated|uncut)(?: cut| edition| version)?|(?:final|bootleg|ultimate) cut|(?:special|collectors?|deluxe|ultimate|anniversary) edition|(?:limited|remastered|restored)(?: edition)?|criterion(?: collection)?)/
+	/dc|(?:the )?(?:(?:directors?|extended|theatrical|international|unrated|uncut)(?: cut| edition| version)?|(?:final|bootleg|ultimate) cut|(?:special|collectors?|deluxe|ultimate|anniversary) edition|(?:limited|remastered|restored)(?: edition)?|criterion(?: collection)?)/
 const MOVIE_RELEASE_LANGUAGES =
-	/multi|dual(?: audio)?|french|true ?french|vff|vfq|vof|vostfr|english|german|spanish|italian|japanese|chinese|mandarin|cantonese|korean|macedonian|dubbed|subbed/
+	/multi|dual(?: audio)?|french|true ?french|vff|vfq|vof|vostfr|english|german|spanish|italian|japanese|chinese|mandarin|cantonese|korean|macedonian|russian|norwegian|portuguese|dubbed|subbed/
 const MOVIE_RELEASE_QUALIFIERS = new RegExp(
 	`^(?:(?:${MOVIE_RELEASE_FORMATS.source}|${MOVIE_RELEASE_EDITIONS.source}|${MOVIE_RELEASE_LANGUAGES.source})(?: |$))+$`
 )
@@ -192,7 +193,7 @@ export function parseMovieRelease(name: string): MovieRelease {
 }
 
 type MediaObservation = Omit<MediaGroup, 'key' | 'files'>
-type DescribedMedia = MediaObservation & { releaseYear?: number; legacyKey?: string }
+type DescribedMedia = MediaObservation & { releaseYear?: number }
 
 function showFolderName(folder: string) {
 	return parseTitle(folder.replace(FOLDER_PROVIDER_ID, ''), 'show')
@@ -231,13 +232,7 @@ function describeShow(folders: string[], stem: string): DescribedMedia {
 	return { kind: 'show', folder: folders.slice(0, folderIndex + 1).join('/'), ...name, releaseYear }
 }
 
-function describeFile(file: LibraryFile): DescribedMedia {
-	const folders = file.path.split('/').slice(0, -1)
-	const stem = videoStem(file.path)
-	if (file.root === 'tvshows') {
-		return describeShow(folders, stem)
-	}
-
+function previousMovieObservationKey(folders: string[], stem: string) {
 	const fromFile = parseTitle(stem, 'movie')
 	const matchingFolder = folders.reduce((lastMatch, folder, index) => {
 		const named = parseTitle(folder, 'movie')
@@ -246,18 +241,12 @@ function describeFile(file: LibraryFile): DescribedMedia {
 		return matches ? index : lastMatch
 	}, -1)
 	const fromFolder = matchingFolder === -1 ? undefined : parseTitle(folders[matchingFolder], 'movie')
-	const observed = {
-		kind: 'movie' as const,
+	return observationKey({
+		kind: 'movie',
 		folder: folders.slice(0, matchingFolder === -1 ? folders.length : matchingFolder + 1).join('/'),
 		title: fromFolder?.title ?? fromFile.title,
 		year: fromFolder?.year ?? fromFile.year,
-	}
-	const release = (fromFolder && correctedMovieRelease(folders[matchingFolder])) ?? correctedMovieRelease(stem)
-	if (!release) {
-		return observed
-	}
-	// Movie observations already anchor saved matches and removals to the original folder, label and year.
-	return { ...observed, ...release, year: release.year ?? observed.year, legacyKey: observationKey(observed) }
+	})
 }
 
 function addMediaFile(groups: Map<string, MediaGroup>, key: string, group: MediaObservation, file: LibraryFile) {
@@ -269,14 +258,39 @@ function addMediaFile(groups: Map<string, MediaGroup>, key: string, group: Media
 		if (group.knownTitles) {
 			existing.knownTitles = [...new Set([...(existing.knownTitles ?? []), group.title, ...group.knownTitles])]
 		}
-	} else {
-		groups.set(key, { key, ...group, folders: group.folder ? [group.folder] : [], files: [file] })
+		return existing
 	}
+	const created = { key, ...group, folders: group.folder ? [group.folder] : [], files: [file] }
+	groups.set(key, created)
+	return created
 }
 
 function observationKey({ kind, folder, title, year }: MediaObservation, normalized = normalizedTitle(title)) {
 	const keyParts = [kind, kind === 'movie' ? folder : '', normalized, year]
 	return Buffer.from(JSON.stringify(keyParts)).toString('base64url')
+}
+
+export function movieFolderObservationKey(folder: string): string {
+	// Keep the published key format for folder-based observations, including older release qualifiers.
+	return observationKey({ kind: 'movie', folder, ...parseTitle(folder, 'movie') })
+}
+
+function addMovieFile(groups: Map<string, MediaGroup>, file: LibraryFile, folders: string[], stem: string) {
+	const [folder] = folders
+	if (!folder) {
+		return
+	}
+	const release = parseMovieRelease(folder)
+	if (!normalizedTitle(release.title)) {
+		return
+	}
+	const key = movieFolderObservationKey(folder)
+	const group = addMediaFile(groups, key, { kind: 'movie', folder, ...release }, file)
+	// Filename and subfolder titles are used only to locate matches saved under the former grouping rules.
+	const previousKey = previousMovieObservationKey(folders, stem)
+	if (previousKey !== key && !group.legacyMovieKeys?.includes(previousKey)) {
+		group.legacyMovieKeys = [...(group.legacyMovieKeys ?? []), previousKey]
+	}
 }
 
 export function legacyShowFolder(path: string): Omit<MediaGroup, 'files'> | undefined {
@@ -329,13 +343,19 @@ export function collectMediaGroups(files: LibraryFile[]): MediaGroup[] {
 	const groups = new Map<string, MediaGroup>()
 	const releaseYears = new Map<string, number | null>()
 	for (const file of catalogVideos(files)) {
-		const { releaseYear, legacyKey, ...group } = describeFile(file)
+		const folders = file.path.split('/').slice(0, -1)
+		const stem = videoStem(file.path)
+		if (file.root === 'movies') {
+			addMovieFile(groups, file, folders, stem)
+			continue
+		}
+		const { releaseYear, ...group } = describeShow(folders, stem)
 		const title = normalizedTitle(group.title)
 		if (!title) {
 			continue
 		}
 		// A series can contain release or season directories and flat episode files.
-		const key = legacyKey ?? observationKey(group, title)
+		const key = observationKey(group, title)
 		if (group.year === null && releaseYear !== undefined) {
 			const previous = releaseYears.get(key)
 			releaseYears.set(key, previous === undefined || previous === releaseYear ? releaseYear : null)

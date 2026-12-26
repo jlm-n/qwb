@@ -98,7 +98,7 @@ const METADATA_PROVIDERS = ['tvdb', 'tmdb'] as const
 type MetadataProvider = (typeof METADATA_PROVIDERS)[number]
 const DEFAULT_SCAN_INTERVAL = 'QWB_LIBRARY_SCAN_INTERVAL_SECONDS'
 const MEDIA_ROOTS = { show: 'tvshows', movie: 'movies' } as const
-const TITLE_FILES_REFRESH = /^\/media\/titles\/([A-Za-z0-9_-]+)\/refresh-filesystem$/
+const TITLE_FILES_REFRESH = /^\/media\/titles\/([A-Za-z0-9_-]+)\/(refresh-filesystem|rescan-match)$/
 const TITLE_FILES_DELETE = /^\/media\/titles\/([A-Za-z0-9_-]+)\/(delete-preview|delete-files)$/
 const NO_TORRENTS: TorrentInventory = { complete: false, members: [] }
 const LOG_INTERVAL_MS = 10_000
@@ -647,6 +647,7 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 	let activeKind: RefreshKind | undefined
 	let activeFolderDeletion: Promise<LibraryFolderDeleteResult | LibraryShowDeleteResult> | undefined
 	let activeTitleRefresh: Promise<ShowFilesystemRefreshResult> | undefined
+	const activeTitleRescans = new Map<string, Promise<{ title: MediaTitle }>>()
 	let activeFileSearches = 0
 	const queued = new Map<InventorySource, RefreshTrigger>()
 	let scanNumber = 0
@@ -655,11 +656,15 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 		return (activeKind !== undefined && includesSource(activeKind, source)) || queued.has(source)
 	}
 
+	function sourceProgress(source: InventorySource) {
+		return activeKind !== undefined && includesSource(activeKind, source) ? (status.progress ?? undefined) : undefined
+	}
+
 	function rootRefreshStatus(id: LibraryRootId) {
 		const root = filesystem.roots.find((entry) => entry.id === id)
 		const error = root?.error ?? ((root?.unreadablePaths?.length ?? 0) > 0 ? 'Some media paths could not be read.' : null)
 		const refresh = refreshStatus({ lastRefreshedAt: root?.lastScanAt ?? null, error }, sourceRunning(id), FILESYSTEM_MAX_AGE)
-		return { ...refresh, stale: refresh.stale || root?.stale === true }
+		return { ...refresh, progress: sourceProgress(id), stale: refresh.stale || root?.stale === true }
 	}
 
 	let unassociatedCache: { key: string; until: number; bytes: number; fileCount: number } | undefined
@@ -703,10 +708,14 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 			torrentInventory: torrents.inventory ? (torrents.inventory.complete ? 'ready' : 'incomplete') : 'unavailable',
 			mediainfo: mediaInfo,
 			refreshes: {
-				filesystem: { ...files, stale: files.stale || movies.stale || tvshows.stale },
+				filesystem: {
+					...files,
+					progress: movies.progress ?? tvshows.progress,
+					stale: files.stale || movies.stale || tvshows.stale,
+				},
 				movies,
 				tvshows,
-				torrents: refreshStatus(torrents, sourceRunning('torrents'), TORRENTS_MAX_AGE),
+				torrents: { ...refreshStatus(torrents, sourceRunning('torrents'), TORRENTS_MAX_AGE), progress: sourceProgress('torrents') },
 				metadata: catalog.refreshStatus(),
 				tmdb: catalog.refreshStatus('tmdb'),
 				mediainfo: refreshStatus(mediaInfo, mediaInfo.running, Number.POSITIVE_INFINITY),
@@ -1245,11 +1254,11 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 		return title.kind === 'movie' ? dedicatedFolders(detail, indexed) : indexed
 	}
 
-	function refreshTitleFiles(key: string) {
+	function refreshTitleFiles(key: string, previousDetail?: MediaTitleDetail) {
 		if (closing || inventoryBusy()) {
 			throw new MediaCatalogError(409, 'Wait for the current inventory operation to finish before refreshing this title.')
 		}
-		const detail = catalog.detail(key)
+		const detail = previousDetail ?? catalog.detail(key)
 		const { title } = detail
 		const rootId = MEDIA_ROOTS[title.kind]
 		const root = config.roots.find(({ id }) => id === rootId)
@@ -1267,6 +1276,29 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 			resumeQueuedScan()
 		})
 		return activeTitleRefresh
+	}
+
+	function rescanAndMatchTitle(key: string) {
+		const requested = activeTitleRescans.get(key)
+		if (requested) {
+			return requested
+		}
+		const previous = catalog.detail(key)
+		const titleKey = previous.title.key
+		const active = activeTitleRescans.get(titleKey)
+		if (active) {
+			return active
+		}
+		const work = refreshTitleFiles(key, previous)
+			.then(async ({ folders }) => {
+				if (closing) {
+					throw new MediaCatalogError(503, 'The library server is shutting down.')
+				}
+				return { title: await catalog.matchRescannedTitle(previous, folders) }
+			})
+			.finally(() => activeTitleRescans.delete(titleKey))
+		activeTitleRescans.set(titleKey, work)
+		return work
 	}
 
 	async function finishRelocation(key: string, moved: number) {
@@ -1597,15 +1629,7 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 		}
 		const titleRefresh = request.method === 'POST' && TITLE_FILES_REFRESH.exec(url.pathname)
 		if (titleRefresh) {
-			try {
-				return sendJson(response, 200, await refreshTitleFiles(titleRefresh[1]))
-			} catch (error) {
-				if (error instanceof MediaCatalogError) {
-					return sendJson(response, error.status, { error: error.message })
-				}
-				process.stderr.write('[library] Could not publish the title filesystem refresh.\n')
-				return sendJson(response, 500, { error: 'Could not save this title’s filesystem refresh.' })
-			}
+			return sendTitleRefresh(response, titleRefresh[1], titleRefresh[2] === 'rescan-match')
 		}
 		const result = await (acquisition.matches(url.pathname)
 			? acquisition.respond(request, url)
@@ -1613,8 +1637,26 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 		sendJson(response, result.status, result.body)
 	}
 
+	async function sendTitleRefresh(response: ServerResponse, key: string, rescan: boolean) {
+		try {
+			const result = await (rescan ? rescanAndMatchTitle(key) : refreshTitleFiles(key))
+			return sendJson(response, 200, result)
+		} catch (error) {
+			if (error instanceof MediaCatalogError) {
+				return sendJson(response, error.status, { error: error.message })
+			}
+			const message = rescan ? 'Could not complete the title rescan and match.' : 'Could not save this title’s filesystem refresh.'
+			process.stderr.write(`[library] ${message}\n`)
+			return sendJson(response, 500, { error: message })
+		}
+	}
+
 	return {
 		unassociatedTotals,
+		searchEntries: catalog.searchEntries,
+		discoverMembership: acquisition.discoverMembership,
+		discoverWatchlistAvailable: acquisition.discoverWatchlistAvailable,
+		addDiscoverToWatchlist: acquisition.addDiscoverToWatchlist,
 		start() {
 			acquisition.start()
 			for (const source of INVENTORY_SOURCES) {
@@ -1636,7 +1678,7 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 				clearInterval(timer)
 			}
 			await showRelocation.close()
-			await Promise.allSettled([activeScan, activeFolderDeletion, activeTitleRefresh])
+			await Promise.allSettled([activeScan, activeFolderDeletion, activeTitleRefresh, ...activeTitleRescans.values()])
 			await acquisition.close()
 			await mediaInfoRefresh.close()
 			await catalog.close()

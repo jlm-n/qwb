@@ -1,10 +1,17 @@
+import { LibraryLayout } from '@/components/library/LibraryLayout'
 import { SettingsProvider } from '@/contexts/SettingsProvider'
+import { torrentDetailsPath } from '@/lib/torrentLinks'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
 import { IndexPage } from './index.tsx'
 
 const otherTorrentRow = /Fixture Other/
+const firstTorrentHash = '01'.padStart(40, 'a')
+const firstTorrentRow = /Torrent 01/
+const seventhTorrentRow = /Torrent 07/
+const twelfthTorrentRow = /Torrent 12/
+const eightHundredthTorrentRow = /Torrent 800/
 
 afterEach(() => {
 	cleanup()
@@ -170,11 +177,17 @@ it('keeps the Torrents view available when qBittorrent rejects the server token 
 	fetchMaindata
 		.mockResolvedValueOnce(new Response(null, { status: 403 }))
 		.mockResolvedValueOnce(Response.json({ rid: 1, full_update: true, torrents: { recovered: torrent('Recovered torrent', 1) } }))
-	vi.stubGlobal('fetch', fetchMaindata)
+	vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+		String(input).startsWith('/api/v2/') ? fetchMaindata(input, init) : Promise.resolve(new Response(null, { status: 404 }))
+	)
 	render(
 		<MemoryRouter>
 			<SettingsProvider>
-				<IndexPage />
+				<Routes>
+					<Route element={<LibraryLayout />}>
+						<Route path="/" element={<IndexPage />} />
+					</Route>
+				</Routes>
 			</SettingsProvider>
 		</MemoryRouter>
 	)
@@ -196,14 +209,19 @@ function TorrentLocation() {
 			<button type="button" onClick={() => navigate(-1)}>
 				Back to previous page
 			</button>
+			<button type="button" onClick={() => navigate(torrentDetailsPath(firstTorrentHash, search))}>
+				Open global torrent result
+			</button>
 		</>
 	)
 }
 
-function renderTorrentPage(url: string, pageSize = '5') {
+function renderTorrentPage(url: string, pageSize?: string) {
 	localStorage.setItem('autoRefresh', 'false')
 	localStorage.setItem('qwbVisibleColumns', JSON.stringify(['name', 'added_on']))
-	localStorage.setItem('rowsPerPage', JSON.stringify(pageSize))
+	if (pageSize !== undefined || !localStorage.getItem('rowsPerPage')) {
+		localStorage.setItem('rowsPerPage', JSON.stringify(pageSize ?? '5'))
+	}
 	return render(
 		<MemoryRouter initialEntries={[url]}>
 			<SettingsProvider>
@@ -214,12 +232,12 @@ function renderTorrentPage(url: string, pageSize = '5') {
 	)
 }
 
-function pagedSnapshot() {
+function pagedSnapshot(length = 12) {
 	return Response.json({
 		rid: 1,
 		full_update: true,
 		torrents: Object.fromEntries(
-			Array.from({ length: 12 }, (_, index) => {
+			Array.from({ length }, (_, index) => {
 				const number = String(index + 1).padStart(2, '0')
 				return [number.padStart(40, 'a'), torrent(`Torrent ${number}`, index + 1)]
 			})
@@ -259,6 +277,95 @@ it('keeps the page from the URL while loading and restores it when navigating ba
 	fireEvent.click(screen.getByRole('button', { name: 'Back to previous page' }))
 	await screen.findByText('Torrent 07')
 	expect(torrentQuery()).toBe('?page=2&extra=keep')
+})
+
+it('shows, filters, sorts and selects across all torrents, and remembers All until numeric paging is restored', async () => {
+	vi.stubGlobal(
+		'fetch',
+		vi.fn(async () => pagedSnapshot())
+	)
+	const view = renderTorrentPage('/?page=2&extra=keep')
+	await screen.findByText('Torrent 07')
+	const rowsPerPage = () => screen.getByLabelText('Rows per page', { selector: 'button' })
+	fireEvent.click(rowsPerPage())
+	fireEvent.click(await screen.findByRole('option', { name: 'All' }))
+	const table = within(await screen.findByRole('grid', { name: 'Torrent list' }))
+	await table.findByRole('row', { name: firstTorrentRow })
+	expect(torrentQuery()).toBe('?page=1&extra=keep')
+	expect(screen.queryByRole('button', { name: 'next page button' })).toBeNull()
+	fireEvent.click(table.getByRole('columnheader', { name: 'NAME' }))
+	await waitFor(() => expect(table.getAllByRole('row', { selected: false })[0].textContent).toContain('Torrent 01'))
+	press(table.getByRole('row', { name: firstTorrentRow }))
+	press(table.getByRole('row', { name: twelfthTorrentRow }), true)
+	expect(table.getAllByRole('row', { selected: true })).toHaveLength(12)
+	fireEvent.change(screen.getByRole('textbox', { name: 'Search torrents' }), { target: { value: '/Torrent 0[123]' } })
+	await waitFor(() => expect(table.getAllByRole('row', { selected: true })).toHaveLength(3))
+
+	view.unmount()
+	expect(localStorage.getItem('rowsPerPage')).toBe(JSON.stringify('all'))
+	renderTorrentPage('/?page=2&extra=keep')
+	await screen.findByText('Torrent 12')
+	expect(screen.getByText('Torrent 01')).toBeTruthy()
+	expect(torrentQuery()).toBe('?page=1&extra=keep')
+	fireEvent.click(rowsPerPage())
+	fireEvent.click(await screen.findByRole('option', { name: '5' }))
+	await waitFor(() => expect(screen.queryByText('Torrent 12')).toBeNull())
+	fireEvent.click(await screen.findByRole('button', { name: 'next page button' }))
+	await screen.findByText('Torrent 07')
+	expect(torrentQuery()).toBe('?page=2&extra=keep')
+})
+
+it('virtualizes a large All torrent list and supports keyboard ranges through unmounted rows', async () => {
+	const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800)
+	const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(360)
+	const bounds = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+		const rowIndex = Number(this.getAttribute('aria-rowindex'))
+		const viewport = this.closest<HTMLElement>('[aria-label="Torrent list"]')
+		const top = rowIndex ? (rowIndex - 1) * 40 - (viewport?.scrollTop ?? 0) : 0
+		return new DOMRect(0, top, 800, rowIndex ? 40 : 360)
+	})
+	const testStyles = document.createElement('style')
+	testStyles.textContent = '[aria-label="Torrent list"] { overflow: auto; }'
+	document.head.append(testStyles)
+	vi.stubGlobal(
+		'fetch',
+		vi.fn(async () => {
+			const snapshot = await pagedSnapshot(800).json()
+			snapshot.torrents.copy = torrent('Torrent 800', 0)
+			return Response.json(snapshot)
+		})
+	)
+	try {
+		renderTorrentPage('/', 'all')
+		const first = await screen.findByRole('row', { name: eightHundredthTorrentRow })
+		const grid = screen.getByRole('grid', { name: 'Torrent list' })
+		const table = within(grid)
+		expect(grid.getAttribute('aria-rowcount')).toBe('801')
+		expect(table.getAllByRole('row').length).toBeLessThan(30)
+		expect(table.queryByText('Torrent 01')).toBeNull()
+		press(table.getByRole('button', { name: 'Show copies of Torrent 800' }))
+		await waitFor(() => expect(grid.getAttribute('aria-rowcount')).toBe('802'))
+		expect(table.getAllByRole('row', { name: eightHundredthTorrentRow })).toHaveLength(2)
+		press(table.getByRole('button', { name: 'Hide copies of Torrent 800' }))
+		await waitFor(() => expect(grid.getAttribute('aria-rowcount')).toBe('801'))
+		press(first)
+		act(() => first.focus())
+		fireEvent.keyDown(first, { key: 'End', ctrlKey: true, shiftKey: true })
+		const last = await table.findByRole('row', { name: firstTorrentRow, selected: true })
+		expect(last.getAttribute('aria-rowindex')).toBe('801')
+		await waitFor(() => expect(last.contains(document.activeElement)).toBe(true))
+		expect(screen.getByText('800 of 801 selected')).toBeTruthy()
+		await waitFor(() => expect(grid.scrollTop).toBeGreaterThan(0))
+		fireEvent.scroll(grid)
+		expect(table.queryByText('Torrent 800')).toBeNull()
+		fireEvent.contextMenu(last, { clientX: 120 })
+		expect(await screen.findByRole('menuitem', { name: 'Force start' })).toBeTruthy()
+	} finally {
+		testStyles.remove()
+		bounds.mockRestore()
+		width.mockRestore()
+		height.mockRestore()
+	}
 })
 
 it.each([
@@ -320,18 +427,43 @@ it('keeps the sort column and direction on reload and ignores invalid saved sort
 	expect(torrentQuery()).toBe('?page=2')
 })
 
-it('keeps a torrent link until the search text changes', async () => {
-	const hash = '01'.padStart(40, 'a')
+it('opens and focuses the exact torrent while preserving the page, filter and sort', async () => {
+	const fetch = vi.fn(async (url: string, _init?: RequestInit) =>
+		url.startsWith('/api/v2/sync/maindata') ? pagedSnapshot() : new Response(null, { status: 404 })
+	)
+	vi.stubGlobal('fetch', fetch)
+	localStorage.setItem('torrentSort', JSON.stringify({ column: 'name', direction: 'ascending' }))
+	renderTorrentPage('/?extra=keep')
+	const table = within(screen.getByRole('grid', { name: 'Torrent list' }))
+	await table.findByRole('row', { name: firstTorrentRow })
+	const filter = screen.getByRole<HTMLInputElement>('textbox', { name: 'Search torrents' })
+	fireEvent.change(filter, { target: { value: '/Torrent (?!01)' } })
+	await waitFor(() => expect(table.queryByRole('row', { name: firstTorrentRow })).toBeNull())
+	fireEvent.click(screen.getByRole('button', { name: 'pagination item 2' }))
+	await table.findByRole('row', { name: seventhTorrentRow })
+
+	fireEvent.click(screen.getByRole('button', { name: 'Open global torrent result' }))
+	const detailTitle = await screen.findByRole('heading', { name: 'Torrent 01' })
+	expect(document.activeElement).toBe(detailTitle)
+	expect(filter.value).toBe('/Torrent (?!01)')
+	expect(table.queryByRole('row', { name: firstTorrentRow })).toBeNull()
+	expect(table.getByRole('row', { name: seventhTorrentRow })).toBeTruthy()
+	expect(table.getByRole('columnheader', { name: 'NAME' }).getAttribute('aria-sort')).toBe('ascending')
+	expect(torrentQuery()).toBe(`?extra=keep&page=2&torrent=${firstTorrentHash}`)
+	expect(fetch.mock.calls.find(([url]) => url === '/api/v2/torrents/properties')?.[1]?.body?.toString()).toBe(`hash=${firstTorrentHash}`)
+
+	fireEvent.click(screen.getByRole('button', { name: 'Show bottom panel' }))
+	await waitFor(() => expect(screen.queryByRole('heading', { name: 'Torrent 01' })).toBeNull())
+	expect(torrentQuery()).toBe('?extra=keep&page=2')
+})
+
+it('reports an unavailable linked torrent alongside the existing table', async () => {
 	vi.stubGlobal(
 		'fetch',
-		vi.fn(async (url: string) => (url.startsWith('/api/v2/sync/maindata') ? pagedSnapshot() : new Response(null, { status: 404 })))
+		vi.fn(async () => pagedSnapshot())
 	)
-	renderTorrentPage(`/?torrent=${hash}&page=2&extra=keep`)
-	await screen.findByText('Torrent 01')
-	expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Search torrents' }).value).toBe(hash)
-	expect(torrentQuery()).toBe(`?torrent=${hash}&page=1&extra=keep`)
-
-	fireEvent.change(screen.getByRole('textbox', { name: 'Search torrents' }), { target: { value: 'Torrent 11' } })
-	await screen.findByText('Torrent 11')
-	expect(torrentQuery()).toBe('?page=1&extra=keep')
+	renderTorrentPage('/?page=2&torrent=missing')
+	expect((await screen.findByRole('alert')).textContent).toContain('This torrent isn’t in the connected client.')
+	await screen.findByRole('row', { name: seventhTorrentRow })
+	expect(torrentQuery()).toBe('?page=2&torrent=missing')
 })

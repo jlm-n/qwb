@@ -1,14 +1,15 @@
-import { IconChevronDown } from '@tabler/icons-react'
+import { Button, Image } from '@heroui/react'
+import { IconChevronDown, type TablerIcon } from '@tabler/icons-react'
 import { type PointerEvent, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 
 const hoverCloseDelay = 150
 const navigationLink =
-	'block rounded-small px-3 py-1.5 hover:bg-default-100 focus-visible:outline focus-visible:outline-offset-[-2px] focus-visible:outline-focus aria-[current=page]:bg-primary-50 aria-[current=page]:text-primary'
+	'group flex items-center gap-2.5 rounded-small px-3 py-1.5 hover:bg-default-100 focus-visible:outline focus-visible:outline-offset-[-2px] focus-visible:outline-focus aria-[current=page]:bg-primary-50 aria-[current=page]:text-primary'
 
 interface NavigationGroup {
 	label: string
-	links: readonly { label: string; path: string }[]
+	links: readonly { label: string; path: string; icon: TablerIcon }[]
 }
 
 export function PageNavigation({ groups }: { groups: readonly NavigationGroup[] }) {
@@ -106,18 +107,28 @@ export function PageNavigation({ groups }: { groups: readonly NavigationGroup[] 
 				}
 			}}
 		>
-			<button
+			<Button
 				ref={triggerRef}
 				aria-label="QWB navigation"
 				aria-expanded={mode !== null}
 				aria-controls={menuId}
-				className="inline-flex h-10 items-center gap-1 rounded-medium border border-divider bg-content1 px-2 text-foreground hover:bg-default-100 focus-visible:outline focus-visible:outline-focus aria-[expanded=true]:border-primary"
+				className="h-10 min-w-0 gap-1 border border-divider bg-content1 px-2 text-foreground hover:bg-default-100 aria-[expanded=true]:border-primary"
 				type="button"
-				onClick={toggle}
+				variant="light"
+				onPress={toggle}
 			>
-				<img alt="" src={`${import.meta.env.BASE_URL}qwb-icon.png`} width={26} height={26} />
+				<Image
+					alt=""
+					src={`${import.meta.env.BASE_URL}qwb-icon.png`}
+					width={26}
+					height={26}
+					radius="none"
+					removeWrapper={true}
+					disableSkeleton={true}
+				/>
+				<span className="text-small font-semibold leading-none">QWB</span>
 				<IconChevronDown className="size-3.5 text-default-600" aria-hidden={true} />
-			</button>
+			</Button>
 			<nav
 				ref={menuRef}
 				id={menuId}
@@ -132,9 +143,14 @@ export function PageNavigation({ groups }: { groups: readonly NavigationGroup[] 
 								{label}
 							</h2>
 							<ul>
-								{links.map(({ label, path }) => (
+								{links.map(({ label, path, icon: Icon }) => (
 									<li key={path}>
 										<NavLink end={path === '/'} to={path} className={navigationLink} onClick={close}>
+											<Icon
+												aria-hidden={true}
+												stroke={1.75}
+												className="size-4 shrink-0 text-default-600 group-aria-[current=page]:text-primary"
+											/>
 											{label}
 										</NavLink>
 									</li>

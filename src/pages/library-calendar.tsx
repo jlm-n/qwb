@@ -1,29 +1,48 @@
 import { useLibraryMedia } from '@/api/libraryMedia'
+import { SearchInput } from '@/components/layout/SearchInput'
+import { CalendarSchedule } from '@/components/library/CalendarSchedule'
 import { LibraryTablePage, useLibraryCapabilities, useLibraryRefreshes } from '@/components/library/LibraryLayout'
-import { type MediaColumn, MediaTable } from '@/components/library/MediaTable'
-import { localDateKey } from '@/components/library/mediaDates'
-import { episodeColumns, episodeSearchFields, episodeTrackerColumn } from '@/components/library/mediaEvidence'
-import {
-	type MediaAvailability,
-	MediaAvailabilityFilter,
-	MediaError,
-	ProviderFeedback,
-	TrackerAvailability,
-	isMediaAvailability,
-	matchesAvailability,
-} from '@/components/library/mediaStatus'
+import { compileMediaSearch, filterMediaRows } from '@/components/library/MediaTable'
+import { formatAirDate, localDateKey } from '@/components/library/mediaDates'
+import { MediaError, ProviderFeedback, TrackerAvailability } from '@/components/library/mediaStatus'
 import { useLibraryTablePreference } from '@/hooks/useLibraryTablePreference'
-import type { MediaCalendarEpisode, MediaCalendarResponse } from '@/types/library-media'
-import { Button, Input } from '@heroui/react'
-import { useMemo } from 'react'
-import { Link } from 'react-router-dom'
+import {
+	type CalendarAvailability,
+	type CalendarDateRange,
+	calendarEvents,
+	calendarSearchFields,
+	calendarWeekStart,
+	isCalendarAvailability,
+	isCalendarDay,
+	matchesCalendarAvailability,
+	offsetCalendarDay,
+} from '@/lib/libraryCalendar'
+import type { MovieWatchlistResponse } from '@/types/library-acquisition'
+import type { MediaCalendarResponse } from '@/types/library-media'
+import { Button, ButtonGroup, Input, Select, SelectItem } from '@heroui/react'
+import { IconChevronLeft, IconChevronRight } from '@tabler/icons-react'
+import { useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 
-type DateRange = { from: string; to: string }
-type CalendarSelection = ({ period: 'custom' } & DateRange) | null
-const datePattern = /^\d{4}-\d{2}-\d{2}$/
+type CalendarSelection = ({ period: 'custom' } & CalendarDateRange) | null
+const views = [
+	{ key: 'agenda', label: 'Agenda' },
+	{ key: 'week', label: 'Week' },
+] as const
+type CalendarView = (typeof views)[number]['key']
+const availabilityOptions: Record<CalendarAvailability, string> = {
+	all: 'All statuses',
+	'to-acquire': 'To acquire',
+	missing: 'Missing files',
+	'not-queued': 'Missing and not queued',
+}
 
-function dateInputValue(value: unknown): value is string {
-	return typeof value === 'string' && (value === '' || datePattern.test(value))
+function isView(value: unknown): value is CalendarView {
+	return views.some(({ key }) => key === value)
+}
+
+function isDateInput(value: unknown): value is string {
+	return typeof value === 'string' && (value === '' || isCalendarDay(value))
 }
 
 function isCalendarSelection(value: unknown): value is CalendarSelection {
@@ -34,102 +53,229 @@ function isCalendarSelection(value: unknown): value is CalendarSelection {
 			value.period === 'custom' &&
 			'from' in value &&
 			'to' in value &&
-			dateInputValue(value.from) &&
-			dateInputValue(value.to))
+			isDateInput(value.from) &&
+			isDateInput(value.to))
 	)
 }
 
-function makeCalendarColumns(today: string, canSearch: boolean): MediaColumn<MediaCalendarEpisode>[] {
-	const [episode, date, local, torrent] = episodeColumns<MediaCalendarEpisode>(today)
-	const columns: MediaColumn<MediaCalendarEpisode>[] = [
-		date,
-		{
-			key: 'show',
-			label: 'Show',
-			rowHeader: true,
-			sort: (row) => row.showTitle,
-			cell: (row) => (
-				<Link className="font-medium text-primary hover:underline" to={`/library/tv/${encodeURIComponent(row.showKey)}`}>
-					{row.showTitle}
-				</Link>
-			),
-		},
-		episode,
-		local,
-		torrent,
-	]
-	if (canSearch) {
-		columns.push(episodeTrackerColumn((row) => ({ key: row.showKey, title: row.showTitle })))
-	}
-	return columns
+function isCalendarRange({ from, to }: CalendarDateRange) {
+	return isCalendarDay(from) && isCalendarDay(to) && from <= to
 }
 
-function firstUpcomingEpisode(rows: readonly MediaCalendarEpisode[], today: string) {
-	let first: MediaCalendarEpisode | undefined
-	for (const episode of rows) {
-		if (episode.airDate && episode.airDate >= today && (!first?.airDate || episode.airDate < first.airDate)) {
-			first = episode
+function rangeIncludes({ from, to }: CalendarDateRange, date: string) {
+	return from <= date && date <= to
+}
+
+function clampDate(date: string, { from, to }: CalendarDateRange) {
+	return date < from ? from : date > to ? to : date
+}
+
+function rollingRange(date: string): CalendarDateRange {
+	return { from: offsetCalendarDay(date, -30), to: offsetCalendarDay(date, 90) }
+}
+
+function displayedRange(selection: CalendarSelection, today: string, selectedDate: string | null) {
+	const jumpOutside = selectedDate && selection && isCalendarRange(selection) && !rangeIncludes(selection, selectedDate)
+	if (selection && !jumpOutside) {
+		return selection
+	}
+	const defaultRange = rollingRange(today)
+	return selectedDate && !rangeIncludes(defaultRange, selectedDate) ? rollingRange(selectedDate) : defaultRange
+}
+
+function CalendarWeekControls({ date, range, onChange }: { date: string; range: CalendarDateRange; onChange: (day: string) => void }) {
+	const first = calendarWeekStart(date)
+	const last = offsetCalendarDay(first, 6)
+	return (
+		<div className="flex items-center gap-2">
+			<ButtonGroup size="sm" variant="flat">
+				<Button
+					isIconOnly={true}
+					aria-label="Previous week"
+					isDisabled={range.from >= first}
+					onPress={() => onChange(clampDate(offsetCalendarDay(first, -7), range))}
+				>
+					<IconChevronLeft className="size-4" aria-hidden={true} />
+				</Button>
+				<Button
+					isIconOnly={true}
+					aria-label="Next week"
+					isDisabled={range.to <= last}
+					onPress={() => onChange(offsetCalendarDay(first, 7))}
+				>
+					<IconChevronRight className="size-4" aria-hidden={true} />
+				</Button>
+			</ButtonGroup>
+			<span className="text-small tabular-nums text-default-600" aria-live="polite">
+				{formatAirDate(first)} – {formatAirDate(last)}
+			</span>
+		</div>
+	)
+}
+
+function useCalendarNavigation() {
+	const [params, setParams] = useSearchParams()
+	const [savedView, setSavedView] = useLibraryTablePreference<CalendarView>('calendar', 'view', 'agenda', isView)
+	const [selection, setSelection] = useLibraryTablePreference<CalendarSelection>('calendar', 'dateRange', null, isCalendarSelection)
+	const [jumpRevision, setJumpRevision] = useState(0)
+	const today = localDateKey()
+	const viewParam = params.get('view')
+	const dateParam = params.get('date')
+	const view = viewParam === 'table' ? 'agenda' : isView(viewParam) ? viewParam : savedView
+	const selectedDate = dateParam && isCalendarDay(dateParam) ? dateParam : null
+	const visibleRange = displayedRange(selection, today, selectedDate)
+	const customRange = selection === visibleRange
+	const { from, to } = visibleRange
+	const range = useMemo(() => ({ from, to }), [from, to])
+	const hasRange = isCalendarRange(range)
+	const date = hasRange ? clampDate(selectedDate ?? today, range) : today
+	function setCalendarParam(key: 'view' | 'date', value: string) {
+		if (params.get(key) === value) {
+			return
+		}
+		setParams((current) => {
+			const next = new URLSearchParams(current)
+			next.set(key, value)
+			return next
+		})
+	}
+
+	function goToDate(value: string) {
+		if (!isCalendarDay(value)) {
+			return
+		}
+		setCalendarParam('date', value)
+		setJumpRevision((current) => current + 1)
+	}
+
+	function setDateRange(bound: keyof CalendarDateRange, value: string) {
+		const next = { ...range, period: 'custom' as const, [bound]: value }
+		setSelection(next)
+		if (selectedDate && isCalendarRange(next) && !rangeIncludes(next, selectedDate)) {
+			setCalendarParam('date', clampDate(selectedDate, next))
 		}
 	}
-	return first
+
+	function resetDates() {
+		setSelection(null)
+		if (selectedDate && !rangeIncludes(rollingRange(today), selectedDate)) {
+			goToDate(today)
+		}
+	}
+
+	function setView(value: CalendarView) {
+		setSavedView(value)
+		setCalendarParam('view', value)
+	}
+
+	return { today, date, view, setView, range, hasRange, customRange, goToDate, setDateRange, resetDates, jumpRevision }
 }
 
 export function LibraryCalendarPage() {
-	const [selection, setSelection] = useLibraryTablePreference<CalendarSelection>('calendar', 'dateRange', null, isCalendarSelection)
-	const [availability, setAvailability] = useLibraryTablePreference<MediaAvailability>(
+	const { today, date, view, setView, range, hasRange, customRange, goToDate, setDateRange, resetDates, jumpRevision } =
+		useCalendarNavigation()
+	const [availability, setAvailability] = useLibraryTablePreference<CalendarAvailability>(
 		'calendar',
 		'availability',
 		'all',
-		isMediaAvailability
+		isCalendarAvailability
 	)
-	const capabilities = useLibraryCapabilities()
+	const [search, setSearch] = useLibraryTablePreference('calendar', 'search', '', (value): value is string => typeof value === 'string')
+	const { status, trackers } = useLibraryCapabilities()
 	const { revision } = useLibraryRefreshes()
-	const canSearch = !capabilities.status || capabilities.trackers
-	const today = localDateKey()
-	const columns = useMemo(() => makeCalendarColumns(today, canSearch), [today, canSearch])
-	const { from, to } = selection ?? { from: localDateKey(-30), to: localDateKey(90) }
-	const hasRange = datePattern.test(from) && datePattern.test(to) && from <= to
+	const canSearch = !status || trackers
+	const { from, to } = range
 	const path = hasRange ? `calendar?${new URLSearchParams({ from, to })}` : null
-	const { data, error, loading } = useLibraryMedia<MediaCalendarResponse>(path, revision)
-
-	function setDate(bound: keyof DateRange, value: string) {
-		setSelection({ period: 'custom', from, to, [bound]: value })
-	}
+	const episodes = useLibraryMedia<MediaCalendarResponse>(path, revision)
+	const movies = useLibraryMedia<MovieWatchlistResponse>('watchlist', revision)
+	const searchPattern = useMemo(() => compileMediaSearch(search), [search])
+	const rows = useMemo(() => {
+		if (!hasRange) {
+			return []
+		}
+		const events = calendarEvents(episodes.data?.episodes ?? [], movies.data?.movies ?? [], range)
+		return filterMediaRows(events, searchPattern.matches, calendarSearchFields).filter((event) =>
+			matchesCalendarAvailability(event, availability, today)
+		)
+	}, [episodes.data, movies.data, range, hasRange, searchPattern.matches, availability, today])
+	const loading = episodes.loading || movies.loading
+	const todayInRange = rangeIncludes(range, today)
+	const todayUnavailable = !hasRange || (customRange && !todayInRange)
 
 	return (
-		<LibraryTablePage label="Episode calendar">
-			<ProviderFeedback state={data} provider="tvdb" />
+		<LibraryTablePage label="Media calendar" title="Calendar">
+			<ProviderFeedback state={episodes.data} provider="tvdb" />
 			<TrackerAvailability available={canSearch} />
-			<MediaError message={error ?? (hasRange ? undefined : 'Choose a start date and an end date on or after it.')} />
-			<MediaTable
-				fillViewport={true}
-				tableId="calendar"
-				label="Calendar episodes"
-				columns={columns}
-				rowJump={{ label: 'Today', find: (rows) => firstUpcomingEpisode(rows, today) }}
-				rows={(data?.episodes ?? []).filter((episode) => matchesAvailability(episode, availability))}
-				rowKey={(episode) => `${episode.showKey}:${episode.id}`}
-				pageSearch={true}
-				searchLabel="Search calendar"
-				searchFields={(episode) => [episode.showTitle, ...episodeSearchFields(episode)]}
-				initialSort={{ column: 'date', direction: 'ascending' }}
-				loading={loading}
-				emptyContent={error ? 'Episode calendar unavailable.' : 'No episodes in this date range.'}
-				controls={
-					<div className="flex flex-wrap items-center gap-2">
-						<MediaAvailabilityFilter value={availability} onChange={setAvailability} />
-						<div className="grid grid-cols-2 gap-2">
-							<Input type="date" label="From" size="sm" value={from} onValueChange={(value) => setDate('from', value)} />
-							<Input type="date" label="Through" size="sm" value={to} onValueChange={(value) => setDate('to', value)} />
-						</div>
-						{selection && (
-							<Button size="sm" variant="light" onPress={() => setSelection(null)}>
-								Reset dates
+			<MediaError message={episodes.error ?? (hasRange ? undefined : 'Choose a start date and an end date on or after it.')} />
+			{movies.error && <MediaError message={`Movie watchlist: ${movies.error}`} />}
+			<div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+				<SearchInput
+					label="Search calendar"
+					placeholder="Filter calendar"
+					value={search}
+					onChange={setSearch}
+					error={searchPattern.error}
+				/>
+				<div className="flex flex-wrap items-center gap-2">
+					<ButtonGroup size="sm" variant="flat" aria-label="Calendar view">
+						{views.map(({ key, label }) => (
+							<Button
+								key={key}
+								aria-pressed={key === view}
+								color={key === view ? 'primary' : 'default'}
+								onPress={() => setView(key)}
+							>
+								{label}
 							</Button>
-						)}
-					</div>
-				}
-			/>
+						))}
+					</ButtonGroup>
+					<Select
+						label="Availability"
+						labelPlacement="outside-left"
+						size="sm"
+						variant="bordered"
+						className="min-w-0 w-60"
+						selectedKeys={[availability]}
+						disallowEmptySelection={true}
+						onChange={({ target }) => {
+							if (isCalendarAvailability(target.value)) {
+								setAvailability(target.value)
+							}
+						}}
+					>
+						{Object.entries(availabilityOptions).map(([key, label]) => (
+							<SelectItem key={key}>{label}</SelectItem>
+						))}
+					</Select>
+				</div>
+			</div>
+			<div className="flex shrink-0 flex-wrap items-center gap-2">
+				<Button size="sm" color="primary" variant="flat" isDisabled={todayUnavailable} onPress={() => goToDate(today)}>
+					Today
+				</Button>
+				{view === 'week' && hasRange && <CalendarWeekControls date={date} range={range} onChange={goToDate} />}
+				<Input type="date" label="Go to date" size="sm" className="min-w-36 w-auto" value={date} onValueChange={goToDate} />
+				<div className="ml-auto grid min-w-0 grid-cols-2 gap-2">
+					<Input type="date" label="From" size="sm" value={from} onValueChange={(value) => setDateRange('from', value)} />
+					<Input type="date" label="Through" size="sm" value={to} onValueChange={(value) => setDateRange('to', value)} />
+				</div>
+				{customRange && (
+					<Button size="sm" variant="light" onPress={resetDates}>
+						Reset dates
+					</Button>
+				)}
+			</div>
+			{hasRange && (
+				<CalendarSchedule
+					view={view}
+					rows={rows}
+					today={today}
+					date={date}
+					loading={loading}
+					canSearch={canSearch}
+					jumpRevision={jumpRevision}
+				/>
+			)}
 		</LibraryTablePage>
 	)
 }

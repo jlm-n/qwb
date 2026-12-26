@@ -1,0 +1,86 @@
+import { useLibraryTablePreference } from '@/hooks/useLibraryTablePreference'
+import type { MediaKind } from '@/types/library-media'
+import { Button, ButtonGroup, Card, Link as HeroLink } from '@heroui/react'
+import type { ReactNode } from 'react'
+import { Link } from 'react-router-dom'
+import { MediaPoster } from './MediaPoster.tsx'
+
+export type LibraryPresentation = 'table' | 'posters'
+
+function isPresentation(value: unknown): value is LibraryPresentation {
+	return value === 'table' || value === 'posters'
+}
+
+export function useLibraryPresentation(tableId: string) {
+	return useLibraryTablePreference<LibraryPresentation>(tableId, 'presentation', 'table', isPresentation)
+}
+
+export function LibraryPresentationSwitch({
+	value,
+	onChange,
+}: { value: LibraryPresentation; onChange: (value: LibraryPresentation) => void }) {
+	return (
+		<ButtonGroup aria-label="Presentation" size="sm" variant="flat">
+			<Button aria-pressed={value === 'table'} color={value === 'table' ? 'primary' : 'default'} onPress={() => onChange('table')}>
+				Table
+			</Button>
+			<Button
+				aria-pressed={value === 'posters'}
+				color={value === 'posters' ? 'primary' : 'default'}
+				onPress={() => onChange('posters')}
+			>
+				Posters
+			</Button>
+		</ButtonGroup>
+	)
+}
+
+export function LibraryPosterCard({
+	kind,
+	title,
+	posterUrl,
+	to,
+	href,
+	subtitle,
+	children,
+	actions,
+}: {
+	kind: MediaKind
+	title: string
+	posterUrl?: string | null
+	to?: string
+	href?: string
+	subtitle?: ReactNode
+	children?: ReactNode
+	actions?: ReactNode
+}) {
+	const heading = (
+		<>
+			<MediaPoster kind={kind} url={posterUrl} size="tile" />
+			<h2 className="px-3 pt-2 text-small font-semibold [overflow-wrap:anywhere]">{title}</h2>
+		</>
+	)
+	const linkClass =
+		'block text-foreground hover:text-primary focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-primary'
+
+	return (
+		<Card as="article" radius="lg" shadow="none" className="h-full min-w-0 overflow-hidden border border-divider bg-content1">
+			{to ? (
+				<Link to={to} className={linkClass}>
+					{heading}
+				</Link>
+			) : href ? (
+				<HeroLink href={href} isExternal={true} color="foreground" className={linkClass}>
+					{heading}
+				</HeroLink>
+			) : (
+				heading
+			)}
+			<div className="flex flex-1 flex-col gap-2 px-3 pb-3 pt-1.5">
+				{subtitle && <p className="text-tiny text-default-600">{subtitle}</p>}
+				{children}
+				{actions && <div className="mt-auto flex flex-wrap gap-1">{actions}</div>}
+			</div>
+		</Card>
+	)
+}

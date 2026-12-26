@@ -475,10 +475,11 @@ it('refreshes TVDB and TMDB independently and exposes provider-specific metadata
 	const scratch = await mkdtemp(join(tmpdir(), 'qwb-metadata-refresh-'))
 	const tv = join(scratch, 'tv')
 	const movies = join(scratch, 'movies')
-	await Promise.all([mkdir(tv), mkdir(movies)])
+	const movieFolder = join(movies, 'Fixture Movie (2024)')
+	await Promise.all([mkdir(tv), mkdir(movieFolder, { recursive: true })])
 	await Promise.all([
 		writeFile(join(tv, 'Fixture.Show.S01E01.mkv'), 'series fixture'),
-		writeFile(join(movies, 'Fixture.Movie.2024.mkv'), 'movie fixture'),
+		writeFile(join(movieFolder, 'Fixture.Movie.2024.mkv'), 'movie fixture'),
 	])
 	let respondToTvdb!: (response: Response) => void
 	const tvdbLogin = new Promise<Response>((resolve) => {
@@ -564,6 +565,8 @@ it('queues a requested filesystem refresh behind a running torrent refresh and p
 		query(service, '/refresh/torrents', 'POST')
 		const queued = query<LibraryStatus>(service, '/refresh/filesystem', 'POST')
 		expect(queued.refreshes).toMatchObject({ torrents: { running: true }, filesystem: { running: true, lastRefreshedAt: null } })
+		expect(queued.refreshes?.torrents?.progress).toMatchObject({ phase: 'reading-torrents' })
+		expect(queued.refreshes?.filesystem.progress).toBeUndefined()
 		expect(query<LibraryFilePage>(service, '/files').total).toBe(0)
 		sendResponse(Response.json([]))
 		await vi.waitFor(() =>
@@ -723,10 +726,11 @@ it.each(['89', '0'])('schedules provider refreshes independently with the TMDB i
 	const scratch = await mkdtemp(join(tmpdir(), 'qwb-scheduled-metadata-refresh-'))
 	const tv = join(scratch, 'tv')
 	const movies = join(scratch, 'movies')
-	await Promise.all([mkdir(tv), mkdir(movies)])
+	const movieFolder = join(movies, 'Fixture Movie (2024)')
+	await Promise.all([mkdir(tv), mkdir(movieFolder, { recursive: true })])
 	await Promise.all([
 		writeFile(join(tv, 'Fixture.Show.S01E01.mkv'), 'series fixture'),
-		writeFile(join(movies, 'Fixture.Movie.2024.mkv'), 'movie fixture'),
+		writeFile(join(movieFolder, 'Fixture.Movie.2024.mkv'), 'movie fixture'),
 	])
 	const fetch = vi.fn((url: URL) => {
 		switch (url.pathname) {

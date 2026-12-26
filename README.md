@@ -91,9 +91,11 @@ For an unmatched movie with verified file links, **Refresh metadata** also check
 
 1. In `tools/.env`, set the credentials for each tracker you use. Use `QWB_AITHER_TOKEN`, `QWB_BLUTOPIA_TOKEN`, or `QWB_HAWK_UNO_TOKEN` for the built-in UNIT3D trackers. To enable C411, set `QWB_C411_TOKEN` to a key from its API integrations page with Torznab access. QWB connects directly to C411's Torznab API. Use `QWB_UNIT3D_TRACKERS` to add another UNIT3D instance with its name, HTTPS base URL, and token. Restart the local server after editing the configuration. [C411 API integrations](https://c411.org/user/integrations) · [Environment sample](tools/.env.sample)
 2. Open **Watchlist** from the **QWB** menu, search TMDB by title, and add an upcoming or released movie. QWB saves watchlist entries in the library database and shows the release date and current local and torrent status. Set `QWB_TMDB_RELEASE_REGION` to a two-letter country code such as `FR` to prefer that region's digital or physical dates when available.
-3. Use **Find torrents** on a season, an episode, a matched movie that needs a local copy, or a watchlist entry. Use the tracker dropdown to select sources and press **Search**. QWB remembers the submitted selection for that view. You can refine the query or load the next page from an individual tracker when that tracker offers one. **Download** shows progress on the result row and adds the torrent stopped with its original folders and filenames.
+3. Use **Find torrents** on a season, an episode, a matched movie that needs a local copy, or a watchlist entry. Use the tracker dropdown to select sources and press **Search**. QWB remembers the submitted selection for that view. You can refine the query or load the next page from an individual tracker when that tracker offers one. **Add stopped** shows progress on the result row and adds the torrent with its original folders and filenames.
 
-In the **Torrents** table, choose **Find alternatives** from the context menu of a single torrent. **Find torrents** fills the query with the title, year, and any season or episode numbers it finds, omitting technical tags and the release group. Edit the query as needed, then press **Search** to query the trackers. The **Size difference** column compares each result with the selected torrent’s full size. **Download** adds a result stopped and uses the same folder rule as the **Set location** wand under the configured movie or TV root.
+Open **Discover** from the **QWB** menu to browse TMDB trends, subscription streaming, upcoming TV airings, and movie rentals. [Discover setup](docs/site/guides/library.md#discover-with-tmdb)
+
+In the **Torrents** table, choose **Find alternatives** from the context menu of a single torrent. **Find torrents** fills the query with the title, year, and any season or episode numbers it finds, omitting technical tags and the release group. Edit the query as needed, then press **Search** to query the trackers. The **Size difference** column compares each result with the selected torrent’s full size. **Add stopped** uses the same folder rule as the **Set location** wand under the configured movie or TV root.
 
 The search panel shows detected IDs and episode numbers beside **Advanced search**. Open it to edit the TMDB, IMDb, or TVDB ID, season, or episode, or choose **Use title only**. Clear the release name to search using only the selected IDs and episode filters. QWB shows which criteria each tracker used and skips trackers that cannot apply a custom criterion.
 
@@ -111,13 +113,9 @@ Matched movies use their TMDB ID on UNIT3D trackers and C411. QWB saves verified
 
 In the torrent table and the **Trackers** tab, a tracker chip opens the original torrent page when the qBittorrent comment contains a matching tracker permalink.
 
-For individual episodes, **Preview** shows the library destination and file layout before you choose **Add stopped**. QWB checks for destination collisions before submission.
-
 ### Cross-seed an existing torrent
 
-1. Open **Cross-seed** from the **QWB** menu and select **Find candidates** for a completed torrent. QWB groups completed copies with the same name and compatible sizes, skips trackers already used by the group, and sends matched provider IDs to trackers that support them. If a release has several copies, choose the source copy whose files and save path you want to reuse.
-2. Select **Preview** on a candidate to review the original torrent's save path and the files that will be reused. QWB checks that the file paths and sizes match before it offers **Recheck and seed**.
-3. Confirm to add the candidate stopped. qBittorrent rechecks the files in place and starts the candidate only after every file passes. QWB continues checking the result if you close the dialog. A failed verification leaves the candidate stopped.
+Use **Find alternatives** in the Torrents context menu and enable **Cross-seed opportunities** to compare eligible releases. The verified cross-seed workflow is available through MCP. Choose a completed source torrent, find a candidate, and review its preview before confirming the add. qBittorrent rechecks the files in place, and the candidate starts only after all files pass. [MCP tool workflows](docs/mcp.md#tool-workflows)
 
 Cross-seeding uses paths reported by qBittorrent, including save paths outside the library mounts. QWB verifies that preallocation is disabled before submitting a cross-seed because it can resize shared files.
 

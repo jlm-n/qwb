@@ -45,6 +45,8 @@ const PRIORITY_TO_STRING: Record<QBittorrentFilePriority, string> = {
 	[QBittorrentFilePriority.MAXIMAL]: 'Maximal',
 }
 
+const compactColumn = 'w-px whitespace-nowrap'
+
 const TorrentPriorityCell = memo(
 	({ torrentHash, fileId, priority }: { torrentHash?: string; fileId: string; priority: QBittorrentFilePriority }) => {
 		const [selectedKeys, setSelectedKeys] = useState<Selection>(new Set([priority]))
@@ -99,7 +101,7 @@ const FileNameCell = memo(
 		fileName: string
 		onNamePressed: (target: HTMLElement, path: string, fullPath: string) => void
 	}) => (
-		<Breadcrumbs>
+		<Breadcrumbs classNames={{ list: 'flex-nowrap' }}>
 			{fileName.split('/').map((item, i, array) => {
 				const path = array.slice(0, i + 1).join('/')
 				if (i < array.length - 1) {
@@ -295,6 +297,7 @@ function TorrentFileList({
 				isHeaderSticky={true}
 				isStriped={true}
 				className="px-4"
+				classNames={{ th: 'px-2', td: 'px-2' }}
 				selectionMode="multiple"
 				selectionBehavior="replace"
 				showSelectionCheckboxes={true}
@@ -305,47 +308,53 @@ function TorrentFileList({
 				removeWrapper={true}
 			>
 				<TableHeader>
-					<TableColumn width={50} allowsSorting={true} key="index">
+					<TableColumn className={compactColumn} allowsSorting={true} key="index">
 						INDEX
 					</TableColumn>
-					<TableColumn minWidth="100%" allowsSorting={true} key="name">
+					<TableColumn className="min-w-40" allowsSorting={true} key="name">
 						NAME
 					</TableColumn>
-					<TableColumn width={100} allowsSorting={true} key="size">
+					<TableColumn className={compactColumn} allowsSorting={true} key="size">
 						SIZE
 					</TableColumn>
-					<TableColumn width={100} allowsSorting={true} key="progress">
+					<TableColumn className={compactColumn} allowsSorting={true} key="progress">
 						PROGRESS
 					</TableColumn>
-					<TableColumn width={50} allowsSorting={true} key="availability">
+					<TableColumn className={compactColumn} allowsSorting={true} key="availability">
 						AVAIL.
 					</TableColumn>
-					<TableColumn width={150} allowsSorting={true} key="priority">
+					<TableColumn className={compactColumn} allowsSorting={true} key="priority">
 						PRIORITY
+					</TableColumn>
+					<TableColumn className={compactColumn} hideHeader={true} key="media-info">
+						MediaInfo
 					</TableColumn>
 				</TableHeader>
 				<TableBody items={sortedFiles || []}>
 					{({ index, name, size, progress, availability, priority }) => (
 						<TableRow key={index}>
-							<TableCell>{index}</TableCell>
-							<TableCell>
-								<div className="flex items-center justify-between gap-2">
-									<FileNameCell fileName={name} onNamePressed={onNamePressed} />
+							<TableCell className={compactColumn}>{index}</TableCell>
+							<TableCell className="whitespace-nowrap">
+								<FileNameCell fileName={name} onNamePressed={onNamePressed} />
+							</TableCell>
+							<TableCell className={compactColumn}>{prettyBytes(size)}</TableCell>
+							<TableCell className={compactColumn}>
+								<TorrentProgressCell progress={progress} torrentState="unknown" />
+							</TableCell>
+							<TableCell className={compactColumn}>{availability.toFixed(2)}</TableCell>
+							<TableCell className={compactColumn}>
+								<TorrentPriorityCell fileId={index.toString()} torrentHash={torrentHash} priority={priority} />
+							</TableCell>
+							<TableCell className={compactColumn}>
+								<div className="size-6">
 									{libraryAvailable && torrentHash && progress === 1 && (
 										<MediaInfoButton
 											target={{ kind: 'torrent', hash: torrentHash, index }}
 											fileName={name.slice(name.lastIndexOf('/') + 1)}
+											isIconOnly={true}
 										/>
 									)}
 								</div>
-							</TableCell>
-							<TableCell>{prettyBytes(size)}</TableCell>
-							<TableCell>
-								<TorrentProgressCell progress={progress} torrentState="unknown" />
-							</TableCell>
-							<TableCell>{availability.toFixed(2)}</TableCell>
-							<TableCell>
-								<TorrentPriorityCell fileId={index.toString()} torrentHash={torrentHash} priority={priority} />
 							</TableCell>
 						</TableRow>
 					)}

@@ -10,11 +10,29 @@ import type {
 	MonitoringTorrentCounts,
 	MonitoringUnassociated,
 } from '@/types/monitoring'
-import { Button, ButtonGroup, Chip, Progress, Spinner } from '@heroui/react'
+import {
+	Accordion,
+	AccordionItem,
+	Alert,
+	Button,
+	ButtonGroup,
+	Chip,
+	Link,
+	Progress,
+	Select,
+	SelectItem,
+	Spinner,
+	Table,
+	TableBody,
+	TableCell,
+	TableColumn,
+	TableHeader,
+	TableRow,
+} from '@heroui/react'
 import { IconArrowDown, IconArrowUp, IconRefresh } from '@tabler/icons-react'
 import prettyBytes from 'pretty-bytes'
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link as RouterLink } from 'react-router-dom'
 
 const periods = { minute: 'Minute', hour: 'Hour', day: 'Day' } as const
 const historyWindows = { minute: '24 hours', hour: '7 days', day: '60 days' } as const
@@ -22,7 +40,7 @@ const bucketDuration = { minute: 60_000, hour: 3_600_000, day: 86_400_000 } as c
 const pollInterval = 15_000
 const card = 'min-w-0 rounded-large border border-divider bg-content1 p-4 sm:p-5'
 const muted = 'text-small text-default-600'
-const chartSelect = 'max-w-full rounded-small border border-divider bg-content1 px-2 py-1 text-small'
+const torrentStatusPrefix = 'status:'
 const chartWidth = 1000
 const chartHeight = 160
 const chartPad = 8
@@ -196,7 +214,7 @@ function UnassociatedMetric({ inventory }: { inventory: MonitoringUnassociated |
 			)}
 			{known && inventory.stale && <p className="text-tiny text-warning-700">Some library data may be stale or missing.</p>}
 			{inventory && (
-				<Link className="self-start text-small text-primary hover:underline" to="/library/files">
+				<Link as={RouterLink} size="sm" underline="hover" className="self-start" to="/library/files">
 					Open Files
 				</Link>
 			)}
@@ -256,7 +274,7 @@ function Summary({ report }: { report: MonitoringReport }) {
 						{!connection.connected && ' · Last known'}
 					</p>
 				)}
-				<Link className="self-start text-small text-primary hover:underline" to="/">
+				<Link as={RouterLink} size="sm" underline="hover" className="self-start" to="/">
 					Open Torrents
 				</Link>
 			</Metric>
@@ -512,23 +530,28 @@ function HistoryChart({
 }
 
 interface HistoryColumn {
+	key: string
 	label: string
 	cell: (bucket: MonitoringBucket) => ReactNode
 }
 
 function overviewColumns(state: HistorySeries, mountPath?: string): HistoryColumn[] {
 	const columns: HistoryColumn[] = [
-		{ label: 'Downloaded', cell: ({ downloadBytes }) => bytesText(downloadBytes) },
-		{ label: 'Uploaded', cell: ({ uploadBytes }) => bytesText(uploadBytes) },
-		{ label: 'Total torrents', cell: ({ totalTorrents }) => numberText(totalTorrents) },
-		{ label: state.label, cell: (bucket) => numberText(state.value(bucket)) },
-		{ label: 'With errors', cell: ({ errorTorrents }) => numberText(errorTorrents) },
-		{ label: 'Samples', cell: ({ samples }) => numberText(samples) },
+		{ key: 'downloaded', label: 'Downloaded', cell: ({ downloadBytes }) => bytesText(downloadBytes) },
+		{ key: 'uploaded', label: 'Uploaded', cell: ({ uploadBytes }) => bytesText(uploadBytes) },
+		{ key: 'total', label: 'Total torrents', cell: ({ totalTorrents }) => numberText(totalTorrents) },
+		{ key: 'state', label: state.label, cell: (bucket) => numberText(state.value(bucket)) },
+		{ key: 'errors', label: 'With errors', cell: ({ errorTorrents }) => numberText(errorTorrents) },
+		{ key: 'samples', label: 'Samples', cell: ({ samples }) => numberText(samples) },
 	]
 	if (mountPath) {
 		columns.push(
-			{ label: 'Storage used', cell: (bucket) => bytesText(findMount(bucket, mountPath)?.usedBytes ?? null) },
-			{ label: 'Storage available', cell: (bucket) => bytesText(findMount(bucket, mountPath)?.availableBytes ?? null) }
+			{ key: 'used', label: 'Storage used', cell: (bucket) => bytesText(findMount(bucket, mountPath)?.usedBytes ?? null) },
+			{
+				key: 'available',
+				label: 'Storage available',
+				cell: (bucket) => bytesText(findMount(bucket, mountPath)?.availableBytes ?? null),
+			}
 		)
 	}
 	return columns
@@ -551,63 +574,131 @@ function SpeedValues({ stats }: { stats: MonitoringSpeedStats | null | undefined
 }
 
 const speedColumns: HistoryColumn[] = speedDirections.map(({ key, title }) => ({
+	key,
 	label: title,
 	cell: (bucket) => <SpeedValues stats={bucket[key]} />,
 }))
 
+interface ChartChoice {
+	key: string
+	label: string
+}
+
+function ChartSelect({
+	label,
+	value,
+	choices,
+	onChange,
+}: { label: string; value: string; choices: ChartChoice[]; onChange: (choice: string) => void }) {
+	return (
+		<Select
+			label={label}
+			labelPlacement="outside-left"
+			size="sm"
+			variant="bordered"
+			disableAnimation={true}
+			className="w-full max-w-56"
+			classNames={{ label: 'text-tiny text-default-600', value: 'truncate' }}
+			selectedKeys={[value]}
+			disallowEmptySelection={true}
+			onSelectionChange={(keys) => {
+				const key = keys === 'all' ? undefined : keys.values().next().value
+				if (typeof key === 'string') {
+					onChange(key)
+				}
+			}}
+		>
+			{choices.map(({ key, label }) => (
+				<SelectItem key={key}>{label}</SelectItem>
+			))}
+		</Select>
+	)
+}
+
+const windowColumn: HistoryColumn = {
+	key: 'window',
+	label: 'Window start (UTC)',
+	cell: ({ start }) => {
+		const instant = new Date(start).toISOString()
+		return <time dateTime={instant}>{instant.slice(0, 16).replace('T', ' ')}</time>
+	},
+}
+
+function HistoryData({ buckets, columns }: { buckets: MonitoringBucket[]; columns: HistoryColumn[] }) {
+	const visibleColumns = [windowColumn, ...columns]
+	return (
+		<div className="max-h-80 overflow-auto">
+			<Table
+				// biome-ignore lint/a11y/useSemanticElements: HeroUI renders a table with an interactive grid role by default. This table is read-only.
+				role="table"
+				aria-label="Monitoring history data"
+				isHeaderSticky={true}
+				isKeyboardNavigationDisabled={true}
+				removeWrapper={true}
+				classNames={{
+					table: 'whitespace-nowrap text-left text-small tabular-nums',
+					th: 'rounded-none border-b border-divider bg-content1 px-4 py-2',
+					tr: 'border-b border-divider last:border-0',
+					td: 'px-4 py-2',
+				}}
+			>
+				<TableHeader>
+					{visibleColumns.map(({ key, label }) => (
+						<TableColumn key={key} isRowHeader={key === windowColumn.key}>
+							{label}
+						</TableColumn>
+					))}
+				</TableHeader>
+				<TableBody>
+					{[...buckets].reverse().map((bucket) => (
+						<TableRow key={bucket.start}>
+							{visibleColumns.map(({ key, cell }) => {
+								const isRowHeader = key === windowColumn.key
+								return (
+									<TableCell
+										key={key}
+										as={isRowHeader ? 'th' : 'td'}
+										role={isRowHeader ? 'rowheader' : 'cell'}
+										scope={isRowHeader ? 'row' : undefined}
+										className={isRowHeader ? 'text-left font-normal' : undefined}
+									>
+										{cell(bucket)}
+									</TableCell>
+								)
+							})}
+						</TableRow>
+					))}
+				</TableBody>
+			</Table>
+		</div>
+	)
+}
+
 function HistoryTable({ buckets, state, mountPath }: { buckets: MonitoringBucket[]; state: HistorySeries; mountPath?: string }) {
-	const [open, setOpen] = useState(false)
 	const [view, setView] = useState('overview')
 	const columns = view === 'speeds' ? speedColumns : overviewColumns(state, mountPath)
 	return (
-		<details className="rounded-medium border border-divider bg-content1" onToggle={(event) => setOpen(event.currentTarget.open)}>
-			<summary className="cursor-pointer rounded-medium px-4 py-2 text-small font-medium focus-visible:outline focus-visible:outline-focus">
-				View history data
-			</summary>
-			<div className="border-t border-divider px-4 py-2">
-				<label className="inline-flex items-center gap-2 text-small text-default-600">
-					Data
-					<select className={chartSelect} value={view} onChange={(event) => setView(event.target.value)}>
-						<option value="overview">Overview</option>
-						<option value="speeds">Transfer speeds</option>
-					</select>
-				</label>
-			</div>
-			{open && (
-				<div className="max-h-80 overflow-auto">
-					<table aria-label="Monitoring history data" className="w-full whitespace-nowrap text-left text-small tabular-nums">
-						<thead className="sticky top-0 bg-content1 text-default-600">
-							<tr>
-								<th scope="col" className="border-b border-divider px-4 py-2 font-medium">
-									Window start (UTC)
-								</th>
-								{columns.map(({ label }) => (
-									<th key={label} scope="col" className="border-b border-divider px-4 py-2 font-medium">
-										{label}
-									</th>
-								))}
-							</tr>
-						</thead>
-						<tbody>
-							{[...buckets].reverse().map((bucket) => (
-								<tr key={bucket.start} className="border-b border-divider last:border-0">
-									<th scope="row" className="px-4 py-2 font-normal">
-										<time dateTime={new Date(bucket.start).toISOString()}>
-											{new Date(bucket.start).toISOString().slice(0, 16).replace('T', ' ')}
-										</time>
-									</th>
-									{columns.map(({ label, cell }) => (
-										<td key={label} className="px-4 py-2">
-											{cell(bucket)}
-										</td>
-									))}
-								</tr>
-							))}
-						</tbody>
-					</table>
+		<Accordion
+			className="rounded-medium border border-divider bg-content1 px-0"
+			isCompact={true}
+			disableAnimation={true}
+			itemClasses={{ trigger: 'px-4 py-2', title: 'text-small font-medium', content: 'p-0' }}
+		>
+			<AccordionItem key="history" title="View history data">
+				<div className="border-t border-divider px-4 py-2">
+					<ChartSelect
+						label="Data"
+						value={view}
+						choices={[
+							{ key: 'overview', label: 'Overview' },
+							{ key: 'speeds', label: 'Transfer speeds' },
+						]}
+						onChange={setView}
+					/>
 				</div>
-			)}
-		</details>
+				<HistoryData buckets={buckets} columns={columns} />
+			</AccordionItem>
+		</Accordion>
 	)
 }
 
@@ -682,22 +773,18 @@ function MonitoringHistory({
 					formatValue={numberText}
 					empty="Torrent counts appear after the first sample."
 					control={
-						<label className="flex flex-wrap items-center gap-2 text-tiny text-default-600">
-							Status
-							<select
-								aria-label="Torrent status"
-								className={chartSelect}
-								value={status}
-								onChange={(event) => setStatus(event.target.value)}
-							>
-								<option value="">Total and active</option>
-								{statusOptions(report.current, buckets, status).map((option) => (
-									<option key={option} value={option}>
-										{statusLabel(option)}
-									</option>
-								))}
-							</select>
-						</label>
+						<ChartSelect
+							label="Torrent status"
+							value={status ? `${torrentStatusPrefix}${status}` : 'summary'}
+							choices={[
+								{ key: 'summary', label: 'Total and active' },
+								...statusOptions(report.current, buckets, status).map((option) => ({
+									key: `${torrentStatusPrefix}${option}`,
+									label: statusLabel(option),
+								})),
+							]}
+							onChange={(key) => setStatus(key === 'summary' ? '' : key.slice(torrentStatusPrefix.length))}
+						/>
 					}
 				/>
 				<HistoryChart
@@ -725,16 +812,12 @@ function MonitoringHistory({
 						formatValue={bytesText}
 						empty="Waiting for storage samples."
 						control={
-							<label className="flex flex-wrap items-center gap-2 text-tiny text-default-600">
-								Mount
-								<select className={chartSelect} value={mountPath} onChange={(event) => setMount(event.target.value)}>
-									{[...mounts].map(([path, label]) => (
-										<option key={path} value={path}>
-											{label} ({path})
-										</option>
-									))}
-								</select>
-							</label>
+							<ChartSelect
+								label="Mount"
+								value={mountPath}
+								choices={[...mounts].map(([path, label]) => ({ key: path, label: `${label} (${path})` }))}
+								onChange={setMount}
+							/>
 						}
 					/>
 				)}
@@ -758,9 +841,12 @@ export function MonitoringPage() {
 				</Button>
 			</header>
 			{error && (
-				<p className="rounded-medium bg-warning-50 px-4 py-3 text-small text-warning-700" role="alert">
-					{error} {report && 'Showing the last loaded data.'}
-				</p>
+				<Alert
+					color="warning"
+					variant="flat"
+					hideIcon={true}
+					description={report ? `${error} Showing the last loaded data.` : error}
+				/>
 			)}
 			{!(report || error) && <Spinner label="Loading monitoring data" />}
 			{report && (

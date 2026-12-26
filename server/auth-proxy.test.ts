@@ -34,9 +34,38 @@ async function close(server: ReturnType<typeof createServer>) {
 	})
 }
 
-async function startProxy(hostname = 'localhost', useConfigFile = false) {
+async function startProxy(hostname = 'localhost', useConfigFile = false, fixtureDiscover = false) {
 	const scratch = await mkdtemp(join(tmpdir(), 'qwb-auth-proxy-'))
 	const secret = 'QWB auth proxy fixture with a disposable secret'
+	const preload = join(scratch, 'discover.mjs')
+	if (fixtureDiscover) {
+		await writeFile(
+			preload,
+			`const upstreamFetch = globalThis.fetch;
+			let browseCalls = 0;
+			const movie = { id: 77, title: 'Fixture Movie', release_date: '2025-01-01' };
+			globalThis.fetch = (input, init) => {
+				const url = new URL(input instanceof Request ? input.url : input);
+				if (url.origin !== 'https://api.themoviedb.org') return upstreamFetch(input, init);
+				if (url.pathname === '/3/movie/77') return Promise.resolve(Response.json(movie));
+				if (url.pathname === '/3/trending/movie/week' && ++browseCalls === 1) {
+					return Promise.resolve(Response.json({ page: 1, total_pages: 1, results: [movie] }));
+				}
+				if (url.pathname === '/3/watch/providers/regions') {
+					return Promise.resolve(Response.json({ results: [
+						{ iso_3166_1: 'US', english_name: 'United States' },
+						{ iso_3166_1: 'FR', english_name: 'France' },
+					] }));
+				}
+				if (url.pathname === '/3/discover/movie' && url.searchParams.get('with_watch_monetization_types') === 'flatrate') {
+					const region = url.searchParams.get('watch_region');
+					const title = 'Fixture Movie ' + region;
+					return Promise.resolve(Response.json({ page: 1, total_pages: 1, results: [{ ...movie, title }] }));
+				}
+				return Promise.resolve(new Response(null, { status: 500 }));
+			};`
+		)
+	}
 	if (useConfigFile) {
 		const configuration = [
 			`BETTER_AUTH_SECRET=${secret}`,
@@ -78,7 +107,7 @@ async function startProxy(hostname = 'localhost', useConfigFile = false) {
 	const port = await listen(reservation)
 	await close(reservation)
 	const origin = `http://${hostname}:${port}`
-	const proxy = spawn(process.execPath, ['tools/dev-proxy.js', '--static'], {
+	const proxy = spawn(process.execPath, [...(fixtureDiscover ? ['--import', preload] : []), 'tools/dev-proxy.js', '--static'], {
 		env: {
 			...process.env,
 			NODE_ENV: 'production',
@@ -106,7 +135,10 @@ async function startProxy(hostname = 'localhost', useConfigFile = false) {
 			QBITTORRENT_INSTANCE_URL: `http://${host}:${upstreamPort}`,
 			QBITTORRENT_API_TOKEN: useConfigFile ? undefined : qbtToken,
 			QWB_MCP_HTTP_TOKEN: mcpToken,
-			TMDB_ACCESS_TOKEN: '',
+			TMDB_ACCESS_TOKEN: fixtureDiscover ? 'tmdb-fixture-token' : '',
+			QWB_TMDB_RELEASE_REGION: 'US',
+			QWB_LIBRARY_TMDB_REFRESH_INTERVAL_SECONDS: '0',
+			QWB_LIBRARY_TVDB_REFRESH_INTERVAL_SECONDS: '0',
 			TVDB_API_KEY: '',
 			QWB_AITHER_TOKEN: '',
 			QWB_BLUTOPIA_TOKEN: '',
@@ -154,6 +186,9 @@ test('requires a QWB session for browser APIs while HTTP and stdio MCP keep usin
 		await expect.poll(proxy.health, { timeout: 7500 }).toBe(200)
 		const torrentsUrl = `${origin}/api/v2/torrents/info`
 		const libraryUrl = `${origin}/api/library/v1/status`
+		const searchUrl = `${origin}/api/search/v1?${new URLSearchParams({ q: '/^Example transfer$/i' })}`
+		const discoverUrl = `${origin}/api/discover/v1`
+		const discoverWatchlist = `${discoverUrl}/watchlist/show/123`
 		const mcpUrl = new URL('/mcp', origin)
 		const bearer = { Authorization: `Bearer ${mcpToken}` }
 		const aliasOrigin = `http://${host}:${port}`
@@ -168,6 +203,10 @@ test('requires a QWB session for browser APIs while HTTP and stdio MCP keep usin
 		expect(await session.json()).toBeNull()
 		expect((await fetch(torrentsUrl)).status).toBe(401)
 		expect((await fetch(libraryUrl, { headers: bearer })).status).toBe(401)
+		expect((await fetch(searchUrl, { headers: bearer })).status).toBe(401)
+		expect((await fetch(discoverUrl)).status).toBe(401)
+		expect((await fetch(`${discoverUrl}/regions`)).status).toBe(401)
+		expect((await fetch(discoverWatchlist, { method: 'PUT' })).status).toBe(401)
 		const monitoringUrl = `${origin}/api/monitoring/v1`
 		expect((await fetch(monitoringUrl)).status).toBe(401)
 		expect((await fetch(`${origin}/api/v2/auth/login`, { method: 'POST' })).status).toBe(404)
@@ -186,6 +225,32 @@ test('requires a QWB session for browser APIs while HTTP and stdio MCP keep usin
 		expect(Cookie).toBeTruthy()
 		await expect.poll(() => syncRequests.length).toBe(1)
 		expect((await fetch(monitoringUrl, { headers: { Cookie } })).status).toBe(200)
+		const searched = await fetch(searchUrl, { headers: { Cookie } })
+		expect(searched.status).toBe(200)
+		expect(await searched.json()).toMatchObject({
+			groups: [{ kind: 'torrent', total: 1, results: [{ hash: 'fixture', title: 'Example transfer' }] }],
+			unavailable: [],
+		})
+		expect((await fetch(searchUrl, { headers: { Cookie, Origin: 'https://other.invalid' } })).status).toBe(403)
+		const discover = await fetch(`${discoverUrl}?feed=on-tv`, { headers: { Cookie } })
+		expect(discover.status).toBe(200)
+		expect(discover.headers.get('cache-control')).toBe('no-store')
+		expect(await discover.json()).toMatchObject({
+			feed: 'on-tv',
+			kind: 'show',
+			page: 1,
+			totalPages: 0,
+			status: 'unconfigured',
+			watchlistAvailable: false,
+			items: [],
+		})
+		expect((await fetch(discoverWatchlist, { method: 'PUT', headers: { Cookie } })).status).toBe(503)
+		expect((await fetch(discoverWatchlist, { method: 'PUT', headers: { Cookie, Origin: 'https://other.invalid' } })).status).toBe(403)
+		expect((await fetch(`${discoverUrl}/watchlist/movie/1e3`, { method: 'PUT', headers: { Cookie } })).status).toBe(400)
+		expect((await fetch(`${discoverUrl}?page=501`, { headers: { Cookie } })).status).toBe(400)
+		expect((await fetch(`${discoverUrl}?period=month`, { headers: { Cookie } })).status).toBe(400)
+		expect((await fetch(`${discoverUrl}?feed=streaming&region=Europe`, { headers: { Cookie } })).status).toBe(400)
+		expect((await fetch(`${discoverUrl}?feed=streaming&region=FR&region=US`, { headers: { Cookie } })).status).toBe(400)
 		expect(syncRequests).toHaveLength(1)
 		const torrentResponse = await fetch(torrentsUrl, { headers: { Cookie } })
 		expect(torrentResponse.status).toBe(200)
@@ -239,6 +304,57 @@ test('requires a QWB session for browser APIs while HTTP and stdio MCP keep usin
 		expect(stdioRead.structuredContent).toEqual(httpRead.structuredContent)
 	} finally {
 		await Promise.allSettled([httpClient.close(), stdioClient.close()])
+		await proxy.close()
+	}
+})
+
+test('a cached Discover page reads current watchlist membership after the card action', { timeout: 20_000 }, async () => {
+	const proxy = await startProxy('localhost', false, true)
+	try {
+		await expect.poll(proxy.health, { timeout: 7500 }).toBe(200)
+		const login = await fetch(`${proxy.origin}/api/auth/sign-in/username`, {
+			method: 'POST',
+			headers: { Origin: proxy.origin, 'Content-Type': 'application/json' },
+			body: JSON.stringify({ username: 'qwb-admin', password }),
+		})
+		expect(login.status).toBe(200)
+		const Cookie = login.headers
+			.getSetCookie()
+			.map((value) => value.split(';', 1)[0])
+			.join('; ')
+		const headers = { Cookie }
+		const discover = `${proxy.origin}/api/discover/v1`
+		const readCard = async () => {
+			const response = await fetch(discover, { headers })
+			expect(response.status).toBe(200)
+			const body = await response.json()
+			expect(body.watchlistAvailable).toBe(true)
+			return body.items[0].membership
+		}
+		expect(await readCard()).toEqual({ libraryKey: null, watchlisted: false })
+		const add = await fetch(`${discover}/watchlist/movie/77`, { method: 'PUT', headers })
+		expect(add.status).toBe(200)
+		expect(await add.json()).toEqual({ membership: { libraryKey: null, watchlisted: true } })
+		expect(await readCard()).toEqual({ libraryKey: null, watchlisted: true })
+		const remove = await fetch(`${proxy.origin}/api/library/v1/media/watchlist/77`, { method: 'DELETE', headers })
+		expect(remove.status).toBe(200)
+		expect(await readCard()).toEqual({ libraryKey: null, watchlisted: false })
+		const regions = await fetch(`${discover}/regions`, { headers })
+		expect(regions.status).toBe(200)
+		expect(await regions.json()).toMatchObject({
+			defaultRegion: 'US',
+			regions: [
+				{ code: 'FR', name: 'France' },
+				{ code: 'US', name: 'United States' },
+			],
+		})
+		const usa = await fetch(`${discover}?feed=streaming`, { headers })
+		const france = await fetch(`${discover}?feed=streaming&region=fr`, { headers })
+		expect(usa.status).toBe(200)
+		expect(france.status).toBe(200)
+		expect(await usa.json()).toMatchObject({ region: 'US', items: [{ title: 'Fixture Movie US' }] })
+		expect(await france.json()).toMatchObject({ region: 'FR', items: [{ title: 'Fixture Movie FR' }] })
+	} finally {
 		await proxy.close()
 	}
 })

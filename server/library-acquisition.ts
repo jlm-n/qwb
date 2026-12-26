@@ -15,6 +15,7 @@ import type {
 	TrackerTargetRef,
 } from '../src/types/library-acquisition.ts'
 import { TRACKER_QUERY_MAX_LENGTH } from '../src/types/library-acquisition.ts'
+import type { DiscoverKind, DiscoverMembership } from '../src/types/library-discover.ts'
 import type { MediaEpisode } from '../src/types/library-media.ts'
 import type { TorrentAddPlan } from './cross-seed-add.ts'
 import { TORRENT_ID, createCrossSeedSources } from './cross-seed-sources.ts'
@@ -47,6 +48,8 @@ const RESULT_TTL = 30 * 60 * 1000
 const MAX_STORED_RESULTS = 2_500
 const MAX_TRACKER_PAGES = 20
 const MAX_STORED_CONTINUATIONS = 750
+const DISCOVER_SHOW_LOOKUP_WORKERS = 4
+const NO_DISCOVER_MEMBERSHIP: DiscoverMembership = { libraryKey: null, watchlisted: false }
 const advancedCriteriaKeys = new Set(['tmdbId', 'tvdbId', 'imdbId', 'season', 'episode'])
 const ROUTES = new Set([
 	'/media/watchlist',
@@ -330,6 +333,120 @@ export function createLibraryAcquisition(
 	)
 	const results = new Map<string, Result>()
 	const continuations = new Map<string, MoreResults>()
+
+	function discoverMovieMembership(id: number): DiscoverMembership {
+		return { libraryKey: catalog.discoverLibraryKey('movie', id) ?? null, watchlisted: Boolean(watchlist.get(id)) }
+	}
+
+	function discoverShowMembership(tvdbId: number | undefined): DiscoverMembership {
+		if (!validId(tvdbId)) {
+			return NO_DISCOVER_MEMBERSHIP
+		}
+		const libraryKey = catalog.discoverLibraryKey('show', tvdbId)
+		return { libraryKey: libraryKey ?? null, watchlisted: libraryKey !== undefined && showWatchlist.has(tvdbId) }
+	}
+
+	function knownDiscoverShows() {
+		const watched = showWatchlist.ids()
+		const tvdbIds = new Map<number, number | null>()
+		let hasUnmappedShows = false
+		for (const { tvdbId, tmdbId, libraryKey } of catalog.discoverShows()) {
+			if (validId(tmdbId)) {
+				// Resolve conflicting mappings from TMDB itself when a lookup is available.
+				tvdbIds.set(tmdbId, tvdbIds.has(tmdbId) ? null : tvdbId)
+			} else if (libraryKey || watched.has(tvdbId)) {
+				hasUnmappedShows = true
+			}
+		}
+		return { tvdbIds, hasUnmappedShows }
+	}
+
+	async function discoverMembership(
+		kind: DiscoverKind,
+		ids: readonly number[],
+		signal?: AbortSignal
+	): Promise<ReadonlyMap<number, DiscoverMembership>> {
+		if (kind === 'movie') {
+			return new Map(ids.map((id) => [id, discoverMovieMembership(id)]))
+		}
+		const { tvdbIds, hasUnmappedShows } = knownDiscoverShows()
+		const memberships = new Map<number, DiscoverMembership>()
+		const pending = new Set<number>()
+		for (const id of ids) {
+			const tvdbId = tvdbIds.get(id)
+			if (validId(tvdbId)) {
+				memberships.set(id, discoverShowMembership(tvdbId))
+			} else if (tvdbId === null || hasUnmappedShows) {
+				pending.add(id)
+			} else {
+				memberships.set(id, NO_DISCOVER_MEMBERSHIP)
+			}
+		}
+		const lookup = providers.tmdb?.seriesTvdbId
+		if (lookup) {
+			const queue = pending.values()
+			const resolveMembership = async () => {
+				for (const id of queue) {
+					if (signal?.aborted) {
+						return
+					}
+					try {
+						memberships.set(id, discoverShowMembership(await lookup(id)))
+					} catch {
+						// Leave this status unresolved when TMDB is unavailable.
+					}
+				}
+			}
+			await Promise.all(Array.from({ length: Math.min(DISCOVER_SHOW_LOOKUP_WORKERS, pending.size) }, resolveMembership))
+		}
+		return memberships
+	}
+
+	function discoverWatchlistAvailable(kind: DiscoverKind) {
+		return kind === 'movie' ? Boolean(providers.tmdb) : Boolean(providers.tvdb && providers.tmdb?.seriesTvdbId)
+	}
+
+	async function discoverTvdbId(tmdbId: number) {
+		const known = knownDiscoverShows().tvdbIds.get(tmdbId)
+		if (validId(known)) {
+			return known
+		}
+		const lookup = providers.tmdb?.seriesTvdbId
+		if (!lookup) {
+			throw new MediaCatalogError(503, 'Configure TMDB to identify TV shows from Discover.')
+		}
+		let id: number | undefined
+		try {
+			id = await lookup(tmdbId)
+		} catch {
+			throw new MediaCatalogError(502, 'Could not verify this series on TMDB.')
+		}
+		if (!validId(id)) {
+			throw new MediaCatalogError(404, 'TMDB has no TVDB match for this series.')
+		}
+		return id
+	}
+
+	async function addDiscoverToWatchlist(kind: DiscoverKind, id: number): Promise<DiscoverMembership> {
+		if (!validId(id)) {
+			throw new MediaCatalogError(400, 'Select a valid TMDB title.')
+		}
+		if (kind === 'movie') {
+			if (!watchlist.get(id)) {
+				await watchlist.add(id)
+			}
+			return discoverMovieMembership(id)
+		}
+		if (!providers.tvdb) {
+			throw new MediaCatalogError(503, 'Configure TVDB to add shows from Discover.')
+		}
+		const tvdbId = await discoverTvdbId(id)
+		if (!showWatchlist.has(tvdbId) || catalog.discoverLibraryKey('show', tvdbId) === undefined) {
+			await showWatchlist.add(tvdbId)
+		}
+		catalog.rememberDiscoverShow(tvdbId, id)
+		return discoverShowMembership(tvdbId)
+	}
 
 	function detailMovie(key: string, tmdbId: number) {
 		const { kind, metadata } = catalog.detail(key).title
@@ -709,7 +826,7 @@ export function createLibraryAcquisition(
 			return adds.prepareDefault(publicRelease, await download(release), context.traceId, confirmationId, metadata, location)
 		}
 		if (context.kind !== 'media' || context.ref.kind === 'movie') {
-			throw new MediaCatalogError(409, 'Use Download to add this release stopped.')
+			throw new MediaCatalogError(409, 'Use Add stopped to add this release.')
 		}
 		const target = matchedTarget(context, true)
 		return adds.prepare(publicRelease, target, await download(release), context.traceId)
@@ -846,6 +963,9 @@ export function createLibraryAcquisition(
 
 	return {
 		crossSeedAvailable: trackerSearch.trackers.length > 0,
+		discoverMembership,
+		discoverWatchlistAvailable,
+		addDiscoverToWatchlist,
 		start: adds.resumeJobs,
 		forgetWatchedShow(id: number) {
 			showWatchlist.forget(id)

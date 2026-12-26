@@ -2,6 +2,25 @@
 
 QWB connects files on disk with qBittorrent torrents and media metadata. Use **Files** to browse the inventory by folder, **Movies** and **TV Shows** to review titles, and **Calendar** to look up episode air dates. Use **Watchlist** to track titles before you have any local files.
 
+## Find an item from any page
+
+Select **Search QWB** beside the logo, or press **Ctrl+K** (**⌘K** on Mac). Search by title, episode name or code such as `S02E03` or `2x03`, or torrent name or hash. Results are grouped by Movies, TV Shows, Episodes, and Torrents. Use the arrow keys to select a result and press **Enter** to open it.
+
+Global search reads the saved library and the qBittorrent snapshot. The filters above each list narrow that list. Use **Table** or **Posters** in **Movies**, **TV Shows**, and **Watchlist** to change how their results are displayed.
+
+## Discover with TMDB
+
+Open **Discover** under **Media library** in the QWB menu. Set `TMDB_ACCESS_TOKEN` on the server to load these lists, including when the file inventory is empty. [TMDB API access](https://developer.themoviedb.org/docs/faq)
+
+- **Trending** shows movies and TV shows trending over the last 24 hours or 7 days. [TMDB trending](https://developer.themoviedb.org/docs/popularity-and-trending)
+- **Streaming** shows movies and TV shows available by subscription. [TMDB movie availability filters](https://developer.themoviedb.org/reference/discover-movie), [TMDB TV availability filters](https://developer.themoviedb.org/reference/discover-tv)
+- **On TV** shows series airing in the next 7 days. [TMDB On The Air](https://developer.themoviedb.org/reference/tv-series-on-the-air-list)
+- **For Rent** shows movies available to rent. [TMDB movie availability filters](https://developer.themoviedb.org/reference/discover-movie)
+
+Use the **Region** menu in **Streaming** and **For Rent** to choose a market. The menu starts with the server default from `QWB_TMDB_RELEASE_REGION`, or `US` if unset. **Trending** and **On TV** use TMDB’s global lists. [Server configuration](./configuration.md) · [TMDB available regions](https://developer.themoviedb.org/reference/watch-providers-available-regions)
+
+Discover marks titles that have indexed files or are already on your watchlist. Open a card marked **In library** to go straight to its QWB details. For other titles, choose **Add to watchlist** to save them without leaving Discover. Series use the existing TVDB watchlist and require a TVDB match.
+
 ## Start the inventory
 
 1. Enable `QWB_LIBRARY_ENABLED=1` and give QWB access to the movie and TV folders. Configure the corresponding qBittorrent paths if qBittorrent sees different mounts. See [Configuration](./configuration.md) for the variables.
@@ -22,7 +41,7 @@ QWB connects files on disk with qBittorrent torrents and media metadata. Use **F
 
 Each source has its own timestamp. **Stale data** marks information from the last successful refresh. **Refresh needed** indicates a source needs its first refresh. If a mount or provider becomes unavailable, QWB can still show saved information. Check the source behind an **Unknown** status before concluding that a file or torrent is missing.
 
-**Files** shows progress and any unreadable paths during a scan. To change the language for TV series, open **TVDB metadata language** in **Refresh**, choose a language, and run a TVDB refresh. Use **Original language** to keep each series in its original language.
+**Files** shows progress and any unreadable paths during a scan. TVDB metadata defaults to each series’ original language. Changing **TVDB metadata language** on a matched series saves the preference and immediately refreshes that series’ metadata. The header shows progress until the refresh completes.
 
 ## Browse folders and associations
 
@@ -58,7 +77,7 @@ For a matched TVDB series, each season has its own unpaginated table. **Specials
 
 ### Refresh, move, or remove a title
 
-- Choose **Refresh movie files** or **Refresh show files** from the title's actions to refresh its files. **Refresh metadata** queries that title's provider.
+- Choose **Refresh movie files** or **Refresh show files** from the title's actions to refresh its files. **Refresh metadata** queries that title's provider. On a TV series, use the button in a season heading to refresh only that season’s episodes, including Specials.
 - On a matched TV show, choose **Set download folder** and enter a **Save path** under the TV root as seen by qBittorrent. The setting applies to future downloads. To move existing torrents too, select **Relocate linked torrents** and review each old and new path before confirming. QWB moves the torrents one at a time, preserves season subfolders, and reports progress and errors.
 - **Delete movie** or **Delete show** removes the title from the library. You can separately select **Also delete files and folders** or **Also remove linked torrents from qBittorrent** before confirming. Check the paths and names listed in the dialog. Deleting a series also removes its Watchlist entry.
 
@@ -68,7 +87,11 @@ In **Watchlist → Movies**, click **Add movie**, search TMDB by title, and add 
 
 In **Watchlist → TV shows**, choose **Add TV show**, search TVDB, and add the series. It also appears in **TV Shows**. Its dated episodes appear in **Calendar** even when you add the series before getting its files. Removing a title from the Watchlist keeps its library record.
 
-**Calendar** combines past and upcoming air dates, excluding season 0. By default it jumps to the first episode airing today or later. **Today** repeats the jump within the current results. Use **From**, **Through**, and **Search calendar** to narrow the dates or find a show or episode. **Reset dates** restores the default range of 30 days back through 90 days ahead.
+**Calendar** combines episodes from season 1 onward with dated movies from your Watchlist. **Agenda** groups past and upcoming releases by day. **Week** shows the Monday–Sunday schedule and offers **Find torrents** for missing or incomplete items. Select an episode to open its exact row on the show page.
+
+Use **Today** or **Go to date** to jump to a day. **From**, **Through**, and **Filter calendar** narrow the results. **Reset dates** restores the default range of 30 days back through 90 days ahead.
+
+Choose **Availability → To acquire** to see releases due today or earlier with current inventory records showing missing or partial local files and a torrent status of **None** or **Skipped**. A cinema-only date remains a calendar event until an eligible release date is available.
 
 ## Inspect a video file
 

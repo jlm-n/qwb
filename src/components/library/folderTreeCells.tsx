@@ -2,7 +2,7 @@ import { TrackerChip } from '@/components/trackerChips/TrackerChip'
 import type { FolderTreeRow } from '@/hooks/useLibraryFolderTree'
 import { torrentDetailsPath } from '@/lib/torrentLinks'
 import type { LibraryAssociation, LibraryFile, LibraryTorrentLink } from '@/types/library-inventory'
-import { Button, Chip, Spinner } from '@heroui/react'
+import { Accordion, AccordionItem, Alert, Button, Chip, Spinner } from '@heroui/react'
 import { Link } from 'react-router-dom'
 import { folderLocation } from './FolderDeleteDialog.tsx'
 import { useLibraryCapabilities } from './LibraryLayout.tsx'
@@ -59,16 +59,27 @@ export function FileAssociation({ file }: { file: LibraryFile }) {
 				{label}
 			</Chip>
 			{file.torrents.length > 0 && (
-				<details>
-					<summary className="cursor-pointer rounded-small text-tiny text-primary focus-visible:outline focus-visible:outline-focus">
-						{file.torrents.length} torrent {file.torrents.length === 1 ? 'link' : 'links'}
-					</summary>
-					<ul aria-label={`Torrent links for ${file.path}`} className="ml-3 text-tiny">
-						{file.torrents.map((torrent) => (
-							<TorrentLinkDetails key={`${torrent.hash}:${torrent.index}`} torrent={torrent} sharedClient={sharedClient} />
-						))}
-					</ul>
-				</details>
+				<Accordion
+					isCompact={true}
+					disableAnimation={true}
+					className="px-0"
+					itemClasses={{ trigger: 'py-0', title: 'text-tiny text-primary' }}
+				>
+					<AccordionItem
+						key="torrents"
+						title={`${file.torrents.length} torrent ${file.torrents.length === 1 ? 'link' : 'links'}`}
+					>
+						<ul aria-label={`Torrent links for ${file.path}`} className="ml-3 text-tiny">
+							{file.torrents.map((torrent) => (
+								<TorrentLinkDetails
+									key={`${torrent.hash}:${torrent.index}`}
+									torrent={torrent}
+									sharedClient={sharedClient}
+								/>
+							))}
+						</ul>
+					</AccordionItem>
+				</Accordion>
 			)}
 		</div>
 	)
@@ -93,9 +104,7 @@ export function FolderChildControls({
 	if (branch.error) {
 		return (
 			<div style={style} className="space-y-1">
-				<p role="alert" className="text-small text-danger">
-					{branch.error}
-				</p>
+				<Alert color="danger" variant="flat" hideIcon={true} description={branch.error} />
 				<Button size="sm" variant="flat" aria-label={`Retry loading ${location}`} onPress={onLoad}>
 					Retry
 				</Button>

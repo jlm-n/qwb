@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { setImmediate } from 'node:timers/promises'
 import { indexedFileSize } from '../src/lib/libraryFileSize.ts'
+import type { GlobalSearchTitle } from '../src/types/global-search.ts'
 import type { TrackerMetadataMatch } from '../src/types/library-acquisition.ts'
 import type { LibraryShowDeleteResult } from '../src/types/library-folder-actions.ts'
 import type { LibraryFile, LibraryRefreshStatus, LibraryRootId, LibraryTorrentLink } from '../src/types/library-inventory.ts'
@@ -18,8 +19,10 @@ import type {
 	MediaTrackerLink,
 	ProviderEpisode,
 	TvShowHeader,
+	TvdbLanguageChangeResult,
 	TvdbLanguageSettings,
 } from '../src/types/library-media.ts'
+import { searchEntry } from './global-search.ts'
 import { libraryFileDirectory, libraryFolderContainsFile } from './library-folder-path.ts'
 import { createMediaIdentities, mediaIdentityKey, observedMediaKind } from './media-identities.ts'
 import {
@@ -36,6 +39,7 @@ import {
 	labeledEpisodeRelease,
 	legacyShowFolder,
 	localFileEvidence,
+	movieFolderObservationKey,
 	movieMatchCandidates,
 	movieMembers,
 	movieTorrentEvidence,
@@ -66,6 +70,7 @@ interface Match {
 interface MatchSaveOptions {
 	restoredShow?: string
 	titleRefresh?: { header?: TvShowHeader }
+	deferRebuild?: boolean
 }
 
 interface MediaInventory {
@@ -98,6 +103,12 @@ interface MetadataSnapshot {
 	providerRefreshedAt?: ProviderRefreshTimes
 }
 
+interface TitleRefresh {
+	provider: ProviderName
+	requests: Map<number | undefined, Promise<MediaTitleDetail>>
+	last: Promise<MediaTitleDetail>
+}
+
 interface TrackerGroupEvidence {
 	files: LibraryFile[]
 	members: MediaTorrentFile[]
@@ -114,9 +125,11 @@ interface MatchedShowGroup {
 
 const PROVIDERS = { movie: 'tmdb', show: 'tvdb' } as const
 const MEDIA_ROOTS = { movie: 'movies', show: 'tvshows' } as const
+const MEDIA_LABELS = { movie: { title: 'movie', list: 'Movies' }, show: { title: 'TV show', list: 'TV Shows' } } as const
 const METADATA_TTL = 6 * 60 * 60 * 1000
 const ERROR_RETRY_DELAY = 5 * 60 * 1000
 const CANDIDATE_LIMIT = 12
+const INTERNAL_TITLE_HYPHEN = /(?<=\p{L})[-\u2010\u2011](?=\p{L})/gu
 
 function metadataErrors(errors: MetadataErrors, provider?: ProviderName) {
 	const messages = provider === 'tmdb' ? [errors.tmdb, errors.watchlist] : provider === 'tvdb' ? [errors.tvdb] : Object.values(errors)
@@ -246,9 +259,10 @@ function storedMediaMetadata(kind: MediaKind, { metadata, candidates }: Match, p
 		return null
 	}
 	// TVDB's series details can omit remote IDs already reported by a search record.
-	const knownImdbId = kind === 'show' ? (previous?.imdbId ?? candidates.find(({ id }) => id === metadata.id)?.imdbId) : undefined
-	const imdbId = metadata.imdbId ?? knownImdbId
-	return { ...metadata, posterUrl: metadata.posterUrl ?? null, ...(imdbId && { imdbId }) }
+	const searchMatch = kind === 'show' ? candidates.find(({ id }) => id === metadata.id) : undefined
+	const imdbId = metadata.imdbId ?? (kind === 'show' ? (previous?.imdbId ?? searchMatch?.imdbId) : undefined)
+	const tmdbId = metadata.tmdbId ?? (kind === 'show' ? (previous?.tmdbId ?? searchMatch?.tmdbId) : undefined)
+	return { ...metadata, posterUrl: metadata.posterUrl ?? null, ...(imdbId && { imdbId }), ...(tmdbId && { tmdbId }) }
 }
 
 function movieSearchTitles(title: string, knownTitles: string[] = []) {
@@ -260,6 +274,27 @@ function movieSearchTitles(title: string, knownTitles: string[] = []) {
 		}
 	}
 	return [...unique.values()]
+}
+
+function movieObservation(key: string) {
+	try {
+		const [kind, folder, title, year]: unknown[] = JSON.parse(Buffer.from(key, 'base64url').toString('utf8'))
+		if (kind === 'movie' && typeof folder === 'string' && typeof title === 'string' && (year === null || typeof year === 'number')) {
+			return { folder, title, year }
+		}
+	} catch {
+		// Importing an older database can leave nonstandard observation keys.
+	}
+}
+
+function compatibleYears(a: number | null, b: number | null) {
+	return a === null || b === null || a === b
+}
+
+function compatibleMovieName(names: ReadonlySet<string>, metadata: MediaCandidate, sameYear: boolean) {
+	return [metadata.title, ...metadata.aliases].some(
+		(name) => names.has(normalizedTitle(name)) || (sameYear && names.has(normalizedTitle(name.replace(INTERNAL_TITLE_HYPHEN, ''))))
+	)
 }
 
 async function searchMovieCandidates(group: MediaGroup, provider: MediaProvider, query?: string) {
@@ -384,9 +419,9 @@ export function createMediaCatalog(
 			entry_key TEXT PRIMARY KEY,
 			show_key TEXT NOT NULL
 		);
-		CREATE TABLE IF NOT EXISTS media_tvdb_settings (
-			id INTEGER PRIMARY KEY CHECK(id = 1),
-			language TEXT
+		CREATE TABLE IF NOT EXISTS media_tvdb_languages (
+			tvdb_id INTEGER PRIMARY KEY,
+			language TEXT NOT NULL
 		);
 	`)
 	const select = database.prepare('SELECT entry_key, match_json FROM media_matches')
@@ -425,21 +460,22 @@ export function createMediaCatalog(
 		...snapshot,
 		providerRefreshedAt: snapshot.providerRefreshedAt ?? { tmdb: snapshot.lastRefreshedAt, tvdb: snapshot.lastRefreshedAt },
 	}
-	const storedLanguage = database.prepare('SELECT language FROM media_tvdb_settings WHERE id = 1').get()?.language
 	const saveLanguage = database.prepare(`
-		INSERT INTO media_tvdb_settings (id, language) VALUES (1, ?)
-		ON CONFLICT(id) DO UPDATE SET language = excluded.language
+		INSERT INTO media_tvdb_languages (tvdb_id, language) VALUES (?, ?)
+		ON CONFLICT(tvdb_id) DO UPDATE SET language = excluded.language
 	`)
-	let tvdbLanguage = typeof storedLanguage === 'string' ? storedLanguage : null
+	const clearLanguage = database.prepare('DELETE FROM media_tvdb_languages WHERE tvdb_id = ?')
+	const storedLanguages = database.prepare('SELECT tvdb_id, language FROM media_tvdb_languages').all()
+	const tvdbLanguages = new Map(storedLanguages.map((row) => [Number(row.tvdb_id), String(row.language)]))
 	let languageRequest = 0
-	let savedLanguageRequest = 0
+	const savedLanguageRequests = new Map<number, number>()
 	const identities = createMediaIdentities(database)
 	const showHeaders = createTvShowHeaders(database, providers.tvdb?.showHeader)
 	const details = new Map<string, MediaTitleDetail>()
 	const episodeLabels = new Map<string, ReturnType<typeof labeledEpisodeRelease> | null>()
 	const episodeIndexes = new WeakMap<ProviderEpisode[], ReadonlyMap<string, ProviderEpisode>>()
 	const manualChanges = new Map<string, symbol>()
-	const titleRefreshes = new Map<string, { provider: ProviderName; request: Promise<MediaTitleDetail> }>()
+	const titleRefreshes = new Map<string, TitleRefresh>()
 	const addingShows = new Map<number, Promise<MediaTitleDetail>>()
 	const retryAfter: Partial<Record<ProviderName, number>> = {}
 	const retryGroupAfter = new Map<string, number>()
@@ -448,7 +484,10 @@ export function createMediaCatalog(
 	let movieTrackerSources: ReturnType<typeof indexMovieTrackerSources> | undefined
 	let groups = new Map<string, MediaGroup>()
 	let catalogGroups = new Map<string, CatalogGroup>()
+	let searchEntries: Promise<ReturnType<typeof searchEntry>[]> | undefined
 	const observationKinds = new Map<string, MediaKind>()
+	const primaryMovieKeys = new Set<string>()
+	let movieObservationAliases = new Map<string, string>()
 	let watchlist: readonly MediaCandidate[] = []
 	let refreshMovieReleases: MetadataRefreshWork | undefined
 	let torrentFiles = identities.evidence
@@ -467,6 +506,15 @@ export function createMediaCatalog(
 
 	function visibleObservation(kind: MediaKind, key: string, canonical = canonicalKey(kind, key)) {
 		return !(removedTitles.has(key) || removedTitles.has(canonical))
+	}
+
+	function visibleCatalogObservation(kind: MediaKind, key: string, canonical: string) {
+		const supported = kind !== 'movie' || primaryMovieKeys.has(key) || observedGroups.get(key)?.kind === 'movie'
+		return supported && visibleObservation(kind, key, canonical)
+	}
+
+	function titleObservationKey(key: string) {
+		return movieObservationAliases.get(key) ?? key
 	}
 
 	function globalRefreshPending(provider?: ProviderName) {
@@ -507,6 +555,13 @@ export function createMediaCatalog(
 
 	function migrateMatch(key: string, kind: MediaKind, match?: Match) {
 		observationKinds.set(key, kind)
+		if (kind === 'movie' && !primaryMovieKeys.has(key)) {
+			const folder = movieObservation(key)?.folder
+			if (!folder || folder.includes('/') || movieFolderObservationKey(folder) !== key) {
+				return
+			}
+			primaryMovieKeys.add(key)
+		}
 		if (!match?.metadata) {
 			return
 		}
@@ -523,6 +578,75 @@ export function createMediaCatalog(
 		if (kind) {
 			migrateMatch(key, kind, match)
 		}
+	}
+
+	function movieAliasObservation(group: MediaGroup, key: string) {
+		const observation = movieObservation(key)
+		if (!(removedTitles.has(key) || observedGroups.has(key)) && observation?.folder.split('/')[0] === group.folder) {
+			return observation
+		}
+	}
+
+	function compatibleLegacyMovieMatch(group: MediaGroup, names: ReadonlySet<string>) {
+		const byId = new Map<number, Match>()
+		for (const key of group.legacyMovieKeys ?? []) {
+			const match = matches.get(key)
+			const metadata = match?.metadata
+			if (
+				!(match && metadata && movieAliasObservation(group, key)) ||
+				removedTitles.has(mediaIdentityKey('movie', metadata.id)) ||
+				!compatibleYears(group.year, metadata.year) ||
+				!compatibleMovieName(names, metadata, group.year !== null && group.year === metadata.year)
+			) {
+				continue
+			}
+			const previous = byId.get(metadata.id)
+			if (!previous || match.checkedAt > previous.checkedAt) {
+				byId.set(metadata.id, match)
+			}
+		}
+		return byId.size === 1 ? byId.values().next().value : undefined
+	}
+
+	function recoverMovieMatch(group: MediaGroup, names: ReadonlySet<string>) {
+		if (matches.has(group.key) || manualChanges.has(group.key)) {
+			return
+		}
+		const recovered = compatibleLegacyMovieMatch(group, names)
+		if (!recovered?.metadata) {
+			return
+		}
+		const canonical = identities.get(mediaIdentityKey('movie', recovered.metadata.id))
+		const match = canonical && canonical.checkedAt > recovered.checkedAt ? { ...recovered, ...canonical } : recovered
+		save([group.key], 'movie', match, { deferRebuild: true })
+	}
+
+	function migrateMovieObservations() {
+		movieObservationAliases = new Map()
+		for (const group of observedGroups.values()) {
+			const keys = group.legacyMovieKeys
+			if (!keys || group.kind !== 'movie' || !visibleObservation('movie', group.key)) {
+				continue
+			}
+			const names = new Set([group.title, ...(group.knownTitles ?? [])].map(normalizedTitle))
+			recoverMovieMatch(group, names)
+			for (const key of keys) {
+				if (redirectsMovieAlias(group, names, key)) {
+					movieObservationAliases.set(key, group.key)
+				}
+			}
+		}
+	}
+
+	function redirectsMovieAlias(group: MediaGroup, names: ReadonlySet<string>, key: string) {
+		const observation = movieAliasObservation(group, key)
+		if (!observation) {
+			return false
+		}
+		const matched = matches.get(key)?.metadata
+		return matched
+			? matched.id === matches.get(group.key)?.metadata?.id
+			: names.has(observation.title) && compatibleYears(observation.year, group.year)
 	}
 
 	function confirmedFolderOwner(group: MediaGroup, file: LibraryFile) {
@@ -775,7 +899,7 @@ export function createMediaCatalog(
 			const observed = groups.get(key)
 			const metadata = matches.get(key)?.metadata
 			const id = metadata ? mediaIdentityKey(kind, metadata.id) : key
-			if (!((observed || metadata) && visibleObservation(kind, key, id))) {
+			if (!((observed || metadata) && visibleCatalogObservation(kind, key, id))) {
 				continue
 			}
 			const existing = next.get(id)
@@ -789,6 +913,7 @@ export function createMediaCatalog(
 		reassignMisfiledEpisodes(next)
 		assignPreferredShowFolders(next)
 		catalogGroups = next
+		searchEntries = undefined
 		candidateIndexes.movie = undefined
 		candidateIndexes.show = undefined
 		details.clear()
@@ -832,6 +957,7 @@ export function createMediaCatalog(
 		const episodeLabelsChanged = metadata && kind === 'show' && !sameEpisodeLabels(previous?.episodes, match.episodes)
 		const updated = { ...match, metadata }
 		persistMatch(keys, identityKey, updated, options)
+		searchEntries = undefined
 		for (const key of keys) {
 			observationKinds.set(key, kind)
 			matches.set(key, updated)
@@ -840,7 +966,7 @@ export function createMediaCatalog(
 		if (restoredShow) {
 			clearRemovalMarkers(restoredShow)
 		}
-		if (groupChanged || namesChanged || episodeLabelsChanged || restoredShow) {
+		if (!options.deferRebuild && (groupChanged || namesChanged || episodeLabelsChanged || restoredShow)) {
 			rebuildGroups()
 		}
 	}
@@ -861,6 +987,62 @@ export function createMediaCatalog(
 		return match && canonical ? { ...match, ...canonical, tvdbLanguage: canonical.tvdbLanguage } : match
 	}
 
+	function* episodeSearchEntries(show: GlobalSearchTitle, episodes: ProviderEpisode[], names: string[]) {
+		const { key: showKey, title: showTitle, posterUrl } = show
+		for (const { id, title, season, number, airDate, aliases } of episodes) {
+			const code = `S${String(season).padStart(2, '0')}E${String(number).padStart(2, '0')}`
+			yield searchEntry({ kind: 'episode', showKey, showTitle, episodeId: id, title, season, number, airDate, posterUrl }, [
+				code,
+				`${showTitle} ${code}`,
+				`${season}x${String(number).padStart(2, '0')}`,
+				...names,
+				...(aliases ?? []),
+			])
+		}
+	}
+
+	function* watchlistSearchEntries(groups: ReadonlyMap<string, CatalogGroup>, movies: readonly MediaCandidate[]) {
+		for (const { id, title, year, posterUrl, aliases } of movies) {
+			if (!groups.has(mediaIdentityKey('movie', id))) {
+				yield searchEntry({ kind: 'movie', watchlistId: id, title, year, posterUrl: posterUrl ?? null }, [
+					...(aliases ?? []),
+					year?.toString() ?? '',
+				])
+			}
+		}
+	}
+
+	function* catalogSearchEntries() {
+		const currentGroups = catalogGroups
+		const currentWatchlist = watchlist
+		for (const group of currentGroups.values()) {
+			const { key, kind } = group
+			const identity = identities.get(key)
+			const metadata = identity?.metadata ?? matches.get(group.observationKeys[0])?.metadata
+			const title = metadata?.title ?? group.title
+			const year = metadata?.year ?? group.year
+			const posterUrl = metadata?.posterUrl ?? null
+			const names = [...new Set([...(metadata?.aliases ?? []), group.title, ...(group.knownTitles ?? [])])]
+			const result = { kind, key, title, year, posterUrl }
+			yield searchEntry(result, [...names, year?.toString() ?? ''])
+			if (kind === 'show' && identity) {
+				yield* episodeSearchEntries(result, identity.episodes, names)
+			}
+		}
+		yield* watchlistSearchEntries(currentGroups, currentWatchlist)
+	}
+
+	async function collectSearchEntries() {
+		const entries: ReturnType<typeof searchEntry>[] = []
+		for (const entry of catalogSearchEntries()) {
+			entries.push(entry)
+			if (entries.length % 2048 === 0) {
+				await setImmediate()
+			}
+		}
+		return entries
+	}
+
 	function torrentStatus(links: LibraryTorrentLink[], files: LibraryFile[], unambiguous = true) {
 		const healthy = unambiguous && inventory.torrentHealthy && files.every((file) => file.association !== 'unknown')
 		const status = getTorrentStatus(links, healthy)
@@ -876,6 +1058,34 @@ export function createMediaCatalog(
 			const identity = group.kind === kind && identities.get(group.key)
 			return identity ? [identity.metadata] : []
 		})
+	}
+
+	function discoverLibraryKey(kind: MediaKind, providerId: number) {
+		const group = catalogGroups.get(mediaIdentityKey(kind, providerId))
+		return group && (group.files.length > 0 ? group.key : null)
+	}
+
+	function* discoverShows() {
+		for (const group of catalogGroups.values()) {
+			if (group.kind !== 'show') {
+				continue
+			}
+			const metadata = identities.get(group.key)?.metadata
+			if (metadata) {
+				yield { tvdbId: metadata.id, tmdbId: metadata.tmdbId, libraryKey: group.files.length > 0 ? group.key : null }
+			}
+		}
+	}
+
+	function rememberDiscoverShow(tvdbId: number, tmdbId: number) {
+		const key = mediaIdentityKey('show', tvdbId)
+		const identity = identities.get(key)
+		if (!identity || identity.metadata.tmdbId === tmdbId) {
+			return
+		}
+		identities.save(key, { ...identity, metadata: { ...identity.metadata, tmdbId } })
+		details.delete(key)
+		candidateIndexes.show = undefined
 	}
 
 	function torrentEvidenceIndex() {
@@ -904,6 +1114,24 @@ export function createMediaCatalog(
 		return { ...localFileEvidence(files, readable), ...torrentStatus(evidence, files, !ambiguous), libraryTitleKey: group?.key }
 	}
 
+	function summaryShowStatus(
+		key: string,
+		metadata: MediaCandidate,
+		headers: ReturnType<typeof showHeaders.cachedStatuses>
+	): Pick<MediaTitle, 'showStatus' | 'showStatusStale'> {
+		const cached = headers.get(metadata.id)
+		const { showStatus } = metadata
+		const checkedAt = identities.get(key)?.checkedAt ?? null
+		const known = showStatus && showStatus !== 'unknown'
+		if (cached && (!known || cached.checkedAt >= (checkedAt ?? 0))) {
+			return { showStatus: cached.status, showStatusStale: metadataFreshness(cached.checkedAt).stale }
+		}
+		if (known) {
+			return { showStatus, showStatusStale: metadataFreshness(checkedAt, refreshInterval('tvdb') || METADATA_TTL).stale }
+		}
+		return { showStatus: 'unknown' }
+	}
+
 	function titleSummary({ title, episodes }: MediaTitleDetail, today = new Date().toISOString().slice(0, 10)): MediaTitle {
 		if (title.kind !== 'show' || !title.metadata) {
 			return title
@@ -911,7 +1139,13 @@ export function createMediaCatalog(
 		const missingEpisodeCount = episodes.filter(
 			({ season, airDate, localStatus }) => season >= 1 && airDate !== null && airDate < today && localStatus === 'absent'
 		).length
-		return { ...title, episodeCount: episodes.length, missingEpisodeCount }
+		let nextAirDate: string | null = null
+		for (const { season, airDate } of episodes) {
+			if (season >= 1 && airDate !== null && airDate >= today && (nextAirDate === null || airDate < nextAirDate)) {
+				nextAirDate = airDate
+			}
+		}
+		return { ...title, episodeCount: episodes.length, missingEpisodeCount, nextAirDate }
 	}
 
 	function downloadFolder(kind: MediaKind, id: number): string | undefined {
@@ -1081,8 +1315,11 @@ export function createMediaCatalog(
 	}
 
 	function getGroup(key: string): CatalogGroup {
-		const kind = observationKinds.get(key)
-		const group = removedTitles.has(key) ? undefined : catalogGroups.get(kind ? canonicalKey(kind, key) : key)
+		const observation = titleObservationKey(key)
+		const kind = observationKinds.get(observation)
+		const canonical = kind ? canonicalKey(kind, observation) : observation
+		const unavailable = removedTitles.has(key) || (kind && !visibleCatalogObservation(kind, observation, canonical))
+		const group = unavailable ? undefined : catalogGroups.get(canonical)
 		if (!group) {
 			throw new MediaCatalogError(404, 'This title is no longer in the library.')
 		}
@@ -1109,7 +1346,20 @@ export function createMediaCatalog(
 		}
 	}
 
-	async function setTvdbLanguage(language: string | null) {
+	function matchedTvdbId(key: string) {
+		const group = getGroup(key)
+		if (group.kind !== 'show') {
+			throw new MediaCatalogError(404, 'TVDB languages are available for TV shows.')
+		}
+		const id = identities.get(group.key)?.metadata.id
+		if (id === undefined) {
+			throw new MediaCatalogError(409, 'Match this TV show before choosing its metadata language.')
+		}
+		return id
+	}
+
+	async function setTvdbLanguage(key: string, language: string | null, refresh = false): Promise<TvdbLanguageChangeResult> {
+		const id = matchedTvdbId(key)
 		const request = ++languageRequest
 		if (language !== null && !(await readTvdbLanguages()).some(({ id }) => id === language)) {
 			throw new MediaCatalogError(400, 'Choose a language supported by TVDB.')
@@ -1117,22 +1367,49 @@ export function createMediaCatalog(
 		if (closed) {
 			throw new MediaCatalogError(503, 'The library server is shutting down.')
 		}
-		if (request < savedLanguageRequest) {
+		if (id !== matchedTvdbId(key)) {
+			throw new MediaCatalogError(409, 'The TVDB match changed during this request. Try again.')
+		}
+		if (request < (savedLanguageRequests.get(id) ?? 0)) {
 			throw new MediaCatalogError(409, 'A newer TVDB language setting has already been saved.')
 		}
-		saveLanguage.run(language)
-		tvdbLanguage = language
-		savedLanguageRequest = request
-		return { language }
+		if (language === null) {
+			clearLanguage.run(id)
+			tvdbLanguages.delete(id)
+		} else {
+			saveLanguage.run(id, language)
+			tvdbLanguages.set(id, language)
+		}
+		savedLanguageRequests.set(id, request)
+		return refresh ? refreshSavedTvdbLanguage(id, language) : { language }
 	}
 
-	function languageFor(kind: MediaKind) {
-		return kind === 'show' ? tvdbLanguage : null
+	function languageFor(kind: MediaKind, id?: number) {
+		return kind === 'show' && id !== undefined ? (tvdbLanguages.get(id) ?? null) : null
 	}
 
-	function ensureCurrentLanguage(kind: MediaKind, language: string | null) {
-		if (languageFor(kind) !== language) {
+	function ensureCurrentLanguage(kind: MediaKind, id: number, language: string | null) {
+		if (languageFor(kind, id) !== language) {
 			throw new MediaCatalogError(409, 'The TVDB language changed during this request. Try again.')
+		}
+	}
+
+	async function refreshSavedTvdbLanguage(id: number, language: string | null): Promise<TvdbLanguageChangeResult> {
+		const key = mediaIdentityKey('show', id)
+		try {
+			const pending = titleRefreshes.get(key)?.requests.get(undefined)
+			const refreshed = await pending?.then(
+				() => (identities.get(key)?.tvdbLanguage ?? null) === language,
+				() => false
+			)
+			ensureCurrentLanguage('show', id, language)
+			if (!refreshed) {
+				await refreshTitleMetadata(key)
+			}
+			return { language, refreshed: true }
+		} catch (error) {
+			const refreshError = error instanceof MediaCatalogError ? error.message : 'Could not refresh this TV show’s metadata.'
+			return { language, refreshed: false, refreshError }
 		}
 	}
 
@@ -1167,7 +1444,7 @@ export function createMediaCatalog(
 			return detail(key)
 		}
 		const provider = getProvider('show')
-		const language = tvdbLanguage
+		const language = languageFor('show', id)
 		const previousRemoval = removedTitles.get(key)
 		let match: Awaited<ReturnType<typeof readSelectedMatch>>
 		try {
@@ -1175,7 +1452,7 @@ export function createMediaCatalog(
 		} catch (error) {
 			throw new MediaCatalogError(502, providerError('tvdb', error))
 		}
-		ensureCurrentLanguage('show', language)
+		ensureCurrentLanguage('show', id, language)
 		if (match.metadata.id !== id) {
 			throw new MediaCatalogError(502, 'TVDB returned a different show than requested.')
 		}
@@ -1291,17 +1568,12 @@ export function createMediaCatalog(
 		return detail(target)
 	}
 
-	async function readMatch(
-		group: MediaGroup,
-		provider: MediaProvider,
-		previous: Match | undefined,
-		force: boolean,
-		language: string | null
-	): Promise<Match> {
+	async function readMatch(group: MediaGroup, provider: MediaProvider, previous: Match | undefined, force: boolean): Promise<Match> {
 		const candidates = previous?.metadata ? previous.candidates : await searchCandidates(group, provider)
 		const { candidate, matchReview, reviewCandidateId } = selectRefreshedMatch(group, candidates, previous)
+		const language = languageFor(group.kind, candidate?.id)
 		const metadata =
-			candidate && (previous?.metadata || language !== null)
+			candidate && (previous?.metadata || group.kind === 'show')
 				? await provider.title(...providerTitleArgs(candidate.id, language))
 				: candidate
 		if (
@@ -1444,9 +1716,7 @@ export function createMediaCatalog(
 		return provider.episodes(...providerTitleArgs(metadata.id, language))
 	}
 
-	async function refreshGroup(group: MediaGroup, provider: MediaProvider, force: boolean, language: string | null) {
-		const previous = matches.get(group.key)
-		const observed = observedMatch(group)
+	async function readAutomaticMatch(group: MediaGroup, provider: MediaProvider, observed: Match | undefined, force: boolean) {
 		const sources = observed?.metadata ? [] : trackerSourcesFor(group)
 		const trackerMatch = sources.length > 0 ? (await readTrackerMovieMatch(sources, provider)).match : undefined
 		if (trackerMatch && groups.get(group.key) !== group) {
@@ -1455,8 +1725,104 @@ export function createMediaCatalog(
 		if (!trackerMatch && observed?.matchReview?.reason === 'tracker-id-conflict') {
 			return
 		}
-		const updated = trackerMatch ?? (await readMatch(group, provider, observed, force, language))
-		if (languageFor(group.kind) === language && canSaveGroupRefresh(group, previous, updated)) {
+		return trackerMatch ?? readMatch(group, provider, observed, force)
+	}
+
+	function titleAfterRescan({ title, files }: MediaTitleDetail, folders: readonly string[]) {
+		const { kind } = title
+		const { title: label, list } = MEDIA_LABELS[kind]
+		const inScope = (path: string) => folders.some((folder) => libraryFolderContainsFile(folder, path))
+		if (!visibleObservation(kind, title.key)) {
+			throw new MediaCatalogError(409, `This ${label} was removed while its folders were being rescanned.`)
+		}
+		const current = catalogGroups.get(canonicalKey(kind, title.key))
+		const hasCurrentFiles =
+			current && (kind === 'movie' ? current.files.length > 0 : current.files.some(({ path, stale }) => !stale && inScope(path)))
+		if (current && (title.metadata || hasCurrentFiles)) {
+			return current
+		}
+		if (title.metadata) {
+			throw new MediaCatalogError(
+				409,
+				`This ${label}’s match changed while its folders were being rescanned. Reopen it from the ${list} list.`
+			)
+		}
+		const previousPaths = new Set(files.map(({ path }) => path))
+		const previousName = normalizedTitle(title.title)
+		const candidates = [...catalogGroups.values()].filter((group) => {
+			if (group.kind !== kind) {
+				return false
+			}
+			const compatibleYear = compatibleYears(title.year, group.year)
+			const compatibleName = group.knownTitles?.some((name) => normalizedTitle(name) === previousName)
+			return group.files.some(
+				({ path, stale }) => !stale && inScope(path) && (previousPaths.has(path) || (compatibleYear && compatibleName))
+			)
+		})
+		if (candidates.length !== 1) {
+			throw new MediaCatalogError(409, `Could not identify the selected ${label} after rescanning. Reopen it from the ${list} list.`)
+		}
+		return candidates[0]
+	}
+
+	function ensureAutomaticMatchCurrent(observed: MediaGroup, prior: Match | undefined, operation: symbol, match: Match | undefined) {
+		const { kind, key } = observed
+		const id = match?.metadata?.id
+		const target = id === undefined ? key : mediaIdentityKey(kind, id)
+		if (
+			closed ||
+			groups.get(key) !== observed ||
+			matches.get(key) !== prior ||
+			manualChanges.get(key) !== operation ||
+			(target !== key && manualChanges.has(target)) ||
+			titleRefreshes.has(target) ||
+			target === removingTitle ||
+			!visibleObservation(kind, key, target)
+		) {
+			throw new MediaCatalogError(409, `The library changed while the ${MEDIA_LABELS[kind].title} was being matched. Try again.`)
+		}
+		if (id !== undefined) {
+			ensureCurrentLanguage(kind, id, match?.tvdbLanguage ?? null)
+		}
+	}
+
+	async function autoMatchTitleGroup(group: CatalogGroup) {
+		const title = detail(group.key).title
+		if (title.metadata) {
+			return title
+		}
+		const { kind } = group
+		const observed = groups.get(group.observationKeys[0])
+		if (!observed || manualChanges.has(observed.key) || observed.key === removingTitle) {
+			throw new MediaCatalogError(409, `Wait for the current ${MEDIA_LABELS[kind].title} operation to finish.`)
+		}
+		const provider = getProvider(kind)
+		const operation = Symbol()
+		const prior = matches.get(observed.key)
+		manualChanges.set(observed.key, operation)
+		try {
+			const match = await readAutomaticMatch(observed, provider, prior, true).catch((error: unknown) => {
+				throw new MediaCatalogError(502, providerError(PROVIDERS[kind], error))
+			})
+			ensureAutomaticMatchCurrent(observed, prior, operation, match)
+			if (match) {
+				save([observed.key], kind, match, { titleRefresh: {} })
+				refreshTrackerLinks(kind, match.metadata)
+			}
+			return detail(observed.key).title
+		} finally {
+			releaseManualChanges([observed.key], operation)
+		}
+	}
+
+	async function refreshGroup(group: MediaGroup, provider: MediaProvider, force: boolean) {
+		const previous = matches.get(group.key)
+		const updated = await readAutomaticMatch(group, provider, observedMatch(group), force)
+		if (
+			updated &&
+			languageFor(group.kind, updated.metadata?.id) === (updated.tvdbLanguage ?? null) &&
+			canSaveGroupRefresh(group, previous, updated)
+		) {
 			save([group.key], group.kind, updated)
 		}
 	}
@@ -1475,8 +1841,9 @@ export function createMediaCatalog(
 		)
 	}
 
-	function refreshDue(group: MediaGroup, mode: MetadataRefreshMode, language: string | null) {
+	function refreshDue(group: MediaGroup, mode: MetadataRefreshMode) {
 		const match = observedMatch(group)
+		const language = languageFor(group.kind, match?.metadata?.id)
 		const hasUsableCache = match && !needsPoster(match) && !tvdbLanguageChanged(group, match, language)
 		const freshUntil = mode === 'due' && hasUsableCache ? match.checkedAt + refreshInterval(PROVIDERS[group.kind]) : 0
 		const nextCheck = Math.max(freshUntil, retryGroupAfter.get(group.key) ?? 0)
@@ -1500,19 +1867,18 @@ export function createMediaCatalog(
 		return true
 	}
 
-	async function refreshOne(group: MediaGroup, provider: MediaProvider, force: boolean, language: string | null) {
+	async function refreshOne(group: MediaGroup, provider: MediaProvider, force: boolean) {
 		const name = PROVIDERS[group.kind]
+		const id = matches.get(group.key)?.metadata?.id
+		const language = languageFor(group.kind, id)
 		try {
-			await refreshGroup(group, provider, force, language)
-			if (languageFor(group.kind) !== language) {
-				return { stop: true }
-			}
+			await refreshGroup(group, provider, force)
 			delete retryAfter[name]
 			retryGroupAfter.delete(group.key)
 			return { stop: false }
 		} catch (error) {
-			if (languageFor(group.kind) !== language) {
-				return { stop: true }
+			if (languageFor(group.kind, id) !== language) {
+				return { stop: false }
 			}
 			return { error: providerError(name, error), stop: recordRefreshFailure(group, error) }
 		}
@@ -1531,11 +1897,9 @@ export function createMediaCatalog(
 		return force || Date.now() >= (retryAfter[name] ?? 0) ? providers[name] : undefined
 	}
 
-	function eligibleGroup(group: MediaGroup, checked: Set<number>, mode: MetadataRefreshMode, language: string | null) {
+	function eligibleGroup(group: MediaGroup, checked: Set<number>, mode: MetadataRefreshMode) {
 		const id = matches.get(group.key)?.metadata?.id
-		return (
-			!closed && languageFor(group.kind) === language && (id === undefined || !checked.has(id)) && refreshDue(group, mode, language)
-		)
+		return !closed && (id === undefined || !checked.has(id)) && refreshDue(group, mode)
 	}
 
 	async function refreshProvider(kind: MediaKind, mode: MetadataRefreshMode): Promise<MetadataRefreshResult | undefined> {
@@ -1545,12 +1909,11 @@ export function createMediaCatalog(
 		}
 		const result: MetadataRefreshResult = { checked: mode === 'force' }
 		const checked = new Set<number>()
-		const language = languageFor(kind)
 		for (const group of refreshGroups(kind)) {
-			if (!eligibleGroup(group, checked, mode, language)) {
+			if (!eligibleGroup(group, checked, mode)) {
 				continue
 			}
-			const refreshed = await refreshOne(group, provider, mode !== 'due', language)
+			const refreshed = await refreshOne(group, provider, mode !== 'due')
 			result.checked = true
 			result.error ??= refreshed.error
 			if (refreshed.stop || closed) {
@@ -1604,14 +1967,14 @@ export function createMediaCatalog(
 	}
 
 	async function refreshSelectedMetadata(group: CatalogGroup, provider: MediaProvider, id: number) {
-		const language = languageFor(group.kind)
+		const language = languageFor(group.kind, id)
 		const [selected, header] = await Promise.all([
 			readSelectedMatch(provider, id, language),
 			group.kind === 'show' ? showHeaders.reload(id) : undefined,
 		]).catch((error: unknown) => {
 			throw new MediaCatalogError(502, providerError(PROVIDERS[group.kind], error))
 		})
-		ensureCurrentLanguage(group.kind, language)
+		ensureCurrentLanguage(group.kind, id, language)
 		if (selected.metadata.id !== id) {
 			throw new MediaCatalogError(502, 'The metadata provider returned a different title than requested.')
 		}
@@ -1625,11 +1988,60 @@ export function createMediaCatalog(
 		return detail(group.key)
 	}
 
-	function refreshTitleMetadata(key: string) {
-		const group = getGroup(key)
+	async function refreshSelectedSeason(group: CatalogGroup, provider: MediaProvider, id: number, season: number) {
+		if (!provider.episodes) {
+			throw new MediaCatalogError(503, 'TVDB episodes are unavailable on the library server.')
+		}
+		const language = languageFor('show', id)
+		const episodes = await provider.episodes(id, language ?? undefined, season).catch((error: unknown) => {
+			throw new MediaCatalogError(502, providerError('tvdb', error))
+		})
+		ensureCurrentLanguage('show', id, language)
+		if (closed) {
+			throw new MediaCatalogError(503, 'The library server is shutting down.')
+		}
+		const { observationKeys } = getGroup(group.key)
+		const current = identities.get(group.key)
+		if (!current || current.metadata.id !== id) {
+			throw new MediaCatalogError(409, 'The TVDB match changed during this request. Try again.')
+		}
+		if (episodes.some((episode) => episode.season !== season)) {
+			throw new MediaCatalogError(502, 'TVDB returned an episode outside the requested season.')
+		}
+		const candidates = matches.get(observationKeys[0])?.candidates ?? []
+		const updatedIds = new Set(episodes.map((episode) => episode.id))
+		const updatedEpisodes = [
+			...current.episodes.filter((episode) => episode.season !== season && !updatedIds.has(episode.id)),
+			...episodes,
+		].sort((a, b) => a.season - b.season || a.number - b.number || a.id - b.id)
+		save(observationKeys, 'show', { ...current, candidates, episodes: updatedEpisodes }, { titleRefresh: {} })
+		return detail(group.key)
+	}
+
+	function queueTitleRefresh(group: CatalogGroup, season: number | undefined, run: () => Promise<MediaTitleDetail>) {
 		const active = titleRefreshes.get(group.key)
-		if (active) {
-			return active.request
+		const provider = PROVIDERS[group.kind]
+		const requests = active?.requests ?? new Map<number | undefined, Promise<MediaTitleDetail>>()
+		const request = (active ? active.last.then(run, run) : run()).finally(() => {
+			requests.delete(season)
+			if (requests.size === 0) {
+				titleRefreshes.delete(group.key)
+				resumeQueuedRefresh(provider)
+			}
+		})
+		requests.set(season, request)
+		titleRefreshes.set(group.key, { provider, requests, last: request })
+		return request
+	}
+
+	function refreshTitleMetadata(key: string, season?: number) {
+		const group = getGroup(key)
+		if (season !== undefined && (group.kind !== 'show' || !Number.isSafeInteger(season) || season < 0)) {
+			throw new MediaCatalogError(400, 'Choose a valid TV season to refresh.')
+		}
+		const sameScope = titleRefreshes.get(group.key)?.requests.get(season)
+		if (sameScope) {
+			return sameScope
 		}
 		const metadata = identities.get(group.key)?.metadata
 		if (!metadata) {
@@ -1649,25 +2061,25 @@ export function createMediaCatalog(
 		) {
 			throw new MediaCatalogError(409, 'Wait for this title’s match or deletion to finish.')
 		}
-		const request = refreshSelectedMetadata(group, getProvider(group.kind), metadata.id).finally(() => {
-			titleRefreshes.delete(group.key)
-			resumeQueuedRefresh(provider)
+		const source = getProvider(group.kind)
+		return queueTitleRefresh(group, season, () => {
+			if (closed) {
+				return Promise.reject(new MediaCatalogError(503, 'The library server is shutting down.'))
+			}
+			return season === undefined
+				? refreshSelectedMetadata(group, source, metadata.id)
+				: refreshSelectedSeason(group, source, metadata.id, season)
 		})
-		titleRefreshes.set(group.key, { provider, request })
-		return request
 	}
 
 	async function refreshMetadata(provider: ProviderName, mode: MetadataRefreshMode) {
 		const kind = provider === 'tmdb' ? 'movie' : 'show'
-		const language = languageFor(kind)
 		const maximumAge = mode === 'scheduled' ? null : refreshInterval(provider)
 		const [result, watchlist] = await Promise.all([
 			refreshProvider(kind, mode),
 			provider === 'tmdb' ? refreshMovieReleases?.(mode === 'force', maximumAge) : undefined,
 		])
-		if (languageFor(kind) === language) {
-			recordRefresh(provider, result, watchlist)
-		}
+		recordRefresh(provider, result, watchlist)
 	}
 
 	function startProviderRefresh(provider: ProviderName, mode: MetadataRefreshMode) {
@@ -1725,6 +2137,13 @@ export function createMediaCatalog(
 	}
 
 	return {
+		discoverLibraryKey,
+		discoverShows,
+		rememberDiscoverShow,
+		searchEntries() {
+			searchEntries ??= collectSearchEntries()
+			return searchEntries
+		},
 		update(next: MediaInventory) {
 			inventory = next
 			movieTrackerSources = undefined
@@ -1733,6 +2152,7 @@ export function createMediaCatalog(
 			for (const [key, { kind }] of observedGroups) {
 				migrateMatch(key, kind, matches.get(key))
 			}
+			migrateMovieObservations()
 			updateEvidence(next)
 			rebuildGroups()
 			if (next.refreshMetadata !== false) {
@@ -1752,6 +2172,7 @@ export function createMediaCatalog(
 		movieStatus,
 		setWatchlistMovies(movies: readonly MediaCandidate[]) {
 			watchlist = movies
+			searchEntries = undefined
 			candidateIndexes.movie = undefined
 			details.clear()
 		},
@@ -1789,26 +2210,41 @@ export function createMediaCatalog(
 		refresh,
 		refreshScheduled,
 		refreshTitleMetadata,
+		autoMatchMovie(key: string) {
+			const movie = getGroup(key)
+			if (movie.kind !== 'movie') {
+				throw new MediaCatalogError(400, 'Automatic title matching is available for movies.')
+			}
+			return autoMatchTitleGroup(movie)
+		},
+		matchRescannedTitle(previous: MediaTitleDetail, folders: readonly string[]) {
+			return autoMatchTitleGroup(titleAfterRescan(previous, folders))
+		},
 		matchMovieFromTrackers,
-		async tvdbLanguages(): Promise<TvdbLanguageSettings> {
+		async tvdbLanguages(key: string): Promise<TvdbLanguageSettings> {
+			const id = matchedTvdbId(key)
 			const languages = await readTvdbLanguages()
-			return { language: tvdbLanguage, languages }
+			return { language: languageFor('show', id), languages }
 		},
 		setTvdbLanguage,
 		async close() {
 			closed = true
 			await Promise.all([
 				...refreshTasks.values(),
-				Promise.allSettled([...titleRefreshes.values()].map(({ request }) => request)),
+				Promise.allSettled([...titleRefreshes.values()].flatMap(({ requests }) => [...requests.values()])),
 				showHeaders.close(),
 			])
 		},
 		titles(kind: MediaKind, today = new Date().toISOString().slice(0, 10)): MediaTitlesResponse {
+			const headers = kind === 'show' ? showHeaders.cachedStatuses() : undefined
 			return {
 				...state(PROVIDERS[kind]),
 				titles: [...catalogGroups.values()]
 					.filter((group) => group.kind === kind)
-					.map((group) => titleSummary(detail(group.key), today)),
+					.map((group) => {
+						const title = titleSummary(detail(group.key), today)
+						return headers && title.metadata ? { ...title, ...summaryShowStatus(title.key, title.metadata, headers) } : title
+					}),
 			}
 		},
 		titleSummary,
@@ -1870,8 +2306,9 @@ export function createMediaCatalog(
 		async match(key: string, id: number) {
 			const group = getGroup(key)
 			const provider = getProvider(group.kind)
-			const language = languageFor(group.kind)
-			const keys = observationKinds.has(key) ? [key] : group.observationKeys
+			const language = languageFor(group.kind, id)
+			const observation = titleObservationKey(key)
+			const keys = observationKinds.has(observation) ? [observation] : group.observationKeys
 			const target = mediaIdentityKey(group.kind, id)
 			if (titleRefreshes.has(group.key) || titleRefreshes.has(target)) {
 				throw new MediaCatalogError(409, 'Wait for this title’s metadata refresh to finish.')
@@ -1886,7 +2323,7 @@ export function createMediaCatalog(
 			}
 			try {
 				const match = await readSelectedMatch(provider, id, language)
-				ensureCurrentLanguage(group.kind, language)
+				ensureCurrentLanguage(group.kind, id, language)
 				return saveManualMatch(key, group.kind, keys, operation, match)
 			} catch (error) {
 				if (error instanceof MediaCatalogError) {

@@ -5,6 +5,9 @@ import { fromNodeHeaders } from 'better-auth/node';
 import express from 'express';
 import { createProxyMiddleware } from 'http-proxy-middleware';
 import { createQwbAuthentication } from '../server/auth.ts';
+import { GlobalSearchError, createGlobalSearch } from '../server/global-search.ts';
+import { createLibraryDiscover, readDiscoverQuery } from '../server/library-discover.ts';
+import { MediaProviderError } from '../server/media-providers.ts';
 import { createMonitoring } from '../server/monitoring.ts';
 import { QbittorrentLiveError, createQbittorrentLive } from '../server/qbittorrent-live.ts';
 import { readQwbConfig } from '../server/runtime-config.ts';
@@ -21,6 +24,14 @@ function readSeconds(settings, name, defaultSeconds) {
     throw new Error(`${name} must be a positive number of whole seconds within the timer limit.`);
   }
   return milliseconds;
+}
+
+function sendDiscoverError(res, error, message) {
+  if (error instanceof MediaProviderError && error.status === 429) {
+    res.set('Retry-After', String(Math.ceil((error.retryAfterMs ?? 60_000) / 1000)));
+    return res.status(429).json({ error: 'TMDB is temporarily rate limiting requests. Try again shortly.' });
+  }
+  return res.status(502).json({ error: message });
 }
 
 function authorizeInternalMcp(req, internalMcpToken) {
@@ -178,6 +189,86 @@ async function startServer() {
       return;
     }
     return library.handle(req, res);
+  });
+
+  const globalSearch = createGlobalSearch({ library: library?.searchEntries, torrents: () => live.read(0) });
+  app.get('/api/search/v1', requireQwbSession, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const disconnected = new AbortController();
+    const onClose = () => disconnected.abort();
+    res.once('close', onClose);
+    try {
+      const results = await globalSearch(req.query.q ?? '', disconnected.signal);
+      if (!disconnected.signal.aborted) return res.json(results);
+    } catch (error) {
+      if (disconnected.signal.aborted) return;
+      if (error instanceof GlobalSearchError) return res.status(error.status).json({ error: error.message });
+      console.error('[search] Could not search QWB:', error);
+      return res.status(500).json({ error: 'Could not search QWB.' });
+    } finally {
+      res.off('close', onClose);
+    }
+  });
+
+  const discover = createLibraryDiscover(settings);
+  app.get('/api/discover/v1/regions', requireQwbSession, async (_req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+      return res.json(await discover.regions());
+    } catch (error) {
+      return sendDiscoverError(res, error, 'Could not load regions from TMDB.');
+    }
+  });
+
+  app.get('/api/discover/v1', requireQwbSession, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    let query;
+    try {
+      query = readDiscoverQuery(req.query);
+    } catch (error) {
+      return res.status(400).json({ error: error.message });
+    }
+    const disconnected = new AbortController();
+    const onClose = () => disconnected.abort();
+    res.once('close', onClose);
+    try {
+      const page = await discover.browse(query);
+      if (disconnected.signal.aborted) return;
+      const memberships = library && page.items.length > 0
+        ? await library.discoverMembership(query.kind, page.items.map(({ id }) => id), disconnected.signal)
+        : undefined;
+      if (disconnected.signal.aborted) return;
+      return res.json({
+        ...page,
+        watchlistAvailable: library?.discoverWatchlistAvailable(query.kind) ?? false,
+        items: page.items.map((item) => ({ ...item, membership: memberships?.get(item.id) ?? null })),
+      });
+    } catch (error) {
+      if (disconnected.signal.aborted) return;
+      return sendDiscoverError(res, error, 'Could not load this list from TMDB.');
+    } finally {
+      res.off('close', onClose);
+    }
+  });
+
+  app.put('/api/discover/v1/watchlist/:kind/:id', requireQwbSession, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const { kind, id: rawId } = req.params;
+    const id = Number(rawId);
+    if ((kind !== 'movie' && kind !== 'show') || !/^[1-9]\d*$/.test(rawId) || !Number.isSafeInteger(id)) {
+      return res.status(400).json({ error: 'Select a valid TMDB movie or TV show.' });
+    }
+    if (!library?.discoverWatchlistAvailable(kind)) {
+      return res.status(503).json({ error: 'The watchlist for this type of media is unavailable.' });
+    }
+    try {
+      const membership = await library.addDiscoverToWatchlist(kind, id);
+      return res.json({ membership });
+    } catch (error) {
+      const { MediaCatalogError } = await import('../server/media-catalog.ts');
+      if (error instanceof MediaCatalogError) return res.status(error.status).json({ error: error.message });
+      return res.status(502).json({ error: 'Could not add this title to the watchlist.' });
+    }
   });
 
   app.get('/api/monitoring/v1', requireQwbSession, async (req, res) => {

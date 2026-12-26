@@ -27,6 +27,7 @@ export const TorrentTableBottom = memo(
 		<TablePagination
 			page={page}
 			pages={pages}
+			allowAllRows={true}
 			onPageChange={onPageChange}
 			rowsPerPage={rowsPerPage}
 			onRowsPerPageChange={onRowsPerPageChange}

@@ -19,7 +19,7 @@ import type {
 	TrackerTargetRef,
 	WatchlistShow,
 } from '../src/types/library-acquisition.ts'
-import type { LibraryStatus } from '../src/types/library-inventory.ts'
+import type { LibraryFile, LibraryStatus } from '../src/types/library-inventory.ts'
 import type { MediaTitlesResponse, ShowRelocationPreview } from '../src/types/library-media.ts'
 import { type InventorySearchRef, createLibraryAcquisition } from './library-acquisition.ts'
 import { createLibraryService } from './library-service.ts'
@@ -133,6 +133,149 @@ async function prepareIndexedMovie(fixture: Service, target: Extract<TrackerTarg
 		}
 	}
 }
+
+function discoverFixture(database: DatabaseSync, providers: Parameters<typeof createMediaCatalog>[1], ...files: LibraryFile[]) {
+	const catalog = createMediaCatalog(database, providers)
+	catalog.update({ files, torrentFiles: [], readyRoots: new Set(['movies', 'tvshows']), torrentHealthy: true, refreshMetadata: false })
+	const acquisition = createLibraryAcquisition(
+		database,
+		catalog,
+		providers,
+		[],
+		qbUrl,
+		'fixture-qb-api-token',
+		createTrackerSearch({}),
+		() => undefined,
+		() => false,
+		() => undefined
+	)
+	return {
+		catalog,
+		acquisition,
+		async close() {
+			await acquisition.close()
+			await catalog.close()
+		},
+	}
+}
+
+function discoverFile(root: LibraryFile['root'], path: string): LibraryFile {
+	return { root, path, size: 4096, modifiedAt: '2026-12-03T08:00:00Z', association: 'unassociated', stale: false, torrents: [] }
+}
+
+describe('Discover membership', () => {
+	it('matches the indexed TMDB movie and adds it to the existing watchlist once', async () => {
+		const database = new DatabaseSync(':memory:')
+		const title = vi.fn(async () => ({ id: movie.id, title: movie.title, year: 2027, slug: null, aliases: [] }))
+		const tmdb = { title, search: vi.fn(async () => []) }
+		const fixture = discoverFixture(database, { tmdb, tvdb: undefined }, discoverFile('movies', `${resultName}/${manifestFile}`))
+		const { catalog, acquisition } = fixture
+		try {
+			await catalog.match(catalog.titles('movie').titles[0].key, movie.id)
+			expect(acquisition.discoverWatchlistAvailable('movie')).toBe(true)
+			expect(acquisition.discoverWatchlistAvailable('show')).toBe(false)
+			expect((await acquisition.discoverMembership('movie', [movie.id])).get(movie.id)).toEqual({
+				libraryKey: 'tmdb_77',
+				watchlisted: false,
+			})
+			for (let index = 0; index < 2; index++) {
+				await expect(acquisition.addDiscoverToWatchlist('movie', movie.id)).resolves.toEqual({
+					libraryKey: 'tmdb_77',
+					watchlisted: true,
+				})
+			}
+			expect(title).toHaveBeenCalledTimes(2)
+			await expect(acquisition.addDiscoverToWatchlist('movie', 0)).rejects.toMatchObject({ status: 400 })
+			await expect(acquisition.addDiscoverToWatchlist('show', 88)).rejects.toMatchObject({ status: 503 })
+		} finally {
+			await fixture.close()
+			database.close()
+		}
+	})
+
+	it('resolves old TVDB shows without TMDB IDs, reuses their watchlist and persists a new mapping', async () => {
+		const database = new DatabaseSync(':memory:')
+		const series = discoverFile('tvshows', 'Fixture Series/Season 1/Fixture.Series.S01E01.mkv')
+		const externalIds = new Map([
+			[910, 51],
+			[911, 52],
+			[920, 60],
+		])
+		const seriesTvdbId = vi.fn((id: number) => {
+			if (id === 913) {
+				return Promise.reject(new Error('Temporary TMDB error'))
+			}
+			return Promise.resolve(externalIds.get(id))
+		})
+		const tmdb = { title: vi.fn(), search: vi.fn(), seriesTvdbId }
+		const title = vi.fn(async (id: number) => ({ id, title: 'Fixture Series', year: null, slug: null, aliases: [] }))
+		const tvdb = { title, search: vi.fn(), episodes: vi.fn(async () => []) }
+		let fixture = discoverFixture(database, { tmdb, tvdb }, series)
+		try {
+			const { catalog, acquisition } = fixture
+			expect(acquisition.discoverWatchlistAvailable('show')).toBe(true)
+			expect((await acquisition.discoverMembership('show', [910])).get(910)).toEqual({ libraryKey: null, watchlisted: false })
+			expect(seriesTvdbId).not.toHaveBeenCalled()
+			await catalog.match(catalog.titles('show').titles[0].key, 51)
+			const legacy = '/media/watchlist/shows/52'
+			expect((await acquisition.respond(incomingRequest(legacy, 'PUT'), new URL(legacy, 'http://localhost'))).status).toBe(200)
+
+			expect(await acquisition.discoverMembership('show', [910, 911, 912, 913])).toEqual(
+				new Map([
+					[910, { libraryKey: 'tvdb_51', watchlisted: false }],
+					[911, { libraryKey: null, watchlisted: true }],
+					[912, { libraryKey: null, watchlisted: false }],
+				])
+			)
+			expect(title).toHaveBeenCalledTimes(2)
+			await expect(acquisition.addDiscoverToWatchlist('show', 912)).rejects.toMatchObject({ status: 404 })
+			await expect(acquisition.addDiscoverToWatchlist('show', 913)).rejects.toMatchObject({ status: 502 })
+			await expect(acquisition.addDiscoverToWatchlist('show', 920)).resolves.toEqual({ libraryKey: null, watchlisted: true })
+			expect(title).toHaveBeenCalledTimes(3)
+
+			await fixture.close()
+			fixture = discoverFixture(database, { tmdb, tvdb }, series)
+			seriesTvdbId.mockClear()
+			expect((await fixture.acquisition.discoverMembership('show', [920])).get(920)).toEqual({ libraryKey: null, watchlisted: true })
+			await expect(fixture.acquisition.addDiscoverToWatchlist('show', 920)).resolves.toEqual({ libraryKey: null, watchlisted: true })
+			expect(seriesTvdbId).not.toHaveBeenCalled()
+			expect(title).toHaveBeenCalledTimes(3)
+		} finally {
+			await fixture.close()
+			database.close()
+		}
+	})
+
+	it('resolves at most four shows at once and stops queued checks when a page closes', async () => {
+		const database = new DatabaseSync(':memory:')
+		const series = discoverFile('tvshows', 'Fixture Series/Season 1/Fixture.Series.S01E01.mkv')
+		let finish: ((value: number | undefined) => void) | undefined
+		const active = new Promise<number | undefined>((resolve) => {
+			finish = resolve
+		})
+		const seriesTvdbId = vi.fn(() => active)
+		const tmdb = { seriesTvdbId, title: vi.fn(), search: vi.fn() }
+		const tvdb = {
+			title: vi.fn(async () => ({ id: 51, title: 'Fixture Series', year: null, slug: null, aliases: [] })),
+			search: vi.fn(),
+		}
+		const fixture = discoverFixture(database, { tmdb, tvdb }, series)
+		try {
+			const { catalog, acquisition } = fixture
+			await catalog.match(catalog.titles('show').titles[0].key, 51)
+			const abort = new AbortController()
+			const memberships = acquisition.discoverMembership('show', [1, 2, 3, 4, 5, 6], abort.signal)
+			expect(seriesTvdbId).toHaveBeenCalledTimes(4)
+			abort.abort()
+			finish?.(undefined)
+			await memberships
+			expect(seriesTvdbId).toHaveBeenCalledTimes(4)
+		} finally {
+			await fixture.close()
+			database.close()
+		}
+	})
+})
 
 describe('Library acquisition API', () => {
 	let scratch: string
@@ -335,15 +478,15 @@ describe('Library acquisition API', () => {
 		},
 		{
 			target: { kind: 'movie', tmdbId: 77, movieKey: 'tmdb_77' },
-			localFile: 'Original Edition/Fixture.Feature.2027.mkv',
-			preferredFolder: 'Preferred Edition',
+			localFile: 'Fixture Feature (2027)/Fixture.Feature.2027.mkv',
+			preferredFolder: 'Fixture.Feature.2027.UHD',
 			torrentName: torrentMovieName,
 			member: flatMoviePath,
 			destination: flatMovieSavePath,
 		},
 		{
 			target: { kind: 'movie', tmdbId: 77, movieKey: 'tmdb_77' },
-			localFile: 'Fixture.Feature.2027.mkv',
+			localFile: 'Fixture.Feature.2027/Fixture.Feature.2027.mkv',
 			member: flatMoviePath,
 			destination: '/remote/movies/Actual.Movie.Video',
 		},
@@ -464,7 +607,7 @@ describe('Library acquisition API', () => {
 				const callsBeforePreview = fetch.mock.calls.length
 				expect(await request(fixture, '/media/add-previews', 'POST', selection)).toMatchObject({
 					status: 409,
-					body: { error: 'Use Download to add this release stopped.' },
+					body: { error: 'Use Add stopped to add this release.' },
 				})
 				expect(fetch).toHaveBeenCalledTimes(callsBeforePreview)
 			}
@@ -1107,6 +1250,8 @@ describe('Library acquisition API', () => {
 					return Response.json({ data: { token: 'tvdb-session-fixture' } })
 				case '/v4/search':
 					return Response.json({ data: [{ tvdb_id: '51', name: 'Fixture Series', year: '2024' }] })
+				case '/v4/series/51':
+					return Response.json({ data: { id: 51, name: 'Fixture Series', year: '2024', originalLanguage: 'eng' } })
 				case '/v4/series/51/episodes/official':
 					return Response.json({
 						data: {

@@ -24,6 +24,8 @@ import {
 	type TrackerTargetRef,
 } from '@/types/library-acquisition'
 import {
+	Accordion,
+	AccordionItem,
 	Button,
 	Checkbox,
 	Drawer,
@@ -35,6 +37,8 @@ import {
 	DropdownItem,
 	DropdownMenu,
 	DropdownTrigger,
+	Form,
+	Link as HeroLink,
 	Input,
 	type Selection,
 	Spinner,
@@ -204,15 +208,14 @@ const trackerColumn: MediaColumn<TrackerRelease> = {
 		const link = trackerLink(release.detailsUrl)
 		const chip = <TrackerChip tracker={release.tracker} />
 		return link ? (
-			<a
+			<HeroLink
 				href={link.href}
-				target="_blank"
-				rel="noreferrer"
+				isExternal={true}
 				aria-label={`View ${release.name} on ${release.tracker}`}
 				className="whitespace-nowrap text-primary hover:underline"
 			>
 				{chip}
-			</a>
+			</HeroLink>
 		) : (
 			chip
 		)
@@ -225,11 +228,11 @@ interface SearchProps {
 }
 
 interface ReleaseActions {
-	onPreview?: (release: TrackerRelease) => void
-	downloads?: ReturnType<typeof useTrackerDownloads>
+	onPreviewCrossSeed?: (release: TrackerRelease) => void
+	downloads: ReturnType<typeof useTrackerDownloads>
 }
 
-const downloadLabel: Record<TorrentAddOutcome['status'], string> = {
+const addStoppedLabels: Record<TorrentAddOutcome['status'], string> = {
 	added: 'Added stopped',
 	existing: 'Already added',
 	pending: 'Adding stopped',
@@ -238,9 +241,9 @@ const downloadLabel: Record<TorrentAddOutcome['status'], string> = {
 	failed: 'Add failed',
 	cancelled: 'Cancelled',
 }
-const downloadFailureStatuses = new Set<TorrentAddOutcome['status']>(['stopped', 'needs-review', 'failed'])
+const addFailureStatuses = new Set<TorrentAddOutcome['status']>(['stopped', 'needs-review', 'failed'])
 
-function ReleaseDownloadButton({
+function AddStoppedButton({
 	release,
 	downloads: { states, start, settle },
 }: { release: TrackerRelease; downloads: ReturnType<typeof useTrackerDownloads> }) {
@@ -249,8 +252,8 @@ function ReleaseDownloadButton({
 	const pendingId = outcome?.status === 'pending' ? outcome.id : undefined
 	const { data: job, error } = useLibraryMedia<TorrentAddJob>(pendingId ? `add-jobs/${encodeURIComponent(pendingId)}` : null, 0, 2_000)
 	const isLoading = Boolean(state?.requesting || pendingId)
-	const label = outcome ? downloadLabel[outcome.status] : state?.error ? 'Retry download' : 'Download'
-	const outcomeError = outcome && downloadFailureStatuses.has(outcome.status) ? outcome.message : undefined
+	const label = outcome ? addStoppedLabels[outcome.status] : state?.error ? 'Retry add' : 'Add stopped'
+	const outcomeError = outcome && addFailureStatuses.has(outcome.status) ? outcome.message : undefined
 
 	useEffect(() => {
 		if (job && job.state !== 'pending') {
@@ -261,7 +264,7 @@ function ReleaseDownloadButton({
 	return (
 		<div className="flex min-w-32 flex-col items-start gap-1 max-lg:min-w-0 max-lg:items-stretch">
 			<Button
-				aria-label={outcome ? `${label} for ${release.name}` : `${label} ${release.name} stopped`}
+				aria-label={outcome ? `${label} for ${release.name}` : `${label}: ${release.name}`}
 				aria-busy={isLoading}
 				size="sm"
 				className="max-md:min-h-11 max-md:whitespace-normal"
@@ -277,28 +280,25 @@ function ReleaseDownloadButton({
 	)
 }
 
-function releaseActionColumn(crossSeed: boolean, { onPreview, downloads }: ReleaseActions): MediaColumn<TrackerRelease> {
-	const action = crossSeed ? 'Preview cross-seed for' : 'Preview download of'
+function releaseActionColumn({ onPreviewCrossSeed, downloads }: ReleaseActions): MediaColumn<TrackerRelease> {
 	return {
 		key: 'action',
-		label: crossSeed ? 'Cross-seed' : 'Download',
+		label: onPreviewCrossSeed ? 'Cross-seed' : 'Add stopped',
 		compact: { span: 'half' },
-		cell: (row) => (
-			<div className="flex flex-wrap items-start gap-2 max-lg:[&>*]:flex-auto">
-				{onPreview && (
-					<Button
-						aria-label={`${action} ${row.name}`}
-						size="sm"
-						variant="flat"
-						className="max-md:min-h-11"
-						onPress={() => onPreview(row)}
-					>
-						Preview
-					</Button>
-				)}
-				{downloads && <ReleaseDownloadButton release={row} downloads={downloads} />}
-			</div>
-		),
+		cell: (release) =>
+			onPreviewCrossSeed ? (
+				<Button
+					aria-label={`Preview cross-seed for ${release.name}`}
+					size="sm"
+					variant="flat"
+					className="max-md:min-h-11"
+					onPress={() => onPreviewCrossSeed(release)}
+				>
+					Preview
+				</Button>
+			) : (
+				<AddStoppedButton release={release} downloads={downloads} />
+			),
 	}
 }
 
@@ -334,7 +334,7 @@ function TrackerReleaseTable({
 	releases,
 	filters,
 	regex,
-	onPreview,
+	onPreviewCrossSeed,
 	downloads,
 }: {
 	kind: TrackerTargetRef['kind']
@@ -364,10 +364,12 @@ function TrackerReleaseTable({
 			filters.matches(release) &&
 			(!regex || releaseSearchFields(release).some(regex.matches))
 	)
-	const columns = [...releaseColumns(filters), ...(showSizeDifference ? [sizeDifferenceColumn] : []), trackerColumn]
-	if (onPreview || downloads) {
-		columns.push(releaseActionColumn(crossSeed, { onPreview, downloads }))
-	}
+	const columns = [
+		...releaseColumns(filters),
+		...(showSizeDifference ? [sizeDifferenceColumn] : []),
+		trackerColumn,
+		releaseActionColumn({ onPreviewCrossSeed, downloads }),
+	]
 
 	return (
 		<>
@@ -469,7 +471,6 @@ const releaseTableId: Record<TrackerTargetRef['kind'], string> = {
 	file: 'file-tracker-releases',
 	torrent: 'torrent-tracker-releases',
 }
-const previewKinds: readonly TrackerTargetRef['kind'][] = ['episode', 'cross-seed']
 const compactDrawerStyles = {
 	base: 'max-md:h-[100dvh] max-md:max-h-[100dvh] max-md:rounded-none',
 	closeButton: 'max-md:right-1 max-md:top-[max(0.25rem,env(safe-area-inset-top))] max-md:grid max-md:size-11 max-md:place-items-center',
@@ -593,12 +594,12 @@ function TrackerResults({
 	target,
 	label,
 	hidden,
-	onPreview,
+	onPreviewCrossSeed,
 }: {
 	target: TrackerTargetRef
 	label: string
 	hidden: boolean
-	onPreview?: ReleaseActions['onPreview']
+	onPreviewCrossSeed?: ReleaseActions['onPreviewCrossSeed']
 }) {
 	const search = useLibraryMediaAction<TrackerSearchResponse>()
 	const downloads = useTrackerDownloads()
@@ -670,8 +671,8 @@ function TrackerResults({
 
 	return (
 		<div className={hidden ? 'hidden' : 'flex min-h-0 min-w-0 flex-1 flex-col gap-3 max-md:gap-2'}>
-			<form
-				className="flex shrink-0 flex-col gap-2"
+			<Form
+				className="shrink-0 items-stretch"
 				onSubmit={(event) => {
 					event.preventDefault()
 					if (!canSearch) {
@@ -717,7 +718,7 @@ function TrackerResults({
 						pendingDetection={checkingOptions || (!manualSearch && search.pending && !detectedCriteria)}
 					/>
 				)}
-			</form>
+			</Form>
 			<TrackerContinuationControls {...pages} checkingPages={checkingPages} />
 			<TrackerReleaseTable
 				kind={target.kind}
@@ -728,8 +729,8 @@ function TrackerResults({
 				releases={pages.releases}
 				filters={filters}
 				regex={regex}
-				onPreview={onPreview}
-				downloads={crossSeed ? undefined : downloads}
+				onPreviewCrossSeed={onPreviewCrossSeed}
+				downloads={downloads}
 			/>
 		</div>
 	)
@@ -765,10 +766,6 @@ export function TrackerSearchDialog({ target, label, onClose }: SearchProps & { 
 	}
 
 	const canConfirm = previewData && !previewData.existing && (!add.data || add.data.status === 'pending')
-	const headings = crossSeed
-		? { results: 'Find cross-seed candidates', preview: 'Review cross-seed' }
-		: { results: 'Find torrents', preview: 'Preview download' }
-	const confirmLabel = crossSeed ? 'Recheck and seed' : 'Add stopped'
 
 	return (
 		<Drawer
@@ -787,20 +784,20 @@ export function TrackerSearchDialog({ target, label, onClose }: SearchProps & { 
 			<DrawerContent>
 				<DrawerHeader className={clsx('flex flex-col gap-1', compactDrawerStyles.header)}>
 					<span tabIndex={-1} ref={headingRef} className="outline-none">
-						{headings[selection ? 'preview' : 'results']}
+						{crossSeed ? (selection ? 'Review cross-seed' : 'Find cross-seed candidates') : 'Find torrents'}
 					</span>
 					<span className={clsx('break-all text-small font-normal text-default-600', compactDrawerStyles.label)}>
 						{target.kind === 'show' ? `${label} · Complete series` : label}
 					</span>
 				</DrawerHeader>
 				<DrawerBody className={clsx('min-h-0', compactDrawerStyles.body)}>
-					{selection && <ReleaseDetails release={selection} crossSeed={crossSeed} preview={preview} add={add} />}
+					{selection && <CrossSeedDetails release={selection} preview={preview} add={add} />}
 					<TrackerResults
 						key={JSON.stringify(target)}
 						target={target}
 						label={label}
 						hidden={Boolean(selection)}
-						onPreview={previewKinds.includes(target.kind) ? selectRelease : undefined}
+						onPreviewCrossSeed={crossSeed ? selectRelease : undefined}
 					/>
 				</DrawerBody>
 				<DrawerFooter
@@ -822,7 +819,7 @@ export function TrackerSearchDialog({ target, label, onClose }: SearchProps & { 
 					)}
 					{canConfirm && (
 						<Button color="primary" isLoading={add.pending} onPress={() => confirmAdd(previewData.id)}>
-							{addAttempted || previewData.confirmed ? 'Check status' : confirmLabel}
+							{addAttempted || previewData.confirmed ? 'Check status' : 'Recheck and seed'}
 						</Button>
 					)}
 				</DrawerFooter>
@@ -831,23 +828,21 @@ export function TrackerSearchDialog({ target, label, onClose }: SearchProps & { 
 	)
 }
 
-function ReleaseDetails({
+function CrossSeedDetails({
 	release,
-	crossSeed,
 	preview,
 	add,
 }: {
 	release: TrackerRelease
-	crossSeed: boolean
 	preview: ReturnType<typeof useLibraryMediaAction<TorrentAddPreview>>
 	add: ReturnType<typeof useLibraryMediaAction<TorrentAddOutcome>>
 }) {
 	return (
 		<div className="flex flex-col gap-3">
 			<p className="break-all font-medium">{release.name}</p>
-			{preview.pending && <Spinner aria-label="Preparing download preview" size="sm" className="self-start" />}
+			{preview.pending && <Spinner aria-label="Preparing cross-seed preview" size="sm" className="self-start" />}
 			<MediaError message={preview.error ?? add.error} />
-			{preview.data && <PreviewDetails crossSeed={crossSeed} preview={preview.data} savePath={add.data?.savePath} />}
+			{preview.data && <PreviewDetails preview={preview.data} savePath={add.data?.savePath} />}
 			{add.data && <AddFeedback outcome={add.data} previewId={preview.data?.id} />}
 		</div>
 	)
@@ -862,26 +857,25 @@ function SavePath({ path }: { path: string }) {
 	)
 }
 
-function PreviewDetails({ crossSeed, preview, savePath }: { crossSeed: boolean; preview: TorrentAddPreview; savePath?: string }) {
+function PreviewDetails({ preview, savePath }: { preview: TorrentAddPreview; savePath?: string }) {
 	return (
 		<>
 			{!preview.existing && (
 				<p className="text-small text-default-600">
-					{crossSeed
-						? 'qBittorrent will recheck the existing files in place and start seeding once every file passes.'
-						: 'Review the save path and the files in this release. Adding it leaves the torrent stopped in qBittorrent.'}
+					qBittorrent will recheck the existing files in place and start seeding once every file passes.
 				</p>
 			)}
 			<SavePath path={savePath ?? preview.savePath} />
 			{preview.paths.length > 0 && (
-				<details className="rounded-medium border border-divider px-3 py-2 text-small">
-					<summary className="cursor-pointer">Torrent file paths ({preview.paths.length.toLocaleString()})</summary>
-					<ul className="mt-2 max-h-40 list-inside list-disc space-y-1 overflow-auto break-all font-mono">
-						{preview.paths.map((path) => (
-							<li key={path}>{path}</li>
-						))}
-					</ul>
-				</details>
+				<Accordion isCompact={true} disableAnimation={true} className="rounded-medium border border-divider">
+					<AccordionItem key="paths" title={`Torrent file paths (${preview.paths.length.toLocaleString()})`}>
+						<ul className="max-h-40 list-inside list-disc space-y-1 overflow-auto break-all font-mono text-small">
+							{preview.paths.map((path) => (
+								<li key={path}>{path}</li>
+							))}
+						</ul>
+					</AccordionItem>
+				</Accordion>
 			)}
 			{preview.warnings.map((warning) => (
 				<p key={warning} className="rounded-medium bg-warning-50 px-3 py-2 text-small text-warning-700">

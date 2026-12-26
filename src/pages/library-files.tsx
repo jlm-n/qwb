@@ -1,14 +1,16 @@
 import { getLibraryFolders } from '@/api/libraryInventory'
 import { SearchInput } from '@/components/layout/SearchInput'
 import { FolderDeleteDialog, folderLocation } from '@/components/library/FolderDeleteDialog'
-import { LibraryTablePage, PageSearch, useLibraryRefreshes } from '@/components/library/LibraryLayout'
+import { LibraryTablePage, useLibraryRefreshes } from '@/components/library/LibraryLayout'
 import { MediaInfoButton } from '@/components/library/MediaInfoButton'
 import { type MediaColumn, MediaTable } from '@/components/library/MediaTable'
 import { TrackerSearchDialog } from '@/components/library/TrackerSearchButton'
 import { FileAssociation, FolderChildControls, FolderFileName, folderTreeIndent } from '@/components/library/folderTreeCells'
+import { MediaError } from '@/components/library/mediaStatus'
 import { type FolderTreeRow, folderTreeRowKey, useLibraryFolderTree } from '@/hooks/useLibraryFolderTree'
 import { useLibraryTablePreference } from '@/hooks/useLibraryTablePreference'
 import { useTablePageSize } from '@/hooks/useTablePageSize'
+import { libraryScanCounts, libraryScanDetail } from '@/lib/libraryRefresh'
 import type { TrackerTargetRef } from '@/types/library-acquisition'
 import type {
 	LibraryAssociation,
@@ -20,8 +22,8 @@ import type {
 	LibraryScanProgress,
 	LibraryStatus,
 } from '@/types/library-inventory'
-import { Button, ButtonGroup, Chip, Progress, type Selection, type SortDescriptor } from '@heroui/react'
-import { IconChevronDown, IconChevronRight } from '@tabler/icons-react'
+import { Accordion, AccordionItem, Button, Chip, Progress, Select, SelectItem, type Selection, type SortDescriptor } from '@heroui/react'
+import { IconChevronDown, IconChevronRight, IconX } from '@tabler/icons-react'
 import prettyBytes from 'pretty-bytes'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useDebounce } from 'use-debounce'
@@ -30,14 +32,19 @@ const FILES_TABLE_ID = 'files'
 const MAX_SEARCH_LENGTH = 200
 const noFolders: LibraryFolder[] = []
 const FILTERS: Record<LibraryFolderFilters['association'], string> = {
-	all: 'All folders',
+	all: 'Any association',
 	linked: 'Linked',
 	unassociated: 'Unassociated',
 	unknown: 'Unknown',
 	mixed: 'Mixed',
 }
 const FOLDERS: Record<LibraryFolderFilters['root'], string> = { all: 'All roots', tvshows: 'TV shows', movies: 'Movies' }
-const FILE_TYPES: Record<LibraryFolderFilters['type'], string> = { all: 'All types', video: 'Video', subtitle: 'Subtitles', other: 'Other' }
+const FILE_TYPES: Record<LibraryFolderFilters['type'], string> = {
+	all: 'All file types',
+	video: 'Video',
+	subtitle: 'Subtitles',
+	other: 'Other',
+}
 const ASSOCIATION_STATUSES: LibraryAssociation[] = ['linked', 'unassociated', 'unknown']
 const ASSOCIATION_COLORS: Record<LibraryFolderAssociation, 'success' | 'default' | 'warning' | 'secondary'> = {
 	linked: 'success',
@@ -53,7 +60,6 @@ const SCAN_PHASE_LABELS: Record<LibraryScanProgress['phase'], string> = {
 }
 const FILE_SORT_COLUMNS: readonly LibraryFileSort[] = ['path', 'size', 'modified', 'association']
 const INITIAL_SORT: SortDescriptor = { column: 'path', direction: 'ascending' }
-const FILTER_SELECT = 'rounded-small border border-default-300 bg-content1 px-2 py-1 text-small'
 const modifiedAtFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
 function hasFilter<Filter extends string>(options: Record<Filter, string>, value: unknown): value is Filter {
@@ -286,7 +292,9 @@ function useInventory(
 
 	useEffect(() => {
 		const controller = new AbortController()
-		getLibraryFolders(filters, (page - 1) * pageSize, pageSize, controller.signal).then(
+		const limit = pageSize === Number.POSITIVE_INFINITY ? 'all' : pageSize
+		const offset = limit === 'all' ? 0 : (page - 1) * limit
+		getLibraryFolders(filters, offset, limit, controller.signal).then(
 			(result) => {
 				if (!controller.signal.aborted) {
 					const lastPage = Math.max(1, Math.ceil(result.total / pageSize))
@@ -309,32 +317,14 @@ function useInventory(
 	return { result, total, error }
 }
 
-function scanCounts(progress: LibraryScanProgress | null | undefined) {
-	if (progress?.phase === 'matching' && progress.torrentFilesTotal > 0) {
-		return { current: progress.torrentFilesChecked, total: progress.torrentFilesTotal, unit: 'torrent files checked' }
-	}
-	if (progress?.phase === 'saving' && progress.filesToSave && progress.filesSaved !== undefined) {
-		return { current: progress.filesSaved, total: progress.filesToSave, unit: 'files saved' }
-	}
-}
-
-function scanDetail(progress: LibraryScanProgress | null | undefined, counts: ReturnType<typeof scanCounts>) {
-	if (counts) {
-		return `${counts.current.toLocaleString()} of ${counts.total.toLocaleString()} ${counts.unit}`
-	}
-	if (progress) {
-		return `${progress.filesFound.toLocaleString()} ${progress.filesFound === 1 ? 'file' : 'files'} found`
-	}
-}
-
 function ScanProgress({ scanning, status }: { scanning: boolean; status?: LibraryStatus }) {
 	if (!scanning) {
 		return null
 	}
 	const progress = status?.scanning ? status.progress : undefined
 	const label = progress ? SCAN_PHASE_LABELS[progress.phase] : 'Starting library scan'
-	const counts = scanCounts(progress)
-	const detail = scanDetail(progress, counts)
+	const counts = libraryScanCounts(progress)
+	const detail = libraryScanDetail(progress, counts)
 	return (
 		<div className="rounded-medium border border-divider bg-content1 p-3">
 			<div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-small">
@@ -379,20 +369,26 @@ function InventoryStatus({ status }: { status: LibraryStatus }) {
 			{partialRoots.map(({ id, unreadablePaths = [] }) => (
 				<li key={id}>
 					<p>Showing readable files under /{id}. Previously indexed files from skipped paths are marked stale.</p>
-					<details open={unreadablePaths.length <= 3}>
-						<summary className="cursor-pointer">
-							{unreadablePaths.length} {unreadablePaths.length === 1 ? 'path' : 'paths'} skipped
-						</summary>
-						<ul className="list-disc pl-6">
-							{unreadablePaths.map((path) => (
-								<li key={path}>
-									<code className="break-all">
-										/{id}/{path}
-									</code>
-								</li>
-							))}
-						</ul>
-					</details>
+					<Accordion
+						defaultExpandedKeys={unreadablePaths.length <= 3 ? ['paths'] : []}
+						className="px-0"
+						itemClasses={{ trigger: 'w-fit gap-2 py-0', title: 'text-small text-warning-700', content: 'pb-0 pt-1' }}
+					>
+						<AccordionItem
+							key="paths"
+							title={`${unreadablePaths.length} ${unreadablePaths.length === 1 ? 'path' : 'paths'} skipped`}
+						>
+							<ul className="list-disc pl-6">
+								{unreadablePaths.map((path) => (
+									<li key={path}>
+										<code className="break-all">
+											/{id}/{path}
+										</code>
+									</li>
+								))}
+							</ul>
+						</AccordionItem>
+					</Accordion>
 				</li>
 			))}
 		</ul>
@@ -410,8 +406,108 @@ function inventoryEmptyMessage(filters: LibraryFolderFilters, scanning: boolean,
 	return narrowed ? 'No folders match these filters.' : 'No folders indexed.'
 }
 
+function FolderFilter<Value extends string>({
+	label,
+	options,
+	value,
+	onChange,
+}: { label: string; options: Record<Value, string>; value: Value; onChange: (value: Value) => void }) {
+	return (
+		<Select
+			aria-label={label}
+			variant="flat"
+			color={value === 'all' ? 'default' : 'primary'}
+			className="min-w-0 sm:w-40"
+			selectedKeys={[value]}
+			disallowEmptySelection={true}
+			onChange={({ target }) => {
+				if (hasFilter(options, target.value)) {
+					onChange(target.value)
+				}
+			}}
+		>
+			{Object.entries(options).map(([key, text]) => (
+				<SelectItem key={key}>{String(text)}</SelectItem>
+			))}
+		</Select>
+	)
+}
+
+function FileInventoryFilters({
+	query,
+	root,
+	type,
+	association,
+	onQueryChange,
+	onRootChange,
+	onTypeChange,
+	onAssociationChange,
+}: Pick<LibraryFolderFilters, 'root' | 'type' | 'association'> & {
+	query: string
+	onQueryChange: (value: string) => void
+	onRootChange: (value: LibraryFolderFilters['root']) => void
+	onTypeChange: (value: LibraryFolderFilters['type']) => void
+	onAssociationChange: (value: LibraryFolderFilters['association']) => void
+}) {
+	const hasFilters = association !== 'all' || root !== 'all' || type !== 'all'
+
+	return (
+		<fieldset className="flex w-full min-w-0 flex-wrap items-center gap-2">
+			<legend className="sr-only">File filters</legend>
+			<SearchInput
+				label="Search files"
+				placeholder="Filter files and folders"
+				maxLength={MAX_SEARCH_LENGTH}
+				value={query}
+				onChange={onQueryChange}
+				compact={true}
+				className="w-full min-w-0 lg:w-auto lg:flex-1"
+			/>
+			<div className="grid w-full min-w-0 grid-cols-2 items-center gap-2 sm:flex sm:flex-wrap lg:w-auto">
+				<FolderFilter label="Library root" options={FOLDERS} value={root} onChange={onRootChange} />
+				<FolderFilter label="File type" options={FILE_TYPES} value={type} onChange={onTypeChange} />
+				<FolderFilter label="Torrent association" options={FILTERS} value={association} onChange={onAssociationChange} />
+				{hasFilters && (
+					<Button
+						size="sm"
+						variant="light"
+						className="justify-self-start"
+						onPress={() => {
+							onAssociationChange('all')
+							onRootChange('all')
+							onTypeChange('all')
+						}}
+					>
+						Reset filters
+					</Button>
+				)}
+			</div>
+		</fieldset>
+	)
+}
+
+function FileInventorySummary({ total, selected, onClear }: { total?: number; selected: number; onClear: () => void }) {
+	return (
+		<>
+			{total !== undefined && (
+				<span className="whitespace-nowrap">
+					{total.toLocaleString()} {total === 1 ? 'folder' : 'folders'}
+				</span>
+			)}
+			<div className={selected === 0 ? 'sr-only' : 'inline-flex items-center gap-1 whitespace-nowrap'}>
+				<output>{selected.toLocaleString()} selected</output>
+				{selected > 0 && (
+					<Button isIconOnly={true} size="sm" variant="light" aria-label="Clear selection" onPress={onClear}>
+						<IconX size={14} aria-hidden={true} />
+					</Button>
+				)}
+			</div>
+		</>
+	)
+}
+
 export function LibraryFilesPage() {
-	const [filter, setFilter] = useLibraryTablePreference<LibraryFolderFilters['association']>(
+	const [association, setAssociation] = useLibraryTablePreference<LibraryFolderFilters['association']>(
 		FILES_TABLE_ID,
 		'association',
 		'all',
@@ -430,17 +526,17 @@ export function LibraryFilesPage() {
 	const [selection, setSelection] = useState<{ action: InventoryAction; target: InventoryTarget }>()
 	const [selectedRows, setSelectedRows] = useState<Exclude<Selection, 'all'>>(() => new Set())
 	const [deletion, setDeletion] = useState({ revision: 0, count: 0 })
-	const { rowsPerPage, pageSize, tableRef, setRowsPerPage } = useTablePageSize(FILES_TABLE_ID)
+	const { rowsPerPage, pageSize, tableRef, setRowsPerPage } = useTablePageSize(FILES_TABLE_ID, false, true)
 	const filters = useMemo<LibraryFolderFilters>(
 		() => ({
-			association: filter,
+			association,
 			root,
 			type,
 			q,
 			sort: FILE_SORT_COLUMNS.find((column) => column === sort.column) ?? 'path',
 			direction: sort.direction === 'descending' ? 'desc' : 'asc',
 		}),
-		[filter, root, type, q, sort]
+		[association, root, type, q, sort]
 	)
 	const page = pageSelection?.filters === filters && pageSelection.pageSize === pageSize ? pageSelection.page : 1
 	const setPage = useCallback((next: number) => setPageSelection({ filters, pageSize, page: next }), [filters, pageSize])
@@ -467,67 +563,9 @@ export function LibraryFilesPage() {
 	const emptyMessage = inventoryEmptyMessage(filters, scanning, error)
 
 	return (
-		<LibraryTablePage label="Library inventory">
-			<PageSearch>
-				<SearchInput label="Search files" maxLength={MAX_SEARCH_LENGTH} value={query} onChange={setQuery} />
-			</PageSearch>
+		<LibraryTablePage label="Library inventory" title="Files">
 			<ScanProgress scanning={scanning} status={status} />
-			<div className="flex flex-wrap items-end gap-3">
-				<label className="flex flex-col gap-1 text-tiny text-default-600">
-					Library root
-					<select
-						className={FILTER_SELECT}
-						value={root}
-						onChange={(event) => setRoot(event.target.value as LibraryFolderFilters['root'])}
-					>
-						{Object.entries(FOLDERS).map(([value, label]) => (
-							<option key={value} value={value}>
-								{label}
-							</option>
-						))}
-					</select>
-				</label>
-				<label className="flex flex-col gap-1 text-tiny text-default-600">
-					File type
-					<select
-						className={FILTER_SELECT}
-						value={type}
-						onChange={(event) => setType(event.target.value as LibraryFolderFilters['type'])}
-					>
-						{Object.entries(FILE_TYPES).map(([value, label]) => (
-							<option key={value} value={value}>
-								{label}
-							</option>
-						))}
-					</select>
-				</label>
-			</div>
-			<div className="flex flex-wrap items-center gap-2">
-				<ButtonGroup size="sm" aria-label="Torrent association">
-					{(Object.keys(FILTERS) as LibraryFolderFilters['association'][]).map((value) => (
-						<Button
-							key={value}
-							color={filter === value ? 'primary' : 'default'}
-							variant="flat"
-							aria-pressed={filter === value}
-							onPress={() => setFilter(value)}
-						>
-							{FILTERS[value]}
-						</Button>
-					))}
-				</ButtonGroup>
-				<div className="flex items-center gap-2 text-small text-default-600">
-					<output>{selectedRows.size.toLocaleString()} selected</output>
-					<Button size="sm" variant="light" onPress={() => setSelectedRows(new Set())} isDisabled={selectedRows.size === 0}>
-						Clear selection
-					</Button>
-				</div>
-			</div>
-			{error && (
-				<p role="alert" className="rounded-medium bg-danger-50 px-3 py-2 text-small text-danger-700">
-					{error} {result && 'Showing the last loaded folder list.'}
-				</p>
-			)}
+			<MediaError message={error && (result ? `${error} Showing the last loaded folder list.` : error)} />
 			{deletion.count > 0 && (
 				<output className="text-small text-success-700">
 					Deleted {deletion.count.toLocaleString()} {deletion.count === 1 ? 'file' : 'files'}.
@@ -536,6 +574,7 @@ export function LibraryFilesPage() {
 			{status && <InventoryStatus status={status} />}
 			<MediaTable
 				fillViewport={true}
+				allowAllRows={true}
 				label="Library folders"
 				columns={columns}
 				rows={rows}
@@ -544,7 +583,19 @@ export function LibraryFilesPage() {
 				measureRow={isTopFolder}
 				loading={!(result || error)}
 				emptyContent={emptyMessage}
-				summary={total === undefined ? null : `${total.toLocaleString()} ${total === 1 ? 'folder' : 'folders'}`}
+				controls={
+					<FileInventoryFilters
+						query={query}
+						root={root}
+						type={type}
+						association={association}
+						onQueryChange={setQuery}
+						onRootChange={setRoot}
+						onTypeChange={setType}
+						onAssociationChange={setAssociation}
+					/>
+				}
+				summary={<FileInventorySummary total={total} selected={selectedRows.size} onClear={() => setSelectedRows(new Set())} />}
 				remote={{
 					sort,
 					onSortChange: setSort,

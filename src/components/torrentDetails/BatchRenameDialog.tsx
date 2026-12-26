@@ -1,7 +1,27 @@
 import type { TorrentFileMatchMethod } from '@/lib/torrentFileMapping'
 import { type FileRename, planFileRenames } from '@/lib/torrentFileRename'
 import type { QBittorrentTorrentFile } from '@/types/QBittorrentTorrentFile'
-import { Button, Input, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Progress, Tab, Tabs } from '@heroui/react'
+import {
+	Alert,
+	Button,
+	Input,
+	Modal,
+	ModalBody,
+	ModalContent,
+	ModalFooter,
+	ModalHeader,
+	Progress,
+	Select,
+	SelectItem,
+	Tab,
+	Table,
+	TableBody,
+	TableCell,
+	TableColumn,
+	TableHeader,
+	TableRow,
+	Tabs,
+} from '@heroui/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { CopyTorrentMappings } from './CopyTorrentMappings.tsx'
 import { type CopyTorrentCandidate, CopyTorrentSource } from './CopyTorrentSource.tsx'
@@ -72,28 +92,30 @@ function RenamePreview({ changes, emptyMessage }: { changes: readonly FileRename
 	}
 
 	return (
-		<div className="max-h-64 overflow-auto rounded-medium border border-divider">
-			<table className="w-full table-fixed text-left text-small" aria-label="Rename preview">
-				<thead className="sticky top-0 bg-content2">
-					<tr>
-						<th className="px-3 py-2" scope="col">
-							Current path
-						</th>
-						<th className="px-3 py-2" scope="col">
-							New path
-						</th>
-					</tr>
-				</thead>
-				<tbody className="divide-y divide-divider">
-					{changes.map(({ index, oldPath, newPath }) => (
-						<tr key={index}>
-							<td className="break-all px-3 py-2 align-top">{oldPath}</td>
-							<td className="break-all px-3 py-2 align-top">{newPath}</td>
-						</tr>
-					))}
-				</tbody>
-			</table>
-		</div>
+		<Table
+			aria-label="Rename preview"
+			isHeaderSticky={true}
+			isKeyboardNavigationDisabled={true}
+			classNames={{
+				wrapper: 'max-h-64 rounded-medium border border-divider p-0 shadow-none',
+				table: 'table-fixed text-left text-small',
+				tbody: 'divide-y divide-divider',
+				td: 'break-all px-3 py-2 align-top',
+			}}
+		>
+			<TableHeader>
+				<TableColumn isRowHeader={true}>Current path</TableColumn>
+				<TableColumn>New path</TableColumn>
+			</TableHeader>
+			<TableBody items={changes}>
+				{({ index, oldPath, newPath }) => (
+					<TableRow key={index}>
+						<TableCell>{oldPath}</TableCell>
+						<TableCell>{newPath}</TableCell>
+					</TableRow>
+				)}
+			</TableBody>
+		</Table>
 	)
 }
 
@@ -109,16 +131,8 @@ function RenameFeedback({ state }: { state: RenameState }) {
 				{completed} of {total} files renamed.
 			</output>
 			{currentPath && <p className="break-all text-default-600">Renaming {currentPath}</p>}
-			{failure && (
-				<p role="alert" className="break-all text-danger">
-					{failure}
-				</p>
-			)}
-			{refreshFailed && (
-				<p role="alert" className="text-warning-700">
-					Could not refresh the file list after renaming.
-				</p>
-			)}
+			{failure && <Alert color="danger" description={failure} classNames={{ description: 'break-all' }} />}
+			{refreshFailed && <Alert color="warning" description="Could not refresh the file list after renaming." />}
 		</div>
 	)
 }
@@ -142,31 +156,34 @@ function CopyTorrentPanel({
 					onSourceChange={copy.selectSource}
 					isDisabled={disabled}
 				/>
-				<label className="flex flex-col gap-1 text-small text-default-700">
-					Match files by
-					<select
-						className="rounded-medium border border-divider bg-content1 px-2 py-2 text-foreground"
-						value={copy.method}
-						onChange={(event) => copy.selectMethod(event.target.value as TorrentFileMatchMethod)}
-						disabled={disabled}
-					>
-						<option value="size">File size</option>
-						<option value="index">File index</option>
-						<option value="name">Similar filename</option>
-						<option value="manual">Manual</option>
-					</select>
-				</label>
+				<Select
+					label="Match files by"
+					labelPlacement="outside"
+					size="sm"
+					variant="bordered"
+					className="sm:w-44"
+					disallowEmptySelection={true}
+					selectedKeys={[copy.method]}
+					onChange={(event) => copy.selectMethod(event.target.value as TorrentFileMatchMethod)}
+					isDisabled={disabled}
+				>
+					<SelectItem key="size">File size</SelectItem>
+					<SelectItem key="index">File index</SelectItem>
+					<SelectItem key="name">Similar filename</SelectItem>
+					<SelectItem key="manual">Manual</SelectItem>
+				</Select>
 			</div>
 			{copy.loading && <output className="text-small text-default-600">Loading source files…</output>}
 			{copy.error && (
-				<div className="flex items-center gap-2">
-					<p className="text-small text-danger" role="alert">
-						{copy.error}
-					</p>
-					<Button size="sm" variant="flat" onPress={copy.retry}>
-						Retry
-					</Button>
-				</div>
+				<Alert
+					color="danger"
+					description={copy.error}
+					endContent={
+						<Button size="sm" variant="flat" onPress={copy.retry}>
+							Retry
+						</Button>
+					}
+				/>
 			)}
 			{copy.sourceFiles.length > 0 && (
 				<CopyTorrentMappings
@@ -311,16 +328,8 @@ export function BatchRenameDialog({ torrentHash, torrents, files, indexes, reloa
 							<CopyTorrentPanel copy={copy} torrentHash={torrentHash} torrents={torrents} disabled={busy || finished} />
 						</Tab>
 					</Tabs>
-					{warning && (
-						<p role="alert" className="text-small text-warning-700">
-							{warning}
-						</p>
-					)}
-					{plan.error && (
-						<p role="alert" className="text-small text-danger">
-							{plan.error}
-						</p>
-					)}
+					{warning && <Alert color="warning" description={warning} />}
+					{plan.error && <Alert color="danger" description={plan.error} />}
 					<RenamePreview changes={plan.changes} emptyMessage={emptyMessage} />
 					{state && <RenameFeedback state={state} />}
 				</ModalBody>

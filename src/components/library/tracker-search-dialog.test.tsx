@@ -206,16 +206,18 @@ test.each<TrackerTargetRef>([episodeTarget, { kind: 'cross-seed', hash: 'b'.repe
 )
 
 test.each<{ target: TrackerTargetRef; name: string }>([
+	{ target: episodeTarget, name: release.name },
 	{ target: { kind: 'season', showKey: 'fixture-show', season: 1 }, name: 'Fixture.Show.S01' },
 	{ target: { kind: 'show', showKey: 'fixture-show' }, name: 'Fixture.Show.S01-S03' },
 	{ target: { kind: 'movie', tmdbId: 7, movieKey: 'tmdb_7' }, name: 'Fixture.Film.2025.2160p' },
-])('downloads a $target.kind release stopped from its result row', async ({ target, name }) => {
+])('adds a $target.kind release stopped directly from its result row', async ({ target, name }) => {
 	const result = { ...release, name }
 	const { panel, requests, sent } = await openFinder(target, stopped, [result])
 	expect(JSON.parse(String(requests.mock.calls[0][1]?.body))).toEqual({ target })
 	expect(panel.getByRole('link', { name: `View ${name} on Aither` }).getAttribute('href')).toBe(result.detailsUrl)
-	expect(panel.queryByRole('button', { name: `Preview download of ${name}` })).toBeNull()
-	fireEvent.click(panel.getByRole('button', { name: `Download ${name} stopped` }))
+	expect(panel.queryByRole('button', { name: 'Preview' })).toBeNull()
+	expect(panel.getByRole('button', { name: `Add stopped: ${name}` }).textContent).toBe('Add stopped')
+	fireEvent.click(panel.getByRole('button', { name: `Add stopped: ${name}` }))
 	expect(await panel.findByRole('button', { name: `Added stopped for ${name}` })).toBeTruthy()
 	expect(panel.queryByText(stopped.message)).toBeNull()
 	expect(panel.getByRole('grid', { name: 'Tracker releases' })).toBeTruthy()
@@ -235,12 +237,12 @@ test.each<TrackerTargetRef>([episodeTarget, { kind: 'movie', tmdbId: 7 }])(
 		const sortMenu = within(await screen.findByRole('menu', { name: 'Sort tracker releases' }))
 		fireEvent.click(sortMenu.getByRole('menuitemradio', { name: 'Size ascending' }))
 		await waitFor(() => expect(trackerLinks()).toEqual([`View ${smaller.name} on Aither`, `View ${release.name} on Aither`]))
-		expect(panel.getAllByRole('button', { name: `Download ${smaller.name} stopped` })).toHaveLength(1)
+		expect(panel.getAllByRole('button', { name: `Add stopped: ${smaller.name}` })).toHaveLength(1)
 		expect(sent()).toEqual([])
 	}
 )
 
-test('displays tags and release groups in separate sortable columns and keeps Tracker by Download', async () => {
+test('displays tags and release groups in separate sortable columns and keeps Tracker by Add stopped', async () => {
 	const examples = [
 		{ name: 'Fixture.Show.S01E02.2160p.DV.HDR10+-VIVID', resolution: '2160p', group: 'VIVID', formats: ['DV', 'HDR'] },
 		{ name: 'Fixture.Show.S01E02.1080p.BluRay.x264-SCENE', resolution: '1080p', group: 'SCENE' },
@@ -252,13 +254,13 @@ test('displays tags and release groups in separate sortable columns and keeps Tr
 	const grid = within(panel.getByRole('grid', { name: 'Tracker releases' }))
 	const headers = grid.getAllByRole('columnheader').map((header) => header.textContent)
 	expect(headers.slice(0, 4)).toEqual(['Release', 'Tags', 'Release group', 'Size'])
-	expect(headers.slice(-2)).toEqual(['Tracker', 'Download'])
+	expect(headers.slice(-2)).toEqual(['Tracker', 'Add stopped'])
 	for (const { name, resolution, group, formats = [] } of examples) {
 		const titleCell = grid.getByRole('rowheader', { name })
 		const tagsCell = within(titleCell.nextElementSibling as HTMLElement)
 		const groupCell = within(titleCell.nextElementSibling?.nextElementSibling as HTMLElement)
 		const tracker = grid.getByRole('link', { name: `View ${name} on Aither` })
-		const download = grid.getByRole('button', { name: `Download ${name} stopped` })
+		const download = grid.getByRole('button', { name: `Add stopped: ${name}` })
 		expect(tracker.closest('td')?.nextElementSibling?.contains(download)).toBe(true)
 		expect(tagsCell.getByText(resolution)).toBeTruthy()
 		for (const tag of formats) {
@@ -688,7 +690,7 @@ test('restores tracker result patterns without resubmitting tracker search draft
 	expect(trackerQuery(reopened.panel).value).toBe('')
 })
 
-test('shows progress only on the chosen download and keeps its result status when filtering', async () => {
+test('shows progress only on the chosen add and keeps its result status when filtering', async () => {
 	const alternate = { ...release, id: 'alternate-result', name: 'Fixture.Show.S01E03' }
 	const { drawer, panel, requests, sent } = await openFinder(episodeTarget, stopped, [release, alternate])
 	expect(drawer.className).toContain('bottom-0')
@@ -700,8 +702,8 @@ test('shows progress only on the chosen download and keeps its result status whe
 			respond = resolve
 		})
 	)
-	const download = panel.getByRole('button', { name: `Download ${release.name} stopped` })
-	const other = panel.getByRole('button', { name: `Download ${alternate.name} stopped` })
+	const download = panel.getByRole('button', { name: `Add stopped: ${release.name}` })
+	const other = panel.getByRole('button', { name: `Add stopped: ${alternate.name}` })
 	fireEvent.click(download)
 	expect(download.getAttribute('aria-busy')).toBe('true')
 	expect(other.getAttribute('aria-busy')).toBe('false')
@@ -743,7 +745,7 @@ test('keeps progress on a pending add until qBittorrent confirms it', async () =
 		})
 	)
 
-	fireEvent.click(panel.getByRole('button', { name: `Download ${release.name} stopped` }))
+	fireEvent.click(panel.getByRole('button', { name: `Add stopped: ${release.name}` }))
 	expect((await panel.findByRole('button', { name: `Adding stopped for ${release.name}` })).getAttribute('aria-busy')).toBe('true')
 	expect(panel.queryByRole('link', { name: 'Open Add history' })).toBeNull()
 	expect(panel.queryByText(pending.message)).toBeNull()
@@ -754,33 +756,17 @@ test('keeps progress on a pending add until qBittorrent confirms it', async () =
 	expect(panel.queryByText(stopped.message)).toBeNull()
 })
 
-test('keeps actionable errors visible on a direct download', async () => {
+test('keeps actionable errors visible on a direct add', async () => {
 	const failed = {
 		...stopped,
 		status: 'needs-review',
 		message: 'qBittorrent reports that the torrent has started.',
 	} satisfies TorrentAddOutcome
 	const { panel } = await openFinder(episodeTarget, failed)
-	fireEvent.click(panel.getByRole('button', { name: `Download ${release.name} stopped` }))
+	fireEvent.click(panel.getByRole('button', { name: `Add stopped: ${release.name}` }))
 	expect(await panel.findByRole('button', { name: `Needs review for ${release.name}` })).toBeTruthy()
 	expect(panel.getByRole('alert').textContent).toBe(failed.message)
 	expect(panel.queryByRole('link', { name: 'Open Add history' })).toBeNull()
-})
-
-test('previews the planned destination and requires the Add stopped action to upload', async () => {
-	const { panel, sent } = await openFinder(episodeTarget)
-	const trackerLink = panel.getByRole('link', { name: `View ${release.name} on Aither` })
-	expect(trackerLink.getAttribute('href')).toBe(release.detailsUrl)
-	expect(within(trackerLink).getByText('ATH')).toBeTruthy()
-
-	fireEvent.click(panel.getByRole('button', { name: `Preview download of ${release.name}` }))
-	expect(await panel.findByText(preview.savePath)).toBeTruthy()
-	expect(panel.getByText('Torrent file paths (1)')).toBeTruthy()
-	expect(sent()).toEqual([['POST', '/api/library/v1/media/add-previews', { resultId: release.id }]])
-
-	fireEvent.click(panel.getByRole('button', { name: 'Add stopped' }))
-	expect(await panel.findByText(stopped.message)).toBeTruthy()
-	expect(sent().at(-1)).toEqual(['POST', '/api/library/v1/media/adds', { previewId: preview.id }])
 })
 
 const seasonFolder = 'Fixture Show/Season 1'
@@ -789,19 +775,19 @@ const fileSearchTargets: TrackerTargetRef[] = [
 	{ kind: 'file', root: 'tvshows', path: `${seasonFolder}/Fixture.Show.S01E02.Old.mkv` },
 ]
 
-test.each(fileSearchTargets)('searches by $kind and shows the stopped status on the download button', async (target) => {
+test.each(fileSearchTargets)('searches by $kind and shows the stopped status on the Add stopped button', async (target) => {
 	const outcome = { ...stopped, savePath: '/downloads' }
 	const { drawer, panel, requests, sent } = await openFinder(target, outcome)
 	expect(drawer.classList.contains('max-md:h-[100dvh]')).toBe(true)
 	expect(panel.getByRole('button', { name: 'Sort tracker releases' })).toBeTruthy()
 	expect(JSON.parse(String(requests.mock.calls[0][1]?.body))).toEqual({ target })
 	expect(panel.getByRole('link', { name: `View ${release.name} on Aither` }).getAttribute('href')).toBe(release.detailsUrl)
-	expect(panel.queryByRole('button', { name: `Preview download of ${release.name}` })).toBeNull()
+	expect(panel.queryByRole('button', { name: 'Preview' })).toBeNull()
 
 	const input = panel.getByLabelText('Tracker search query')
 	fireEvent.change(input, { target: { value: 'Fixture Show S01' } })
 	fireEvent.click(panel.getByRole('button', { name: 'Search' }))
-	fireEvent.click(await panel.findByRole('button', { name: `Download ${release.name} stopped` }))
+	fireEvent.click(await panel.findByRole('button', { name: `Add stopped: ${release.name}` }))
 	expect(await panel.findByRole('button', { name: `Added stopped for ${release.name}` })).toBeTruthy()
 	expect(panel.queryByText(outcome.savePath)).toBeNull()
 	expect(sent()).toEqual([
@@ -832,9 +818,12 @@ test('continues to require preview and confirmation to recheck a cross-seed', as
 	expect(trackerCell?.classList.contains('max-lg:col-span-2')).toBe(true)
 	expect(previewButton.closest('td')?.classList.contains('max-lg:col-span-2')).toBe(true)
 	expect(trackerCell?.nextElementSibling?.contains(previewButton)).toBe(true)
-	expect(panel.queryByRole('button', { name: `Download ${release.name} stopped` })).toBeNull()
+	expect(panel.queryByRole('button', { name: `Add stopped: ${release.name}` })).toBeNull()
 	fireEvent.click(previewButton)
-	fireEvent.click(await panel.findByRole('button', { name: 'Recheck and seed' }))
+	expect(await panel.findByText(preview.savePath)).toBeTruthy()
+	expect(panel.getByText('Torrent file paths (1)')).toBeTruthy()
+	expect(sent()).toEqual([['POST', '/api/library/v1/media/add-previews', { resultId: release.id }]])
+	fireEvent.click(panel.getByRole('button', { name: 'Recheck and seed' }))
 	expect(await panel.findByText('Checking existing files.')).toBeTruthy()
 	expect(sent()).toEqual([
 		['POST', '/api/library/v1/media/add-previews', { resultId: release.id }],

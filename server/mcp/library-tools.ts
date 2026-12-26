@@ -381,17 +381,17 @@ export function registerLibraryTools(server: McpServer, client: QwbClient) {
 	registerQwbTool(
 		server,
 		'qwb_get_tvdb_languages',
-		'List supported TVDB languages and the language currently selected for metadata sync.',
-		z.object({}),
-		() => client.library('/media/tvdb/languages'),
+		'List supported TVDB languages and the language selected for a matched TV show.',
+		z.object({ key }),
+		({ key }) => client.library(`${titlePath(key)}/tvdb-language`),
 		providerRead
 	)
 	registerQwbTool(
 		server,
 		'qwb_set_tvdb_language',
-		'Set the language used by future TVDB metadata refreshes. Use a language ID from qwb_get_tvdb_languages or null for the provider default.',
-		z.object({ language: z.string().trim().min(1).max(32).nullable() }),
-		(body) => client.library('/media/tvdb/language', { method: 'PUT', body }),
+		'Set the language for future metadata refreshes of one TV show. Use an ID from qwb_get_tvdb_languages or null for the original language.',
+		z.object({ key, language: z.string().trim().min(1).max(32).nullable() }),
+		({ key, language }) => client.library(`${titlePath(key)}/tvdb-language`, { method: 'PUT', body: { language } }),
 		{ ...update, idempotentHint: true }
 	)
 	registerQwbTool(
@@ -405,11 +405,15 @@ export function registerLibraryTools(server: McpServer, client: QwbClient) {
 	registerQwbTool(
 		server,
 		'qwb_refresh_media_title',
-		'Refresh only a single title’s observed folders or its matched provider metadata.',
-		z.object({ key, source: z.enum(['filesystem', 'metadata']) }),
-		({ key, source }) => {
+		'Refresh one title’s observed folders or matched provider metadata. For TV metadata, optionally pass a season number (zero for Specials).',
+		z
+			.object({ key, source: z.enum(['filesystem', 'metadata']), season: z.number().int().nonnegative().optional() })
+			.refine(({ season, source }) => season === undefined || source === 'metadata', 'Use season with a metadata refresh.'),
+		({ key, source, season }) => {
 			const path = `${titlePath(key)}/refresh-${source}`
-			return source === 'metadata' ? updatedTitle(client.library(path, { method: 'POST' })) : client.library(path, { method: 'POST' })
+			return source === 'metadata'
+				? updatedTitle(client.library(path, { method: 'POST', query: { season } }))
+				: client.library(path, { method: 'POST' })
 		},
 		update
 	)

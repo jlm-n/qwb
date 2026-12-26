@@ -5,9 +5,10 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, expect, test, vi } from 'vitest'
 import { SeasonEpisodeTables } from './SeasonEpisodeTables.tsx'
 
+const specialsLabel = /^Specials/
 const series = { id: 12, title: 'Fixture Show', year: 2020, slug: null, aliases: [] }
 const episodeDrawerName = /^Episode details/
-const seasonHeading = /^(Season \d+|Specials)$/
+const seasonHeading = /^(Season \d+|Specials)/
 const tableResultCount = /^\d+ results?$/
 
 function episode(season: number, number: number, title: string, localStatus: MediaEpisode['localStatus'] = 'absent'): MediaEpisode {
@@ -50,14 +51,8 @@ function showEpisodes(episodes: MediaEpisode[], id = series.id, canSearch = true
 	return (nextEpisodes: MediaEpisode[]) => view.rerender(tables(nextEpisodes))
 }
 
-function specialsDisclosure() {
-	const heading = screen.getByText('Specials', { selector: 'summary h2' })
-	const summary = heading.closest('summary')
-	const details = summary?.parentElement
-	if (!(summary && details instanceof HTMLDetailsElement)) {
-		throw new Error('Missing Specials disclosure')
-	}
-	return { summary, details }
+function specialsButton() {
+	return screen.getByRole('button', { name: specialsLabel })
 }
 
 afterEach(() => {
@@ -77,17 +72,17 @@ test('shows regular seasons in numeric order and collapses only Specials', () =>
 	const updateEpisodes = showEpisodes(all)
 	const episodes = screen.getByRole('region', { name: 'Episodes' })
 	const seasonLabels = ['Season 1', 'Season 2', 'Season 10']
-	const headings = within(episodes).getAllByText(seasonHeading, { selector: 'h2' })
-	expect(headings.map((heading) => heading.textContent)).toEqual([...seasonLabels, 'Specials'])
+	const headings = within(episodes).getAllByRole('heading', { level: 2, name: seasonHeading })
+	expect(headings.map((heading) => heading.textContent?.match(seasonHeading)?.[0])).toEqual([...seasonLabels, 'Specials'])
 	for (const label of seasonLabels) {
 		const heading = within(episodes).getByRole('heading', { level: 2, name: label })
 		const table = within(episodes).getByRole('grid', { name: label })
-		expect(heading.closest('details')).toBeNull()
-		expect(table.closest('details')).toBeNull()
+		expect(heading.querySelector('button')).toBeNull()
+		expect(table).toBeTruthy()
 	}
-	const specials = specialsDisclosure()
-	expect(specials.details.open).toBe(false)
-	expect(episodes.lastElementChild).toBe(specials.details)
+	const specials = specialsButton()
+	expect(specials.getAttribute('aria-expanded')).toBe('false')
+	expect(episodes.lastElementChild?.contains(specials)).toBe(true)
 
 	const second = within(episodes).getByRole('grid', { name: 'Season 2' })
 	expect(within(second).getByText('Second premiere')).toBeTruthy()
@@ -95,12 +90,12 @@ test('shows regular seasons in numeric order and collapses only Specials', () =>
 	expect(within(second).getByRole('button', { name: 'Find torrents for Fixture Show S02E01' })).toBeTruthy()
 	fireEvent.click(within(second).getByRole('columnheader', { name: 'Episode' }))
 	expect(within(second).getAllByRole('rowheader')[0].textContent).toContain('Second finale')
-	fireEvent.click(specials.summary)
+	fireEvent.click(specials)
 	updateEpisodes([...all])
-	expect(specials.details.open).toBe(true)
+	expect(specials.getAttribute('aria-expanded')).toBe('true')
 	expect(within(screen.getByRole('grid', { name: 'Specials' })).getByText('Behind the scenes')).toBeTruthy()
-	fireEvent.click(specials.summary)
-	expect(specials.details.open).toBe(false)
+	fireEvent.click(specials)
+	expect(specials.getAttribute('aria-expanded')).toBe('false')
 	expect(within(second).getByText('Second premiere')).toBeTruthy()
 
 	cleanup()
@@ -126,7 +121,7 @@ test('shows every episode in a season and in expanded Specials without paginatio
 	expect(seasonTable.getByText('Episode 12')).toBeTruthy()
 	expect(screen.queryByRole('navigation', { name: 'Season 1 pages' })).toBeNull()
 
-	fireEvent.click(specialsDisclosure().summary)
+	fireEvent.click(specialsButton())
 	const specialsTable = within(screen.getByRole('grid', { name: 'Specials' }))
 	expect(specialsTable.getAllByRole('rowheader')).toHaveLength(specials.length)
 	expect(specialsTable.getByText('Special 8')).toBeTruthy()
@@ -165,14 +160,14 @@ test('shows indexed file sizes and counts a shared episode file once in the seas
 		expect(within(season.getByRole('row', { name: new RegExp(code) })).getByText(size)).toBeTruthy()
 	}
 	expect(screen.getByText('3.5 MB')).toBeTruthy()
-	expect(within(specialsDisclosure().summary).getByText('50 kB')).toBeTruthy()
+	expect(within(specialsButton()).getByText('50 kB')).toBeTruthy()
 
-	fireEvent.change(screen.getByRole('textbox', { name: 'Search episodes' }), { target: { value: 'Missing' } })
+	fireEvent.change(screen.getByRole('textbox', { name: 'Filter episodes' }), { target: { value: 'Missing' } })
 	expect(season.queryByText('First')).toBeNull()
 	expect(screen.getByText('3.5 MB')).toBeTruthy()
 })
 
-test('shares episode filters across seasons and restores them for this show only', () => {
+test('shares episode filters across seasons and restores them for this show only', async () => {
 	const episodes = [
 		episode(1, 1, 'Night Shift', 'present'),
 		episode(1, 2, 'Quiet morning'),
@@ -182,25 +177,26 @@ test('shares episode filters across seasons and restores them for this show only
 	showEpisodes(episodes)
 	const first = within(screen.getByRole('grid', { name: 'Season 1' }))
 	const second = within(screen.getByRole('grid', { name: 'Season 2' }))
-	fireEvent.change(screen.getByRole('textbox', { name: 'Search episodes' }), { target: { value: '/NIGHT\\s+(SHIFT|WATCH)' } })
+	fireEvent.change(screen.getByRole('textbox', { name: 'Filter episodes' }), { target: { value: '/NIGHT\\s+(SHIFT|WATCH)' } })
 	expect(first.getByText('Night Shift')).toBeTruthy()
 	expect(second.getByText('Night Watch')).toBeTruthy()
 	expect(screen.queryByText('Quiet morning')).toBeNull()
 	expect(screen.queryByText('Quiet afternoon')).toBeNull()
-	fireEvent.change(screen.getByRole('combobox', { name: 'Availability' }), { target: { value: 'missing' } })
+	fireEvent.keyDown(screen.getByRole('button', { name: 'All statuses Availability' }), { key: 'Enter' })
+	fireEvent.click(await screen.findByRole('option', { name: 'Missing files' }))
 	expect(first.queryByText('Night Shift')).toBeNull()
 	expect(second.getByText('Night Watch')).toBeTruthy()
 
 	cleanup()
 	showEpisodes(episodes, 13)
-	expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Search episodes' }).value).toBe('')
-	expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Availability' }).value).toBe('all')
+	expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Filter episodes' }).value).toBe('')
+	expect(screen.getByRole('button', { name: 'All statuses Availability' })).toBeTruthy()
 	expect(screen.getByText('Night Shift')).toBeTruthy()
 
 	cleanup()
 	showEpisodes(episodes)
-	expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Search episodes' }).value).toBe('/NIGHT\\s+(SHIFT|WATCH)')
-	expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Availability' }).value).toBe('missing')
+	expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Filter episodes' }).value).toBe('/NIGHT\\s+(SHIFT|WATCH)')
+	expect(screen.getByRole('button', { name: 'Missing files Availability' })).toBeTruthy()
 	expect(screen.getByText('Night Watch')).toBeTruthy()
 	expect(screen.queryByText('Night Shift')).toBeNull()
 	expect(screen.queryByText('Quiet afternoon')).toBeNull()
@@ -218,7 +214,7 @@ test.each([
 	showEpisodes([{ ...episode(2, 1, 'On disk', 'present'), torrentStatus: 'complete' }, episode(0, 1, 'Behind the scenes', 'present')])
 
 	if (target.season === 0) {
-		fireEvent.click(specialsDisclosure().summary)
+		fireEvent.click(specialsButton())
 	}
 	fireEvent.click(screen.getByRole('button', { name: `Find torrents for Fixture Show ${label}` }))
 	expect(within(await screen.findByRole('dialog')).getByText(`Fixture Show ${label}`)).toBeTruthy()

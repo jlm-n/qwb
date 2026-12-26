@@ -1,6 +1,8 @@
+import { LibraryLayout } from '@/components/library/LibraryLayout'
 import { SettingsProvider } from '@/contexts/SettingsProvider'
 import { QBittorrentFilePriority, type QBittorrentTorrentFile } from '@/types/QBittorrentTorrentFile'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, expect, test, vi } from 'vitest'
 import { TorrentDetailsFiles } from './TorrentDetailsFiles.tsx'
 
@@ -24,6 +26,55 @@ function file(name: string, index = 0): QBittorrentTorrentFile {
 		size: 1024,
 	}
 }
+
+test('reserves the same MediaInfo cell for complete and incomplete files without using the name column', async () => {
+	const completeName = 'Complete.2026.With.A.Long.Original.Filename.1080p.mkv'
+	const partialName = 'Download-in-progress.mkv'
+	const fetch = vi.fn<typeof globalThis.fetch>((url) => {
+		switch (new URL(String(url), 'http://localhost').pathname) {
+			case '/api/library/v1/status':
+				return Promise.resolve(Response.json({ scanning: false, lastScanAt: null, roots: [], torrentInventory: 'ready' }))
+			case '/api/v2/torrents/files':
+				return Promise.resolve(Response.json([file(`Folder/${completeName}`), { ...file(partialName, 1), progress: 0.4 }]))
+			case '/api/library/v1/mediainfo':
+				return Promise.resolve(Response.json({ name: completeName, text: 'Completed file report' }))
+			default:
+				throw new Error(`Unexpected fixture request: ${url}`)
+		}
+	})
+	vi.stubGlobal('fetch', fetch)
+	render(
+		<MemoryRouter>
+			<Routes>
+				<Route element={<LibraryLayout />}>
+					<Route index={true} element={<TorrentDetailsFiles torrentHash="fixture" />} />
+				</Route>
+			</Routes>
+		</MemoryRouter>,
+		{ wrapper: SettingsProvider }
+	)
+
+	const button = await screen.findByRole('button', { name: `MediaInfo for ${completeName}` })
+	const completeCell = screen.getByText(completeName).closest('td')
+	const partialCell = screen.getByText(partialName).closest('td')
+	expect(completeCell?.contains(button)).toBe(false)
+	expect(completeCell?.querySelector('ol')?.classList.contains('flex-nowrap')).toBe(true)
+	expect(button.closest('td')).toBe(completeCell?.parentElement?.lastElementChild)
+	expect(button.parentElement?.className).toBe('size-6')
+	expect(partialCell?.parentElement?.lastElementChild?.firstElementChild?.className).toBe('size-6')
+	expect(screen.queryByRole('button', { name: `MediaInfo for ${partialName}` })).toBeNull()
+	const headers = within(screen.getByRole('grid', { name: 'Files information' }))
+	expect(headers.getByRole('columnheader', { name: 'MediaInfo' })).toBeTruthy()
+	expect(headers.getByRole('columnheader', { name: 'NAME' }).classList.contains('w-px')).toBe(false)
+	for (const name of ['INDEX', 'SIZE', 'PROGRESS', 'AVAIL.', 'PRIORITY']) {
+		expect(headers.getByRole('columnheader', { name }).classList.contains('w-px')).toBe(true)
+	}
+	fireEvent.click(button)
+	const dialog = within(await screen.findByRole('dialog'))
+	expect(await dialog.findByText('Completed file report')).toBeTruthy()
+	const [request] = fetch.mock.calls.filter(([url]) => String(url).endsWith('/mediainfo'))
+	expect(JSON.parse(String(request?.[1]?.body))).toEqual({ kind: 'torrent', hash: 'fixture', index: 0, preferSaved: true })
+})
 
 test('ignores stale responses after a selection change and stops polling after unmount', async () => {
 	vi.useFakeTimers()
@@ -122,6 +173,7 @@ const secondEpisode = 'Season 2/Episode.S02E03.mkv'
 const episodePattern = '^Episode\\.S(\\d+)E(\\d+)\\.mkv$'
 const episodeReplacement = 'Episode $1-$2.mkv'
 const batchRenameLabel = /Batch rename/
+const fileMatchMethodLabel = /Match files by/
 const targetHash = 'fixture-torrent'
 const sourceHash = 'reference-torrent'
 const sourceTorrentName = 'Reference release'
@@ -296,12 +348,12 @@ async function openCopyFilenames() {
 	fireEvent.change(picker, { target: { value: 'reference' } })
 	fireEvent.keyDown(picker, { key: 'ArrowDown' })
 	fireEvent.click(await screen.findByRole('option', { name: new RegExp(sourceTorrentName) }))
-	await dialog.findByRole('table', { name: 'File mappings' })
+	await dialog.findByRole('grid', { name: 'File mappings' })
 	return dialog
 }
 
 async function chooseSourceFile(dialog: Awaited<ReturnType<typeof openCopyFilenames>>, target: string, search: string) {
-	fireEvent.click(dialog.getByRole('button', { name: `Choose source for ${target}` }))
+	fireEvent.click(await dialog.findByRole('button', { name: `Choose source for ${target}` }))
 	const picker = dialog.getByRole('combobox', { name: 'Source file' })
 	fireEvent.change(picker, { target: { value: search } })
 	fireEvent.keyDown(picker, { key: 'ArrowDown' })
@@ -314,7 +366,7 @@ test('copies filenames by unique file sizes without requiring AbortSignal.any', 
 	})
 	const { rename, load } = batchRenameFixture(destinationFiles, referenceFiles)
 	const dialog = await openCopyFilenames()
-	const preview = within(dialog.getByRole('table', { name: 'Rename preview' }))
+	const preview = within(dialog.getByRole('grid', { name: 'Rename preview' }))
 	expect(preview.getByText('Season 1/Episode 1.mkv')).toBeTruthy()
 	expect(preview.getByText('Season 2/Episode 2.mkv')).toBeTruthy()
 	expect(rename).not.toHaveBeenCalled()
@@ -331,13 +383,14 @@ test('copies filenames by unique file sizes without requiring AbortSignal.any', 
 test('supports manual mappings and skips an unassigned target when copying filenames', async () => {
 	const { rename } = batchRenameFixture(destinationFiles, referenceFiles)
 	const dialog = await openCopyFilenames()
-	fireEvent.change(dialog.getByLabelText('Match files by'), { target: { value: 'manual' } })
+	fireEvent.click(dialog.getByRole('button', { name: fileMatchMethodLabel }))
+	fireEvent.click(await screen.findByRole('option', { name: 'Manual' }))
 	await dialog.findByText('0 mapped · 2 unmapped')
 	await chooseSourceFile(dialog, firstEpisode, 'Episode 2')
 	await chooseSourceFile(dialog, secondEpisode, 'Episode 1')
 	fireEvent.click(dialog.getByRole('button', { name: `Skip ${firstEpisode}` }))
 	await dialog.findByText('1 mapped · 1 unmapped')
-	const preview = within(dialog.getByRole('table', { name: 'Rename preview' }))
+	const preview = within(dialog.getByRole('grid', { name: 'Rename preview' }))
 	expect(preview.queryByText(firstEpisode)).toBeNull()
 	expect(preview.getByText('Season 2/Episode 1.mkv')).toBeTruthy()
 

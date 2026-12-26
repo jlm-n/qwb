@@ -1,3 +1,4 @@
+import { Link } from '@heroui/react'
 import type { KeyboardEvent, SyntheticEvent } from 'react'
 import { AitherTrackerChip } from './AitherTrackerChip.tsx'
 import { AnimeTorrentsTrackerChip } from './AnimeTorrentsTrackerChip.tsx'
@@ -74,10 +75,9 @@ export function TrackerChip({ tracker, torrentComment }: { tracker?: string; tor
 	const chip = <span title={label || undefined}>{known?.chip ?? <DefaultTrackerChip trackerHostname={label || '—'} />}</span>
 	const origin = announce && torrentComment ? originalTorrentUrl(announce, torrentComment) : undefined
 	return origin ? (
-		<a
+		<Link
 			href={origin.href}
-			target="_blank"
-			rel="noopener noreferrer"
+			isExternal={true}
 			aria-label={`Open original torrent on ${origin.hostname}`}
 			className="inline-flex rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
 			onClick={ignoreRowSelection}
@@ -88,7 +88,7 @@ export function TrackerChip({ tracker, torrentComment }: { tracker?: string; tor
 			onContextMenu={ignoreRowSelection}
 		>
 			{chip}
-		</a>
+		</Link>
 	) : (
 		chip
 	)

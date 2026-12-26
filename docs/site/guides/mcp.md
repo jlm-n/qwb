@@ -62,6 +62,8 @@ The stdio process forwards calls to QWB’s HTTP endpoint. Start QWB with the se
 
 The client discovers tool schemas when it connects. List tools return pages for large collections. Use the QWB keys and IDs returned by the tools in later calls. To refresh one source, pass a value such as `torrents`, `movies`, `tvshows`, `tmdb`, or `tvdb` as the `source` to `qwb_refresh_library`. [Refresh the inventory](./operations.md)
 
+Use the show key with `qwb_get_tvdb_languages` and `qwb_set_tvdb_language`. For `qwb_refresh_media_title` with `source: "metadata"`, pass `season` to refresh only that season. Use `0` for Specials.
+
 ## Search and verify a release
 
 To find a release of an episode, list the show’s episodes with `qwb_list_media_episodes`. Pass the QWB show key and the episode ID to `qwb_search_trackers` in an `episode` target. Use an ID returned by that query with `qwb_continue_tracker_search` to fetch the next page.

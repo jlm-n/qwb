@@ -53,6 +53,12 @@ export function createShowWatchlist(database: DatabaseSync, catalog: ReturnType<
 	}
 
 	return {
+		has(id: number) {
+			return Boolean(readRow.get(id))
+		},
+		ids() {
+			return new Set((listRows.all() as unknown as WatchedRow[]).map(({ tvdbId }) => tvdbId))
+		},
 		list(trackers: string[], today: string | null): ShowWatchlistResponse {
 			const shows: WatchlistShow[] = []
 			const day = today ?? new Date().toISOString().slice(0, 10)

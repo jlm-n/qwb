@@ -9,10 +9,7 @@ const FOOTER_SPACE = 64
 const DEFAULT_ROW_HEIGHT = 40
 const MIN_TABLE_HEIGHT = 120
 const VIEWPORT_LENGTH = /^\d+(?:\.\d+)?d?vh$/
-
-function isPageSize(value: unknown): value is TablePageSize {
-	return parseTablePageSize(value) !== undefined
-}
+const COLUMN_SEPARATOR = /\s+/
 
 function screenHeight() {
 	return window.visualViewport?.height || window.innerHeight
@@ -67,10 +64,10 @@ function fitTable(wrapper: HTMLElement, viewport: HTMLElement, dialog: HTMLEleme
 	return Math.floor(Math.max(Math.min(MIN_TABLE_HEIGHT, available), available - offset))
 }
 
-function tableChrome(table: HTMLTableElement, wrapper: HTMLElement) {
+function tableChrome(head: HTMLTableSectionElement | null | undefined, wrapper: HTMLElement) {
 	const style = getComputedStyle(wrapper)
 	return (
-		heightOf(table.tHead) +
+		heightOf(head) +
 		pixels(style.paddingTop) +
 		pixels(style.paddingBottom) +
 		pixels(style.borderTopWidth) +
@@ -82,33 +79,46 @@ function rowCapacity(height: number, rowHeight: number) {
 	return Math.min(MAX_PAGE_SIZE, Math.max(1, Math.floor(height / rowHeight)))
 }
 
-function measureRow(table: HTMLTableElement) {
-	const rows = Array.from(table.querySelectorAll('[data-list-table-row]')).slice(0, 5)
+function cardCapacity(grid: HTMLElement, height: number, cardHeight: number) {
+	const style = getComputedStyle(grid)
+	const columns = style.gridTemplateColumns.trim().split(COLUMN_SEPARATOR).length
+	const gap = pixels(style.rowGap)
+	return Math.min(MAX_PAGE_SIZE, rowCapacity(height + gap, cardHeight + gap) * columns)
+}
+
+function measureRow(content: HTMLElement) {
+	const rows = Array.from(content.querySelectorAll('[data-list-table-row]')).slice(0, 5)
 	const heights = rows.map(heightOf).filter((height) => height > 0)
 	return heights.length > 0 ? Math.min(...heights) : 0
 }
 
-export function useTablePageSize(tableId?: string) {
-	const [rowsPerPage, setSelection] = useLibraryTablePreference<TablePageSize>(tableId, 'rowsPerPage', DEFAULT_PAGE_SIZE, isPageSize)
+export function useTablePageSize(tableId?: string, cards = false, allowAllRows = false) {
+	const [rowsPerPage, setSelection] = useLibraryTablePreference<TablePageSize>(
+		tableId,
+		'rowsPerPage',
+		DEFAULT_PAGE_SIZE,
+		(value): value is TablePageSize => parseTablePageSize(value, allowAllRows) !== undefined
+	)
 	const [sizing, setSizing] = useState(() => ({
 		viewportHeight: undefined as number | undefined,
 		autoRows: rowCapacity(screenHeight() - FOOTER_SPACE, DEFAULT_ROW_HEIGHT),
 	}))
 	const tableRef = useRef<HTMLTableElement>(null)
+	const cardRef = useRef<HTMLUListElement>(null)
 
 	useEffect(() => {
-		const table = tableRef.current
-		const wrapper = table?.parentElement
-		if (!(tableId && table && wrapper)) {
+		const content = cards ? cardRef.current : tableRef.current
+		const wrapper = content?.parentElement
+		if (!(tableId && content && wrapper)) {
 			return
 		}
-		const area = table.closest<HTMLElement>('[data-library-table]')
-		const dialog = table.closest<HTMLElement>('[role="dialog"]')
-		const viewport = dialog ?? table.closest('main') ?? document.documentElement
+		const area = content.closest<HTMLElement>('[data-library-table]')
+		const dialog = content.closest<HTMLElement>('[role="dialog"]')
+		const viewport = dialog ?? content.closest('main') ?? document.documentElement
 		let width = 0
 		let rowHeight = 0
 		const measure = () => {
-			if (table.closest('[hidden], .hidden, details:not([open])')) {
+			if (content.closest('[hidden], .hidden, details:not([open])')) {
 				return
 			}
 			const currentWidth = wrapper.getBoundingClientRect().width
@@ -117,19 +127,19 @@ export function useTablePageSize(tableId?: string) {
 				rowHeight = 0
 			}
 			// Retain the measured row height when a server-side page is loading.
-			const measured = measureRow(table)
-			if (measured) {
-				rowHeight = rowHeight ? Math.min(rowHeight, measured) : measured
-			}
+			const measured = measureRow(content)
+			rowHeight = Math.min(rowHeight || Number.POSITIVE_INFINITY, measured || rowHeight)
 			const viewportHeight = fitTable(wrapper, viewport, dialog, area)
-			const autoRows = rowCapacity(viewportHeight - tableChrome(table, wrapper), rowHeight || DEFAULT_ROW_HEIGHT)
+			const availableHeight = viewportHeight - tableChrome(tableRef.current?.tHead, wrapper)
+			const itemHeight = rowHeight || DEFAULT_ROW_HEIGHT
+			const autoRows = cards ? cardCapacity(content, availableHeight, itemHeight) : rowCapacity(availableHeight, itemHeight)
 			setSizing((current) =>
 				current.viewportHeight === viewportHeight && current.autoRows === autoRows ? current : { viewportHeight, autoRows }
 			)
 		}
 		const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure)
 		observer?.observe(viewport)
-		observer?.observe(table)
+		observer?.observe(content)
 		if (area?.hasAttribute('data-library-table-fill')) {
 			observer?.observe(wrapper)
 		}
@@ -144,15 +154,15 @@ export function useTablePageSize(tableId?: string) {
 			window.removeEventListener('resize', measure)
 			window.visualViewport?.removeEventListener('resize', measure)
 		}
-	}, [tableId])
+	}, [tableId, cards])
 
 	function setRowsPerPage(selected: Selection) {
-		const size = getSelectedTablePageSize(selected)
+		const size = getSelectedTablePageSize(selected, allowAllRows)
 		if (size) {
 			setSelection(size)
 		}
 	}
 
-	const pageSize = rowsPerPage === 'auto' ? sizing.autoRows : Number(rowsPerPage)
-	return { rowsPerPage, pageSize, tableRef, setRowsPerPage, viewportHeight: sizing.viewportHeight }
+	const pageSize = rowsPerPage === 'all' ? Number.POSITIVE_INFINITY : rowsPerPage === 'auto' ? sizing.autoRows : Number(rowsPerPage)
+	return { rowsPerPage, pageSize, tableRef, cardRef, setRowsPerPage, viewportHeight: sizing.viewportHeight }
 }

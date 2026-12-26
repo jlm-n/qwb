@@ -17,14 +17,17 @@ import {
 	TableCell,
 	TableColumn,
 	TableHeader,
+	type TableProps,
 	TableRow,
 } from '@heroui/react'
 import type { CSSProperties, MouseEvent, ReactNode, RefObject } from 'react'
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { PageSearch } from './LibraryLayout.tsx'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { VirtualMediaTable } from './VirtualMediaTable.tsx'
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 const splitWords = /\s+/
+const searchLabelPrefix = /^Search\b/
+const virtualRowThreshold = 200
 type Key = string | number
 
 export interface MediaColumn<Row> {
@@ -57,29 +60,60 @@ function compareValues(a: string | number | null, b: string | number | null, ord
 	return order * (typeof a === 'number' && typeof b === 'number' ? a - b : collator.compare(String(a), String(b)))
 }
 
-function resetTableScroll(tableRef: RefObject<HTMLTableElement>) {
+function resetTableScroll(tableRef: RefObject<HTMLElement>) {
 	const wrapper = tableRef.current?.parentElement
 	if (wrapper) {
 		wrapper.scrollTop = 0
 	}
 }
 
+function useTableScroll(scrollRef: RefObject<HTMLElement>, pageResetKey: string | undefined) {
+	const virtualScrollRef = useRef<HTMLDivElement | HTMLTableElement>(null)
+	function resetVirtualScroll() {
+		if (virtualScrollRef.current) {
+			virtualScrollRef.current.scrollTop = 0
+		}
+	}
+	// biome-ignore lint/correctness/useExhaustiveDependencies: Changing the filter scope resets the virtual viewport.
+	useLayoutEffect(resetVirtualScroll, [pageResetKey])
+	return {
+		virtualScrollRef,
+		resetScroll() {
+			resetTableScroll(scrollRef)
+			resetVirtualScroll()
+		},
+	}
+}
+
 function tableLayout(fillViewport: boolean, paginate: boolean, viewportHeight: number | undefined) {
 	const areaClass = 'flex min-w-0 flex-col gap-3'
 	const wrapperClass = 'min-w-0 overflow-auto rounded-medium border border-divider shadow-none px-3 py-2'
+	// Keep HeroUI's row backgrounds behind text nodes as well as wrapped controls.
+	const td = 'isolate before:-z-10'
 	if (!paginate) {
-		return { area: { className: areaClass }, slots: { wrapper: wrapperClass } }
+		return { area: { className: areaClass }, slots: { wrapper: wrapperClass, td } }
 	}
 	if (fillViewport) {
 		return {
 			area: { 'data-library-table-fill': '', className: `${areaClass} min-h-44 flex-1` },
-			slots: { base: 'min-h-0 min-w-0 flex-1', wrapper: `${wrapperClass} min-h-0 flex-1` },
+			slots: { base: 'min-h-0 min-w-0 flex-1', wrapper: `${wrapperClass} min-h-0 flex-1`, td },
 		}
 	}
 	const height = viewportHeight === undefined ? 'calc(100dvh - 8rem)' : `${viewportHeight}px`
 	return {
 		area: { className: areaClass, style: { '--library-table-height': height } as CSSProperties },
-		slots: { wrapper: `${wrapperClass} max-h-[var(--library-table-height)]` },
+		slots: { wrapper: `${wrapperClass} max-h-[var(--library-table-height)]`, td },
+	}
+}
+
+function compactTableClasses(slots: ReturnType<typeof tableLayout>['slots'], selectable: boolean) {
+	const checkbox = 'max-lg:relative max-lg:[&>td:first-child]:absolute max-lg:[&>td:first-child]:start-2 max-lg:[&>td:first-child]:top-2'
+	return {
+		...slots,
+		...compactTableSlots,
+		tr: selectable ? `${compactTableSlots.tr} ${checkbox} max-lg:[&>[role=rowheader]]:ps-8` : compactTableSlots.tr,
+		td: `${slots.td} ${compactTableSlots.td}`,
+		wrapper: `${slots.wrapper} max-lg:border-0 max-lg:bg-transparent max-lg:p-0`,
 	}
 }
 
@@ -144,6 +178,22 @@ export function filterMediaRows<Row>(
 	return matches ? rows.filter((row) => matches(searchFields(row))) : [...rows]
 }
 
+function sortMediaRows<Row>(rows: Row[], columns: MediaColumn<Row>[], sort: SortDescriptor | undefined) {
+	const sortValue = columns.find((column) => column.key === sort?.column)?.sort
+	if (sortValue) {
+		const order = sort?.direction === 'descending' ? -1 : 1
+		rows.sort((a, b) => compareValues(sortValue(a), sortValue(b), order))
+	}
+	return rows
+}
+
+function tableEmptyState({ error, matches }: ReturnType<typeof compileMediaSearch>, rowCount: number, emptyContent: ReactNode) {
+	if (error) {
+		return null
+	}
+	return matches && rowCount > 0 ? 'No rows match this search.' : emptyContent
+}
+
 interface RemoteTable {
 	sort: SortDescriptor
 	onSortChange: (sort: SortDescriptor) => void
@@ -155,58 +205,33 @@ interface RemoteTable {
 	tableRef: RefObject<HTMLTableElement>
 }
 
-function scrollToJumpRow(table: HTMLTableElement | null) {
-	const wrapper = table?.parentElement
-	const row = table?.querySelector('[data-table-jump-target]')
-	if (wrapper && row) {
-		const top = table?.tHead?.getBoundingClientRect().bottom ?? wrapper.getBoundingClientRect().top
-		wrapper.scrollTop += row.getBoundingClientRect().top - top
-	}
-}
-
 function useMediaTablePaging<Row>(
 	rows: Row[],
 	tableId: string | undefined,
 	paginate: boolean,
 	remote: RemoteTable | undefined,
-	rowKey: (row: Row) => Key,
 	pageResetKey: string | undefined,
-	findJumpTarget?: (rows: readonly Row[]) => Row | undefined
+	cards: boolean,
+	allowAllRows: boolean
 ) {
-	const [view, setView] = useState<{ page: number; anchor?: Key }>()
+	const [page, setPage] = useState(1)
 	const previousResetKey = useRef(pageResetKey)
-	const { pageSize, rowsPerPage, setRowsPerPage, tableRef, viewportHeight } = useTablePageSize(paginate ? tableId : undefined)
+	const { pageSize, rowsPerPage, setRowsPerPage, tableRef, cardRef, viewportHeight } = useTablePageSize(
+		paginate ? tableId : undefined,
+		cards,
+		allowAllRows
+	)
 	const pages = Math.max(1, Math.ceil(rows.length / pageSize))
-	const target = findJumpTarget?.(rows)
-	const jumpTarget = target === undefined ? undefined : rowKey(target)
-	// Keep the target row on its page as automatic sizing settles.
-	const anchor = view === undefined ? jumpTarget : view.anchor
-	const anchorIndex = anchor === undefined ? -1 : rows.findIndex((row) => rowKey(row) === anchor)
-	const currentPage = paginate && anchorIndex >= 0 ? Math.floor(anchorIndex / pageSize) + 1 : Math.min(view?.page ?? 1, pages)
-	const items = remote || !paginate ? rows : rows.slice((currentPage - 1) * pageSize, currentPage * pageSize)
-
-	useLayoutEffect(() => {
-		if (anchorIndex < 0) {
-			return
-		}
-		if (view === undefined) {
-			setView({ page: currentPage, anchor })
-		} else {
-			scrollToJumpRow(tableRef.current)
-		}
-	}, [anchor, anchorIndex, currentPage, tableRef, view])
+	const currentPage = Math.min(page, pages)
+	const items = remote || !paginate || rowsPerPage === 'all' ? rows : rows.slice((currentPage - 1) * pageSize, currentPage * pageSize)
 
 	useLayoutEffect(() => {
 		if (previousResetKey.current !== pageResetKey) {
 			previousResetKey.current = pageResetKey
-			setView({ page: 1 })
-			resetTableScroll(tableRef)
+			setPage(1)
+			resetTableScroll(cards ? cardRef : tableRef)
 		}
-	}, [pageResetKey, tableRef])
-
-	function setPage(page: number) {
-		setView({ page })
-	}
+	}, [pageResetKey, cards, cardRef, tableRef])
 
 	const pagination = remote ?? {
 		page: currentPage,
@@ -222,26 +247,11 @@ function useMediaTablePaging<Row>(
 	return {
 		items,
 		pagination,
+		cardRef,
+		scrollRef: cards ? cardRef : pagination.tableRef,
 		viewportHeight,
-		anchor,
-		canJump: jumpTarget !== undefined,
 		resetPage: () => setPage(1),
-		jump: () => setView({ page: currentPage, anchor: jumpTarget }),
 	}
-}
-
-function tableControls(controls: ReactNode, jumpLabel: string | undefined, canJump: boolean, jump: () => void) {
-	if (!jumpLabel) {
-		return controls
-	}
-	return (
-		<div className="flex flex-wrap items-center gap-2">
-			{controls}
-			<Button size="sm" variant="flat" onPress={jump} isDisabled={!canJump}>
-				{jumpLabel}
-			</Button>
-		</div>
-	)
 }
 
 function renderToolbar(search: ReactNode, controls: ReactNode, mobileSort: ReactNode) {
@@ -264,11 +274,13 @@ function CompactTableSort<Row>({
 	columns,
 	sort,
 	onSort,
+	alwaysVisible,
 }: {
 	label: string
 	columns: MediaColumn<Row>[]
 	sort: SortDescriptor | undefined
 	onSort: (descriptor: SortDescriptor) => void
+	alwaysVisible: boolean
 }) {
 	const options = columns
 		.filter((column) => column.sort || column.sortable)
@@ -287,7 +299,7 @@ function CompactTableSort<Row>({
 	return (
 		<Dropdown placement="bottom-end">
 			<DropdownTrigger>
-				<Button aria-label={sortLabel} className="shrink-0 lg:hidden" variant="flat">
+				<Button aria-label={sortLabel} className={alwaysVisible ? 'shrink-0' : 'shrink-0 lg:hidden'} variant="flat">
 					Sort
 				</Button>
 			</DropdownTrigger>
@@ -309,11 +321,32 @@ function CompactTableSort<Row>({
 	)
 }
 
-type RowJump<Row> = { label: string; find: (rows: readonly Row[]) => Row | undefined }
 type RowSelection<Row> = {
 	keys: Iterable<Key>
-	onChange: (selection: Selection) => void
+	onChange: (selection: Selection, pageKeys: Key[]) => void
 	isSelectable: (row: Row) => boolean
+}
+
+function tableSelection<Row>(selection: RowSelection<Row> | undefined, items: Row[], rowKey: (row: Row) => Key) {
+	if (!selection) {
+		return undefined
+	}
+	const pageKeys: Key[] = []
+	const disabledKeys: Key[] = []
+	const selectedKeys = new Set(selection.keys)
+	for (const item of items) {
+		const keys = selection.isSelectable(item) ? pageKeys : disabledKeys
+		keys.push(rowKey(item))
+	}
+	return {
+		selectionMode: 'multiple' as const,
+		selectionBehavior: 'replace' as const,
+		showSelectionCheckboxes: true,
+		disabledBehavior: 'selection' as const,
+		selectedKeys: pageKeys.filter((key) => selectedKeys.has(key)),
+		disabledKeys,
+		onSelectionChange: (keys: Selection) => selection.onChange(keys, pageKeys),
+	}
 }
 
 type MediaTableProps<Row> = {
@@ -323,21 +356,134 @@ type MediaTableProps<Row> = {
 	rowKey: (row: Row) => Key
 	measureRow?: (row: Row) => boolean
 	fillViewport?: boolean
+	allowAllRows?: boolean
 	fillColumn?: string
 	compactCards?: boolean
 	searchLabel?: string
 	searchFields?: (row: Row) => string[]
-	pageSearch?: boolean
+	renderCard?: (row: Row) => ReactNode
 	loading?: boolean
 	emptyContent: ReactNode
-	controls?: ReactNode
+	controls?: ReactNode | ((filterRowsBySearch: (rows: Row[]) => Row[]) => ReactNode)
 	summary?: ReactNode
 	rowSelection?: RowSelection<Row>
-	onRowContextMenu?: (row: Row, event: MouseEvent<HTMLTableRowElement>) => void
+	onRowContextMenu?: (row: Row, event: MouseEvent<HTMLElement>) => void
 } & (
-	| { tableId: string; initialSort: SortDescriptor; remote?: never; paginate?: boolean; rowJump?: RowJump<Row>; pageResetKey?: string }
-	| { tableId?: never; initialSort?: never; remote: RemoteTable; paginate?: never; rowJump?: never; pageResetKey?: never }
+	| {
+			tableId: string
+			initialSort: SortDescriptor
+			remote?: never
+			paginate?: boolean
+			pageResetKey?: string
+	  }
+	| { tableId?: never; initialSort?: never; remote: RemoteTable; paginate?: never; pageResetKey?: never }
 )
+
+function MediaCardGrid<Row>({
+	cardRef,
+	label,
+	items,
+	rowKey,
+	renderCard,
+	loading,
+	emptyContent,
+}: {
+	cardRef: RefObject<HTMLUListElement>
+	label: string
+	items: Row[]
+	rowKey: (row: Row) => Key
+	renderCard: (row: Row) => ReactNode
+	loading?: boolean
+	emptyContent: ReactNode
+}) {
+	return (
+		<div className="min-h-0 flex-1 overflow-auto" aria-busy={loading}>
+			<ul
+				ref={cardRef}
+				aria-label={label}
+				className="grid grid-cols-2 items-start gap-3 p-1 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-8"
+			>
+				{items.map((row) => (
+					<li key={rowKey(row)} data-list-table-row="" className="min-w-0">
+						{renderCard(row)}
+					</li>
+				))}
+			</ul>
+			{loading && <Spinner aria-label={`Loading ${label.toLocaleLowerCase()}`} size="sm" />}
+			{!loading && items.length === 0 && <div className="p-3 text-small text-default-600">{emptyContent}</div>}
+		</div>
+	)
+}
+
+function NativeMediaTable<Row>({
+	label,
+	items,
+	columns,
+	rowKey,
+	measureRow,
+	fillColumn,
+	compactCards,
+	loading,
+	emptyContent,
+	onRowContextMenu,
+	tableRef,
+	classNames,
+	sortDescriptor,
+	onSortChange,
+	selection,
+}: Pick<
+	MediaTableProps<Row>,
+	'label' | 'columns' | 'rowKey' | 'measureRow' | 'fillColumn' | 'compactCards' | 'loading' | 'emptyContent' | 'onRowContextMenu'
+> & {
+	items: Row[]
+	tableRef: RefObject<HTMLTableElement>
+	classNames: TableProps['classNames']
+	sortDescriptor: SortDescriptor | undefined
+	onSortChange: (sort: SortDescriptor) => void
+	selection: ReturnType<typeof tableSelection<Row>>
+}) {
+	return (
+		<Table
+			ref={tableRef}
+			aria-label={label}
+			isStriped={true}
+			isHeaderSticky={true}
+			color="primary"
+			classNames={classNames}
+			sortDescriptor={sortDescriptor}
+			onSortChange={onSortChange}
+			{...selection}
+		>
+			<TableHeader>
+				{columns.map((column) => (
+					<TableColumn
+						key={column.key}
+						allowsSorting={Boolean(column.sort ?? column.sortable)}
+						isRowHeader={column.rowHeader}
+						className={`text-nowrap ${columnSizing(column.key, fillColumn, Boolean(compactCards))}`}
+					>
+						{column.label}
+					</TableColumn>
+				))}
+			</TableHeader>
+			<TableBody
+				isLoading={loading}
+				loadingContent={<Spinner aria-label={`Loading ${label.toLocaleLowerCase()}`} size="sm" />}
+				emptyContent={emptyContent}
+			>
+				{items.map((row) => (
+					<TableRow
+						key={rowKey(row)}
+						data-list-table-row={(measureRow?.(row) ?? true) ? '' : undefined}
+						onContextMenu={onRowContextMenu ? (event) => onRowContextMenu(row, event) : undefined}
+					>
+						{columns.map((column) => renderMediaCell(column, row, fillColumn, Boolean(compactCards)))}
+					</TableRow>
+				))}
+			</TableBody>
+		</Table>
+	)
+}
 
 export function MediaTable<Row>({
 	label,
@@ -350,12 +496,12 @@ export function MediaTable<Row>({
 	compactCards = false,
 	searchLabel,
 	searchFields,
-	pageSearch = false,
+	renderCard,
 	tableId,
 	initialSort,
 	remote,
 	paginate = true,
-	rowJump,
+	allowAllRows = false,
 	pageResetKey,
 	loading,
 	emptyContent,
@@ -369,132 +515,129 @@ export function MediaTable<Row>({
 		isSort(value, columns)
 	)
 	const hasSearch = Boolean(searchFields)
-	const { matches, error } = useMemo(() => compileMediaSearch(hasSearch ? search : ''), [hasSearch, search])
-	const filtered = useMemo(() => {
-		if (remote) {
-			return rows
-		}
-		const results = searchFields ? filterMediaRows(rows, matches, searchFields) : [...rows]
-		const sortValue = columns.find((column) => column.key === sort?.column)?.sort
-		if (sortValue) {
-			const order = sort?.direction === 'descending' ? -1 : 1
-			results.sort((a, b) => compareValues(sortValue(a), sortValue(b), order))
-		}
-		return results
-	}, [rows, matches, searchFields, columns, sort, remote])
-	const { items, pagination, viewportHeight, anchor, canJump, resetPage, jump } = useMediaTablePaging(
+	const searchPattern = useMemo(() => compileMediaSearch(hasSearch ? search : ''), [hasSearch, search])
+	const { matches, error } = searchPattern
+	const filterRowsBySearch = useCallback(
+		(candidates: Row[]) => (searchFields ? filterMediaRows(candidates, matches, searchFields) : [...candidates]),
+		[matches, searchFields]
+	)
+	const filtered = useMemo(
+		() => (remote ? rows : sortMediaRows(filterRowsBySearch(rows), columns, sort)),
+		[rows, filterRowsBySearch, columns, sort, remote]
+	)
+	const { items, pagination, cardRef, scrollRef, viewportHeight, resetPage } = useMediaTablePaging(
 		filtered,
 		tableId,
 		paginate,
 		remote,
-		rowKey,
 		pageResetKey,
-		rowJump?.find
+		Boolean(renderCard),
+		allowAllRows
 	)
 	const layout = tableLayout(fillViewport, paginate, viewportHeight)
-	const tableClasses = compactCards
-		? { ...layout.slots, ...compactTableSlots, wrapper: `${layout.slots.wrapper} max-lg:border-0 max-lg:bg-transparent max-lg:p-0` }
-		: layout.slots
-	const toolbar = tableControls(controls, rowJump?.label, canJump, jump)
+	const virtualized = pagination.rowsPerPage === 'all' && items.length > virtualRowThreshold
+	const tableClasses = compactCards ? compactTableClasses(layout.slots, Boolean(rowSelection)) : layout.slots
+	const { virtualScrollRef, resetScroll } = useTableScroll(scrollRef, pageResetKey)
 	const sortDescriptor = remote?.sort ?? sort
-	const selectionProps = rowSelection && {
-		selectionMode: 'multiple' as const,
-		selectionBehavior: 'replace' as const,
-		showSelectionCheckboxes: true,
-		disabledBehavior: 'selection' as const,
-		selectedKeys: rowSelection.keys,
-		disabledKeys: items.filter((row) => !rowSelection.isSelectable(row)).map(rowKey),
-		onSelectionChange: rowSelection.onChange,
-	}
-	function changeSort(descriptor: SortDescriptor) {
-		resetTableScroll(pagination.tableRef)
-		if (remote) {
-			remote.onSortChange(descriptor)
-		} else {
+	const selectionProps = tableSelection(rowSelection, items, rowKey)
+	const saveSort =
+		remote?.onSortChange ??
+		((descriptor: SortDescriptor) => {
 			setSort(descriptor)
 			resetPage()
-		}
+		})
+	function changeSort(descriptor: SortDescriptor) {
+		resetScroll()
+		saveSort(descriptor)
 	}
 	const searchInput = searchLabel && (
 		<SearchInput
 			label={searchLabel}
+			placeholder={searchLabel.replace(searchLabelPrefix, 'Filter')}
 			value={search}
 			error={error}
 			compact={compactCards}
 			onChange={(value) => {
-				resetTableScroll(pagination.tableRef)
+				resetScroll()
 				setSearch(value)
 				resetPage()
 			}}
 		/>
 	)
+	const empty = tableEmptyState(searchPattern, rows.length, emptyContent)
 
 	return (
 		<div data-library-table="" {...layout.area}>
-			{pageSearch && searchInput && <PageSearch>{searchInput}</PageSearch>}
 			{renderToolbar(
-				!pageSearch && searchInput,
-				toolbar,
-				compactCards && <CompactTableSort label={label} columns={columns} sort={sortDescriptor} onSort={changeSort} />
+				searchInput,
+				typeof controls === 'function' ? controls(filterRowsBySearch) : controls,
+				(compactCards || renderCard) && (
+					<CompactTableSort
+						label={label}
+						columns={columns}
+						sort={sortDescriptor}
+						onSort={changeSort}
+						alwaysVisible={Boolean(renderCard)}
+					/>
+				)
 			)}
-			<Table
-				ref={pagination.tableRef}
-				aria-label={label}
-				isStriped={true}
-				isHeaderSticky={true}
-				color="primary"
-				classNames={tableClasses}
-				sortDescriptor={sortDescriptor}
-				onSortChange={changeSort}
-				{...selectionProps}
-			>
-				<TableHeader>
-					{columns.map((column) => (
-						<TableColumn
-							key={column.key}
-							allowsSorting={Boolean(column.sort ?? column.sortable)}
-							isRowHeader={column.rowHeader}
-							className={`text-nowrap ${columnSizing(column.key, fillColumn, compactCards)}`}
-						>
-							{column.label}
-						</TableColumn>
-					))}
-				</TableHeader>
-				<TableBody
-					isLoading={loading}
-					loadingContent={<Spinner aria-label={`Loading ${label.toLocaleLowerCase()}`} size="sm" />}
-					emptyContent={error ? null : matches && rows.length > 0 ? 'No rows match this search.' : emptyContent}
-				>
-					{items.map((row) => {
-						const key = rowKey(row)
-						const isJumpTarget = key === anchor
-						return (
-							<TableRow
-								key={key}
-								data-list-table-row={(measureRow?.(row) ?? true) ? '' : undefined}
-								data-table-jump-target={isJumpTarget ? '' : undefined}
-								className={isJumpTarget ? 'bg-primary/10' : undefined}
-								onContextMenu={onRowContextMenu ? (event) => onRowContextMenu(row, event) : undefined}
-							>
-								{columns.map((column) => renderMediaCell(column, row, fillColumn, compactCards))}
-							</TableRow>
-						)
-					})}
-				</TableBody>
-			</Table>
+			{renderCard ? (
+				<MediaCardGrid
+					cardRef={cardRef}
+					label={label}
+					items={items}
+					rowKey={rowKey}
+					renderCard={renderCard}
+					loading={loading}
+					emptyContent={empty}
+				/>
+			) : virtualized ? (
+				<VirtualMediaTable
+					label={label}
+					items={items}
+					columns={columns}
+					rowKey={rowKey}
+					fillColumn={fillColumn}
+					compactOnMobile={compactCards}
+					sort={sortDescriptor}
+					onSort={changeSort}
+					selection={selectionProps}
+					scrollRef={virtualScrollRef}
+					onRowContextMenu={onRowContextMenu}
+				/>
+			) : (
+				<NativeMediaTable
+					label={label}
+					items={items}
+					columns={columns}
+					rowKey={rowKey}
+					measureRow={measureRow}
+					fillColumn={fillColumn}
+					compactCards={compactCards}
+					loading={loading}
+					emptyContent={empty}
+					onRowContextMenu={onRowContextMenu}
+					tableRef={pagination.tableRef}
+					classNames={tableClasses}
+					sortDescriptor={sortDescriptor}
+					onSortChange={changeSort}
+					selection={selectionProps}
+				/>
+			)}
 			{paginate && (
 				<TablePagination
 					ariaLabel={`${label} pages`}
 					compactOnMobile={compactCards}
+					allowAllRows={allowAllRows}
 					page={pagination.page}
 					pages={pagination.pages}
 					onPageChange={(page) => {
-						resetTableScroll(pagination.tableRef)
+						resetScroll()
 						pagination.onPageChange(page)
 					}}
 					rowsPerPage={pagination.rowsPerPage}
 					onRowsPerPageChange={(selection) => {
-						resetTableScroll(pagination.tableRef)
+						resetScroll()
 						pagination.onRowsPerPageChange(selection)
 					}}
 					summary={summary ?? (!remote && `${filtered.length.toLocaleString()} ${filtered.length === 1 ? 'result' : 'results'}`)}

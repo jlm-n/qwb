@@ -5,7 +5,7 @@ import { AccountPage, EnrollPage, LoginPage } from '@/pages/auth'
 import { IndexPage } from '@/pages/index'
 import { LibraryAddHistoryPage } from '@/pages/library-add-history'
 import { LibraryCalendarPage } from '@/pages/library-calendar'
-import { LibraryCrossSeedPage } from '@/pages/library-cross-seed'
+import { LibraryDiscoverPage } from '@/pages/library-discover'
 import { LibraryFilesPage } from '@/pages/library-files'
 import { LibraryMediaPage, LibraryMediaTitlePage } from '@/pages/library-media'
 import { LibraryWatchlistPage } from '@/pages/library-watchlist'
@@ -30,9 +30,10 @@ function App() {
 					<Route element={<LibraryMediaPage key="shows" kind="show" />} path="/library/tv" />
 					<Route element={<LibraryMediaTitlePage />} path="/library/tv/:key" />
 					<Route element={<LibraryCalendarPage />} path="/library/calendar" />
+					<Route element={<LibraryDiscoverPage />} path="/library/discover" />
+					<Route element={<Navigate to="/library/discover" replace={true} />} path="/library/trending" />
 					<Route element={<LibraryWatchlistPage />} path="/library/watchlist" />
 					<Route element={<LibraryAddHistoryPage />} path="/library/add-history" />
-					<Route element={<LibraryCrossSeedPage />} path="/library/cross-seed" />
 				</Route>
 			</Route>
 			<Route element={<Navigate to="/" replace={true} />} path="*" />

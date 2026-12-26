@@ -571,9 +571,12 @@ describe('folder expansion and deletion against the cached inventory', () => {
 		const movieFolder = `${movieTitle} (2024)`
 		const movieFile = `${movieFolder}/Example.Film.2024.mkv`
 		const movieSubtitle = `${movieFolder}/Example.Film.2024.srt`
-		const neighborFile = `${movieFolder} Retrospective/Retrospective.2024.mkv`
-		const sharedFile = 'Collection/Shared.Film.2024.mkv'
-		const otherSharedFile = 'Collection/Another.Film.2024.mkv'
+		const neighborFolder = `${movieFolder} Retrospective`
+		const neighborFile = `${neighborFolder}/Retrospective.2024.mkv`
+		const alternateFolder = 'Complete Edition'
+		const alternateFile = `${alternateFolder}/Shared.Film.2024.mkv`
+		const discFolder = `${alternateFolder}/Disc 2`
+		const secondDisc = `${discFolder}/Another.Film.2024.mkv`
 		const movieHash = 'c'.repeat(40)
 		const movieCrossSeed = 'd'.repeat(40)
 		const neighborHash = 'e'.repeat(40)
@@ -600,7 +603,7 @@ describe('folder expansion and deletion against the cached inventory', () => {
 
 		beforeEach(async () => {
 			movies = join(scratch, 'movies')
-			for (const path of [movieFile, movieSubtitle, neighborFile, sharedFile, otherSharedFile]) {
+			for (const path of [movieFile, movieSubtitle, neighborFile, alternateFile, secondDisc]) {
 				await mkdir(join(movies, posix.dirname(path)), { recursive: true })
 				await writeFile(join(movies, path), 'abc')
 			}
@@ -620,7 +623,7 @@ describe('folder expansion and deletion against the cached inventory', () => {
 			await service.close()
 			service = openFixtureLibrary()
 			expect(await request(endpoint)).toMatchObject({ status: 404 })
-			expect(await request(await titleEndpoint('Retrospective', 'movie'))).toMatchObject({ status: 200 })
+			expect(await request(await titleEndpoint(neighborFolder, 'movie'))).toMatchObject({ status: 200 })
 			expect(torrents.client).not.toHaveBeenCalled()
 		})
 
@@ -691,16 +694,31 @@ describe('folder expansion and deletion against the cached inventory', () => {
 			expect(await request(endpoint)).toMatchObject({ status: 404 })
 		})
 
-		it('preserves a shared movie folder and the unselected movie inside it', async () => {
-			const endpoint = await titleEndpoint('Shared Film', 'movie')
+		it('previews nested files as part of the selected root folder before deleting it', async () => {
+			const endpoint = await titleEndpoint(alternateFolder, 'movie')
 			const preview = await request<LibraryShowDeletePreview>(`${endpoint}/delete-preview`, 'POST')
-			expect(preview).toMatchObject({ status: 200, body: { files: [{ path: sharedFile }], folders: [] } })
+			expect(preview).toMatchObject({
+				status: 200,
+				body: {
+					files: expect.arrayContaining([
+						{ path: alternateFile, size: 3, association: 'unassociated' },
+						{
+							path: secondDisc,
+							size: 3,
+							association: 'unassociated',
+						},
+					]),
+					folders: [alternateFolder, discFolder],
+				},
+			})
+			expect(preview.body.files).toHaveLength(2)
+			expect(await readFile(join(movies, secondDisc), 'utf8')).toBe('abc')
 			expect(await request(`${endpoint}/delete-files`, 'POST', { id: preview.body.id })).toEqual({
 				status: 200,
-				body: { deleted: true, deletedFiles: 1, deletedFolders: 0, errors: [] },
+				body: { deleted: true, deletedFiles: 2, deletedFolders: 2, errors: [] },
 			})
-			await expect(lstat(join(movies, sharedFile))).rejects.toMatchObject({ code: 'ENOENT' })
-			expect(await readFile(join(movies, otherSharedFile), 'utf8')).toBe('abc')
+			await expect(lstat(join(movies, alternateFolder))).rejects.toMatchObject({ code: 'ENOENT' })
+			expect(await readFile(join(movies, movieFile), 'utf8')).toBe('abc')
 			expect(torrents.client).not.toHaveBeenCalled()
 		})
 	})

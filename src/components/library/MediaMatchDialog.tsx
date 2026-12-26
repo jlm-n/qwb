@@ -2,7 +2,7 @@ import { mediaErrorMessage, requestLibraryMedia } from '@/api/libraryMedia'
 import type { MediaMatchSave } from '@/api/useMediaMatch'
 import { compileSearchPattern } from '@/lib/search'
 import type { MediaCandidate, MediaTitle } from '@/types/library-media'
-import { Button, Input, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Spinner } from '@heroui/react'
+import { Button, Form, Input, Link, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Spinner } from '@heroui/react'
 import { useEffect, useRef, useState } from 'react'
 import { MediaPoster } from './MediaPoster.tsx'
 import { MediaError, movieMatchReviewReason } from './mediaStatus.tsx'
@@ -64,8 +64,8 @@ export function MediaMatchDialog({
 							: title.folder}
 					</p>
 					{reviewReason && <p className="text-small text-warning-700">{reviewReason}</p>}
-					<form
-						className="flex items-end gap-2"
+					<Form
+						className="flex-row items-end"
 						onSubmit={(event) => {
 							event.preventDefault()
 							if (regex) {
@@ -88,7 +88,7 @@ export function MediaMatchDialog({
 						<Button type="submit" variant="flat" isDisabled={saving || Boolean(regex)} isLoading={searching}>
 							Search
 						</Button>
-					</form>
+					</Form>
 					<MediaError message={searchError} />
 					{(saving || saveState?.title.key === title.key) && <MediaMatchSaveNotice saveState={saveState} />}
 					{searching && <Spinner size="sm" aria-label="Looking up metadata matches" className="self-center py-2" />}
@@ -104,16 +104,15 @@ export function MediaMatchDialog({
 								<li key={candidate.id} className="flex items-center justify-between gap-2 py-2">
 									<span className="min-w-0 break-words text-small font-medium">
 										{title.kind === 'movie' ? (
-											<a
+											<Link
 												aria-label={`View ${label} on TMDB`}
 												className="flex min-w-0 items-center gap-3 text-primary underline"
 												href={`https://www.themoviedb.org/movie/${candidate.id}`}
-												target="_blank"
-												rel="noopener noreferrer"
+												isExternal={true}
 											>
 												<MediaPoster kind="movie" url={candidate.posterUrl} />
 												<span className="min-w-0 break-words">{label}</span>
-											</a>
+											</Link>
 										) : (
 											label
 										)}

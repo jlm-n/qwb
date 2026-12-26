@@ -1,7 +1,7 @@
 import { readMediaHdrPlot, readMediaInfo } from '@/api/mediaInfo'
 import type { MediaHdrPlotFormat, MediaHdrPlotResult, MediaInfoResult, MediaInfoTarget } from '@/types/media-info'
-import { Button, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Spinner } from '@heroui/react'
-import { IconChartLine } from '@tabler/icons-react'
+import { Alert, Button, Image, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Spinner } from '@heroui/react'
+import { IconChartLine, IconInfoCircle } from '@tabler/icons-react'
 import { useEffect, useRef, useState } from 'react'
 
 const plotLabels: Record<MediaHdrPlotFormat, string> = { dv: 'Dolby Vision', hdr10plus: 'HDR10+' }
@@ -89,26 +89,21 @@ function MediaInfoDialog({
 				</ModalHeader>
 				<ModalBody>
 					{plot.pending && <Spinner label="Generating HDR plot" />}
-					{plot.error && (
-						<p role="alert" className="rounded-medium bg-danger-50 p-3 text-small text-danger-700">
-							{plot.error}
-						</p>
-					)}
+					{plot.error && <Alert color="danger" variant="flat" hideIcon={true} description={plot.error} />}
 					{plot.result && (
 						<figure className="space-y-2">
 							<figcaption className="text-small font-medium">{plotLabels[plot.result.format]} brightness metadata</figcaption>
-							<img
+							<Image
+								removeWrapper={true}
+								disableSkeleton={true}
+								disableAnimation={true}
 								src={`data:image/png;base64,${plot.result.png}`}
 								alt={`${plotLabels[plot.result.format]} brightness metadata by frame for ${plot.result.name}`}
 								className="h-auto max-w-full rounded-medium"
 							/>
 						</figure>
 					)}
-					{error && (
-						<p role="alert" className="rounded-medium bg-danger-50 p-3 text-small text-danger-700">
-							{error}
-						</p>
-					)}
+					{error && <Alert color="danger" variant="flat" hideIcon={true} description={error} />}
 					{result && (
 						<pre className="whitespace-pre-wrap break-words rounded-medium bg-default-100 p-3 text-xs select-text">
 							{result.text}
@@ -145,12 +140,25 @@ function MediaInfoDialog({
 	)
 }
 
-export function MediaInfoButton({ target, fileName, onSaved }: { target: MediaInfoTarget; fileName: string; onSaved?: () => void }) {
+export function MediaInfoButton({
+	target,
+	fileName,
+	onSaved,
+	isIconOnly = false,
+}: { target: MediaInfoTarget; fileName: string; onSaved?: () => void; isIconOnly?: boolean }) {
 	const [requested, setRequested] = useState<MediaInfoTarget>()
 	return (
 		<>
-			<Button size="sm" variant="flat" aria-label={`MediaInfo for ${fileName}`} onPress={() => setRequested(target)}>
-				MediaInfo
+			<Button
+				size="sm"
+				variant={isIconOnly ? 'light' : 'flat'}
+				isIconOnly={isIconOnly}
+				className={isIconOnly ? 'h-6 w-6 min-w-6 shrink-0 p-0' : undefined}
+				aria-label={`MediaInfo for ${fileName}`}
+				title={isIconOnly ? 'MediaInfo' : undefined}
+				onPress={() => setRequested(target)}
+			>
+				{isIconOnly ? <IconInfoCircle size={16} aria-hidden="true" /> : 'MediaInfo'}
 			</Button>
 			{requested && (
 				<MediaInfoDialog target={requested} fileName={fileName} onSaved={onSaved} onClose={() => setRequested(undefined)} />

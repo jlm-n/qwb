@@ -155,7 +155,7 @@ test('prefills the normalized name of an incomplete torrent and waits for Search
 		expect(table.getAllByRole('rowheader').map((cell) => cell.textContent)).toEqual([entries[1].name, entries[0].name])
 	})
 	expect(panel.queryByRole('button', { name: `Preview cross-seed for ${entries[1].name}` })).toBeNull()
-	expect(panel.queryByRole('button', { name: `Preview download of ${entries[1].name}` })).toBeNull()
+	expect(panel.queryByRole('button', { name: 'Preview' })).toBeNull()
 	expect(panel.queryByRole('button', { name: 'Recheck and seed' })).toBeNull()
 
 	fireEvent.change(input, { target: { value: '/2160p$' } })
@@ -170,7 +170,7 @@ test('prefills the normalized name of an incomplete torrent and waits for Search
 	await panel.findByText(entries[0].name)
 	expect(JSON.parse(String(requestsWithoutOptions(fetchRequest)[2][1]?.body))).toEqual({ target, query: editedQuery })
 
-	fireEvent.click(panel.getByRole('button', { name: `Download ${entries[1].name} stopped` }))
+	fireEvent.click(panel.getByRole('button', { name: `Add stopped: ${entries[1].name}` }))
 	expect(await panel.findByRole('button', { name: `Added stopped for ${entries[1].name}` })).toBeTruthy()
 	const download = requestsWithoutOptions(fetchRequest)[3]
 	expect(new URL(String(download[0])).pathname).toBe('/api/library/v1/media/adds')

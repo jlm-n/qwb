@@ -21,6 +21,22 @@ export interface MediaInfoTorrentFile {
 type CachedAnalysis = MediaInfoIndexedFile & { tags: string; report: string | null }
 type FileRef = Pick<MediaInfoIndexedFile, 'root' | 'path'>
 type CachedKey = Pick<MediaInfoIndexedFile, 'rootIdentity' | 'identity' | 'size' | 'modifiedAt'>
+const TAG_FIELDS: (keyof MediaInfoTags)[] = ['videoCodecs', 'hdr', 'audio', 'subtitles']
+
+function readStoredTags(value: string): MediaInfoTags | null {
+	try {
+		const tags = JSON.parse(value) as Partial<MediaInfoTags> | null
+		return tags &&
+			TAG_FIELDS.every((field) => {
+				const entries = tags[field]
+				return Array.isArray(entries) && entries.every((entry) => typeof entry === 'string')
+			})
+			? (tags as MediaInfoTags)
+			: null
+	} catch {
+		return null
+	}
+}
 
 function key({ root, path }: FileRef) {
 	return `${root}/${path}`
@@ -111,7 +127,7 @@ export function createMediaInfoRefresh({
 		SELECT root, path, root_identity AS rootIdentity, identity, size, modified_at AS modifiedAt, tags, report FROM media_info_tags
 	`)
 		.all() as unknown as CachedAnalysis[]
-	const analyses = new Map(rows.map(({ tags, ...file }) => [key(file), { ...file, tags: JSON.parse(tags) as MediaInfoTags | null }]))
+	const analyses = new Map(rows.map(({ tags, ...file }) => [key(file), { ...file, tags: readStoredTags(tags) }]))
 	const writeTags = database.prepare(`
 		INSERT INTO media_info_tags (root, path, root_identity, identity, size, modified_at, tags, report) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (root, path) DO UPDATE SET root_identity=excluded.root_identity, identity=excluded.identity,
@@ -160,9 +176,9 @@ export function createMediaInfoRefresh({
 		return true
 	}
 
-	async function readTags(file: FileRef) {
+	async function readTags(file: MediaInfoIndexedFile, force: boolean) {
 		const target = { kind: 'file' as const, root: file.root, path: file.path }
-		while (!stop.signal.aborted) {
+		while (!stop.signal.aborted && (force || !cached(file)?.tags) && sameFile(currentFile(file), file)) {
 			try {
 				return await probe(target)
 			} catch (error) {
@@ -174,28 +190,17 @@ export function createMediaInfoRefresh({
 		}
 	}
 
-	async function analyze(file: MediaInfoIndexedFile, force: boolean) {
-		if (!force && cached(file)?.tags) {
-			status.skipped++
-			return
-		}
-		const tags = await readTags(file)
-		const saved = tags && save(file, { tags })
-		if (!saved) {
-			status.skipped++
-		}
-	}
-
 	async function processFile(file: MediaInfoIndexedFile, force: boolean) {
 		try {
-			await analyze(file, force)
+			const tags = await readTags(file, force)
+			if (!(tags && save(file, { tags }))) {
+				status.skipped++
+			}
 		} catch (error) {
 			status.failed++
 			if (error instanceof MediaCatalogError && error.status === 503) {
 				status.error = error.message
 			}
-		} finally {
-			status.processed++
 		}
 	}
 
@@ -205,7 +210,12 @@ export function createMediaInfoRefresh({
 			if (stop.signal.aborted || status.error) {
 				return
 			}
-			await processFile(file, force)
+			if (!force && cached(file)?.tags) {
+				status.skipped++
+			} else {
+				await processFile(file, force)
+			}
+			status.processed++
 			if (status.processed % 128 === 0) {
 				await yieldTurn()
 			}

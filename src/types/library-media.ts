@@ -11,6 +11,7 @@ export interface MediaCandidate {
 	slug: string | null
 	aliases: string[]
 	posterUrl?: string | null
+	showStatus?: TvShowHeader['status']
 	tmdbId?: number
 	imdbId?: string
 }
@@ -54,6 +55,9 @@ export interface MediaTitle {
 	totalFileSize?: number
 	episodeCount?: number
 	missingEpisodeCount?: number
+	showStatus?: TvShowHeader['status']
+	showStatusStale?: boolean
+	nextAirDate?: string | null
 }
 
 export interface ProviderEpisode {
@@ -85,6 +89,12 @@ export interface MediaTitleDetail {
 export interface TvdbLanguageSettings {
 	language: string | null
 	languages: { id: string; name: string }[]
+}
+
+export interface TvdbLanguageChangeResult {
+	language: string | null
+	refreshed?: boolean
+	refreshError?: string
 }
 
 export interface TvShowHeader {

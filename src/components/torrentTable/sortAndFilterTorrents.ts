@@ -94,7 +94,7 @@ export function sortAndFilterTorrents(
 	tagFilterValue: Selection,
 	categoryFilterValue: Selection,
 	sortDescriptor: SortDescriptor,
-	rowsPerPage: number,
+	rowsPerPage: number | 'all',
 	page: number,
 	trackerAlertFilter: TrackerAlertFilter = 'all',
 	groupCopies = false
@@ -119,12 +119,12 @@ export function sortAndFilterTorrents(
 	// then we sort
 	output.sort((a, b) => compareTorrents(sortDescriptor, a, b))
 	const groups = groupCopies ? groupCrossSeeds(output) : output.map((torrent) => ({ key: torrent.hash, torrents: [torrent] }))
-	const pagedGroups = groups.slice((page - 1) * rowsPerPage, page * rowsPerPage)
+	const pagedGroups = rowsPerPage === 'all' ? groups : groups.slice((page - 1) * rowsPerPage, page * rowsPerPage)
 
 	return {
 		pagedTorrents: pagedGroups.flatMap(({ torrents }) => torrents),
 		pagedGroups,
 		totalTorrentsCount: filteredTorrentLength,
-		pagesCount: Math.ceil(groups.length / rowsPerPage),
+		pagesCount: rowsPerPage === 'all' ? 1 : Math.ceil(groups.length / rowsPerPage),
 	}
 }

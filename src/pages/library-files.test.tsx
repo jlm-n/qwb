@@ -61,6 +61,14 @@ test('pages the cached folder inventory and restores its sorting and filters on 
 		})
 	)
 	const rowsPerPage = () => screen.getByLabelText('Rows per page', { selector: 'button' })
+	const filterButton = (label: string) =>
+		within(screen.getByRole('group', { name: 'File filters' })).getByLabelText(label, { selector: 'button' })
+	async function chooseFilter(label: string, option: string) {
+		await waitFor(() => expect(filterButton(label)).toBeTruthy())
+		fireEvent.keyDown(filterButton(label), { key: 'Enter' })
+		fireEvent.click(await screen.findByRole('option', { name: option }))
+		await waitFor(() => expect(within(filterButton(label)).getByText(option)).toBeTruthy())
+	}
 	openFiles()
 
 	await screen.findByText('Film 01')
@@ -130,9 +138,9 @@ test('pages the cached folder inventory and restores its sorting and filters on 
 		offset: '0',
 		limit: '5',
 	}
-	fireEvent.change(screen.getByRole('combobox', { name: 'Library root' }), { target: { value: savedRequest.root } })
-	fireEvent.change(screen.getByRole('combobox', { name: 'File type' }), { target: { value: savedRequest.type } })
-	fireEvent.click(screen.getByRole('button', { name: 'Mixed', pressed: false }))
+	await chooseFilter('Library root', 'Movies')
+	await chooseFilter('File type', 'Video')
+	await chooseFilter('Torrent association', 'Mixed')
 	fireEvent.change(screen.getByRole('textbox', { name: 'Search files' }), { target: { value: query } })
 	await waitFor(() => expect(Object.fromEntries(queries[queries.length - 1])).toMatchObject(savedRequest))
 
@@ -143,10 +151,88 @@ test('pages the cached folder inventory and restores its sorting and filters on 
 	expect(queries.length).toBeGreaterThan(queryCount)
 	expect(Object.fromEntries(queries[queryCount])).toMatchObject(savedRequest)
 	expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Search files' }).value).toBe(query)
-	expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Library root' }).value).toBe(savedRequest.root)
-	expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'File type' }).value).toBe(savedRequest.type)
-	expect(screen.getByRole('button', { name: 'Mixed', pressed: true })).toBeTruthy()
+	expect(within(filterButton('Library root')).getByText('Movies')).toBeTruthy()
+	expect(within(filterButton('File type')).getByText('Video')).toBeTruthy()
+	expect(within(filterButton('Torrent association')).getByText('Mixed')).toBeTruthy()
 	expect(within(rowsPerPage()).getByText('5')).toBeTruthy()
+
+	fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }))
+	await waitFor(() =>
+		expect(Object.fromEntries(queries[queries.length - 1])).toEqual({ ...savedRequest, root: 'all', type: 'all', association: 'all' })
+	)
+	expect(screen.queryByRole('button', { name: 'Reset filters' })).toBeNull()
+	expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Search files' }).value).toBe(query)
+})
+
+test('loads All folders in one request, restores it on remount and leaves folder children lazy', async () => {
+	localStorage.setItem('library.rowsPerPage.files', JSON.stringify('5'))
+	const folders = Array.from({ length: 7 }, (_, index) => ({ ...showFolder, path: `Example Show ${index + 1}` }))
+	const listing = vi.fn<(query: { offset: string | null; limit: string | null }) => void>()
+	const children = vi.fn<(query: Record<string, string>) => void>()
+	const last = folders[6]
+	const child: LibraryFile = {
+		root: last.root,
+		path: `${last.path}/Episode.mkv`,
+		size: 1_000,
+		modifiedAt,
+		association: 'unassociated',
+		stale: false,
+		torrents: [],
+	}
+	vi.stubGlobal(
+		'fetch',
+		vi.fn<typeof fetch>().mockImplementation((input) => {
+			const { pathname, searchParams } = new URL(String(input))
+			if (pathname === '/api/library/v1/folders/children') {
+				children(Object.fromEntries(searchParams))
+				return Promise.resolve(Response.json({ entries: [{ kind: 'file', file: child }], total: 1 }))
+			}
+			expect(pathname).toBe('/api/library/v1/folders')
+			const limit = searchParams.get('limit')
+			const offset = searchParams.get('offset')
+			listing({ offset, limit })
+			const start = Number(offset)
+			const end = limit === 'all' ? undefined : start + Number(limit)
+			return Promise.resolve(Response.json({ folders: folders.slice(start, end), total: folders.length }))
+		})
+	)
+	const rowsPerPage = () => screen.getByLabelText('Rows per page', { selector: 'button' })
+	const table = () => within(screen.getByRole('grid', { name: 'Library folders' }))
+	const visibleFolders = () =>
+		table()
+			.getAllByRole('rowheader')
+			.map(({ textContent }) => textContent)
+	openFiles()
+	await screen.findByText(folders[0].path)
+	fireEvent.click(screen.getByRole('button', { name: 'next page button' }))
+	await screen.findByText(last.path)
+	expect(listing).toHaveBeenLastCalledWith({ limit: '5', offset: '5' })
+
+	listing.mockClear()
+	fireEvent.click(rowsPerPage())
+	fireEvent.click(await screen.findByRole('option', { name: 'All' }))
+	await waitFor(() => expect(visibleFolders()).toEqual(folders.map(({ path }) => path)))
+	expect(listing).toHaveBeenCalledExactlyOnceWith({ limit: 'all', offset: '0' })
+	expect(screen.queryByRole('navigation', { name: 'Library folders pages' })).toBeNull()
+	expect(within(rowsPerPage()).getByText('All')).toBeTruthy()
+	expect(children).not.toHaveBeenCalled()
+	expect(localStorage.getItem('library.rowsPerPage.files')).toBe(JSON.stringify('all'))
+
+	cleanup()
+	listing.mockClear()
+	openFiles()
+	await screen.findByText(last.path)
+	expect(listing).toHaveBeenCalledExactlyOnceWith({ limit: 'all', offset: '0' })
+	expect(screen.queryByRole('button', { name: 'next page button' })).toBeNull()
+	fireEvent.click(screen.getByRole('button', { name: `Expand /tvshows/${last.path}` }))
+	expect(await screen.findByText('Episode.mkv')).toBeTruthy()
+	expect(children).toHaveBeenCalledExactlyOnceWith({ root: last.root, path: last.path, limit: '50', offset: '0' })
+
+	fireEvent.click(rowsPerPage())
+	fireEvent.click(await screen.findByRole('option', { name: '5' }))
+	await screen.findByRole('navigation', { name: 'Library folders pages' })
+	await waitFor(() => expect(visibleFolders()).toEqual(folders.slice(0, 5).map(({ path }) => path)))
+	expect(listing).toHaveBeenLastCalledWith({ limit: '5', offset: '0' })
 })
 
 test('opens the Library torrent search drawer for a folder', async () => {

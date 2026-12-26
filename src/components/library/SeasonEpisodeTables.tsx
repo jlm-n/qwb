@@ -1,13 +1,15 @@
+import { useLibraryMediaAction } from '@/api/libraryMedia'
 import { SearchInput } from '@/components/layout/SearchInput'
 import { useLibraryTablePreference } from '@/hooks/useLibraryTablePreference'
 import { indexedFileSize } from '@/lib/libraryFileSize'
 import type { MediaEpisode, MediaTitleDetail } from '@/types/library-media'
-import { Button } from '@heroui/react'
+import { Accordion, AccordionItem, Alert, Button, type Selection } from '@heroui/react'
+import { IconRefresh } from '@tabler/icons-react'
 import prettyBytes from 'pretty-bytes'
-import { useMemo, useState } from 'react'
+import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { EpisodeFilesDrawer } from './EpisodeFilesDrawer.tsx'
-import { PageSearch } from './LibraryLayout.tsx'
-import { type MediaColumn, MediaTable, compileMediaSearch, filterMediaRows } from './MediaTable.tsx'
+import { type MediaColumn, MediaTable, compileMediaSearch } from './MediaTable.tsx'
+import { RefreshProgress } from './RefreshStatus.tsx'
 import { ScopedMediaInfoProgress, type ScopedMediaInfoRefresh } from './ScopedMediaInfoRefresh.tsx'
 import { TrackerSearchButton } from './TrackerSearchButton.tsx'
 import { type EpisodeEvidenceTab, episodeColumns, episodeSearchFields, episodeTrackerColumn } from './mediaEvidence.tsx'
@@ -20,6 +22,7 @@ function episodeFileSize(episode: MediaEpisode) {
 const episodeSizeColumn: MediaColumn<MediaEpisode> = {
 	key: 'size',
 	label: 'Size',
+	compact: { span: 'half', showLabel: true },
 	sort: episodeFileSize,
 	cell: (episode) => <span className="tabular-nums">{prettyBytes(episodeFileSize(episode))}</span>,
 }
@@ -33,16 +36,134 @@ function SeasonFileSize({ episodes }: { episodes: MediaEpisode[] }) {
 	)
 }
 
+export type EpisodeLink = { id: string; navigationKey: string }
+
+function LinkedEpisodeLabel({ children }: { children: ReactNode }) {
+	const targetRef = useRef<HTMLSpanElement>(null)
+	useLayoutEffect(() => {
+		const target = targetRef.current
+		if (!target) {
+			return
+		}
+		target.focus({ preventScroll: true })
+		target.closest('tr')?.scrollIntoView?.({ block: 'center', inline: 'nearest' })
+	}, [])
+	return (
+		<span
+			ref={targetRef}
+			tabIndex={-1}
+			aria-current="true"
+			data-linked-episode=""
+			className="rounded-small text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+			// Keep the table's focus manager from redirecting the deep link to its first row.
+			onFocus={(event) => event.stopPropagation()}
+		>
+			{children}
+		</span>
+	)
+}
+
+function showEpisodeColumns(
+	show: MediaTitleDetail['title'],
+	searchEnabled: boolean,
+	onViewEvidence: (episode: MediaEpisode, tab: EpisodeEvidenceTab) => void,
+	link: EpisodeLink | undefined
+): MediaColumn<MediaEpisode>[] {
+	const [nameColumn, ...evidenceColumns] = episodeColumns<MediaEpisode>(onViewEvidence)
+	const columns: MediaColumn<MediaEpisode>[] = [
+		{
+			...nameColumn,
+			compact: { span: 'full' },
+			cell: (episode) =>
+				link && String(episode.id) === link.id ? (
+					<LinkedEpisodeLabel key={link.navigationKey}>{nameColumn.cell(episode)}</LinkedEpisodeLabel>
+				) : (
+					nameColumn.cell(episode)
+				),
+		},
+		...evidenceColumns.map((column): MediaColumn<MediaEpisode> => ({ ...column, compact: { span: 'half', showLabel: true } })),
+		episodeSizeColumn,
+	]
+	if (searchEnabled) {
+		columns.push({ ...episodeTrackerColumn(() => show, { includePresent: true }), compact: { span: 'full' } })
+	}
+	return columns
+}
+
+function episodesBySeason(episodes: MediaEpisode[]) {
+	const seasons = new Map<number, MediaEpisode[]>()
+	for (const episode of episodes) {
+		const entries = seasons.get(episode.season) ?? []
+		entries.push(episode)
+		seasons.set(episode.season, entries)
+	}
+	return seasons
+}
+
+function SeasonMetadataRefresh({
+	showKey,
+	season,
+	label,
+	disabled,
+	onRefreshed,
+}: { showKey: string; season: number; label: string; disabled: boolean; onRefreshed: () => void }) {
+	const refresh = useLibraryMediaAction<MediaTitleDetail>()
+	async function run() {
+		const path = `titles/${encodeURIComponent(showKey)}/refresh-metadata?${new URLSearchParams({ season: String(season) })}`
+		if (await refresh.run(path, 'POST')) {
+			onRefreshed()
+		}
+	}
+
+	return (
+		<>
+			<Button
+				size="sm"
+				variant="flat"
+				aria-label={`Refresh metadata for ${label}`}
+				aria-busy={refresh.pending}
+				isDisabled={disabled}
+				isLoading={refresh.pending}
+				startContent={!refresh.pending && <IconRefresh size={16} aria-hidden={true} />}
+				onPress={run}
+			>
+				Refresh metadata
+			</Button>
+			{refresh.pending && <RefreshProgress label={`Refreshing metadata for ${label}`} />}
+			{refresh.error && <Alert color="danger" variant="flat" hideIcon={true} className="basis-full" description={refresh.error} />}
+			{refresh.data && <output className="sr-only">Metadata refreshed for {label}.</output>}
+		</>
+	)
+}
+
+function useSpecialsDisclosure(targetSeason: number | undefined, link: EpisodeLink | undefined) {
+	const [selection, select] = useState<Selection>(new Set())
+	const specialsOpen = selection === 'all' || selection.has('specials')
+	const linkedSpecial = targetSeason === 0 ? link?.navigationKey : undefined
+
+	useLayoutEffect(() => {
+		if (linkedSpecial !== undefined) {
+			select(new Set(['specials']))
+		}
+	}, [linkedSpecial])
+
+	return { selection, select, specialsOpen, visibleLink: linkedSpecial !== undefined && !specialsOpen ? undefined : link }
+}
+
 export function SeasonEpisodeTables({
 	detail,
 	canSearch,
+	episodeLink,
 	mediaInfo,
+	metadataRefresh,
 	onFilesDeleted,
 	onMediaInfoSaved,
 }: {
 	detail: MediaTitleDetail
 	canSearch: boolean
+	episodeLink?: EpisodeLink
 	mediaInfo?: ScopedMediaInfoRefresh
+	metadataRefresh?: { disabled: boolean; onRefreshed: () => void }
 	onFilesDeleted?: () => void
 	onMediaInfoSaved?: () => void
 }) {
@@ -56,27 +177,32 @@ export function SeasonEpisodeTables({
 		isMediaAvailability
 	)
 	const { matches, error } = useMemo(() => compileMediaSearch(search), [search])
+	const targetEpisode = episodeLink && detail.episodes.find(({ id }) => String(id) === episodeLink.id)
+	const targetId = targetEpisode?.id
+	const { specialsOpen, selection, select, visibleLink } = useSpecialsDisclosure(targetEpisode?.season, episodeLink)
+	const unavailableEpisode =
+		episodeLink && targetId === undefined ? (
+			<output className="text-small text-default-600">This episode is unavailable in the current TVDB match.</output>
+		) : null
 	if (detail.episodes.length === 0) {
 		return (
-			<p className="text-small text-default-600">
-				{detail.title.metadata ? 'No episodes found.' : 'Match a TVDB series to list episodes.'}
-			</p>
+			unavailableEpisode ?? (
+				<p className="text-small text-default-600">
+					{detail.title.metadata ? 'No episodes found.' : 'Match a TVDB series to list episodes.'}
+				</p>
+			)
 		)
 	}
 
 	const { key: showKey, title, metadata } = detail.title
 	const searchEnabled = canSearch && Boolean(metadata)
-	const columns = episodeColumns<MediaEpisode>(undefined, (episode, tab) => setViewed({ episodeId: episode.id, tab }))
-	columns.push(episodeSizeColumn)
-	if (searchEnabled) {
-		columns.push(episodeTrackerColumn(() => detail.title, { includePresent: true }))
-	}
-	const seasons = new Map<number, MediaEpisode[]>()
-	for (const episode of detail.episodes) {
-		const entries = seasons.get(episode.season) ?? []
-		entries.push(episode)
-		seasons.set(episode.season, entries)
-	}
+	const columns = showEpisodeColumns(
+		detail.title,
+		searchEnabled,
+		(episode, tab) => setViewed({ episodeId: episode.id, tab }),
+		visibleLink
+	)
+	const seasons = episodesBySeason(detail.episodes)
 	const regularSeasons = [...seasons].filter(([number]) => number > 0).sort(([a], [b]) => a - b)
 	const specials = seasons.get(0)
 	const viewedEpisode = detail.episodes.find(({ id }) => id === viewed?.episodeId)
@@ -99,6 +225,7 @@ export function SeasonEpisodeTables({
 					</Button>
 				)}
 				{searchEnabled && <TrackerSearchButton target={{ kind: 'season', showKey, season }} label={`${title} ${label}`} />}
+				{metadataRefresh && <SeasonMetadataRefresh showKey={showKey} season={season} label={label} {...metadataRefresh} />}
 			</div>
 		)
 	}
@@ -109,7 +236,11 @@ export function SeasonEpisodeTables({
 
 	function seasonTable(number: number, label: string, episodes: MediaEpisode[]) {
 		const tableId = `show-${showKey}-season-${number}`
-		const available = episodes.filter((episode) => matchesAvailability(episode, availability))
+		const visible = episodes.filter(
+			(episode) =>
+				episode.id === targetId ||
+				(matchesAvailability(episode, availability) && (!matches || matches(episodeSearchFields(episode))))
+		)
 		return (
 			<MediaTable
 				tableId={tableId}
@@ -117,7 +248,8 @@ export function SeasonEpisodeTables({
 				label={label}
 				columns={columns}
 				fillColumn="episode"
-				rows={filterMediaRows(available, matches, episodeSearchFields)}
+				compactCards={true}
+				rows={visible}
 				rowKey={(episode) => episode.id}
 				initialSort={{ column: 'episode', direction: 'ascending' }}
 				emptyContent={error ? null : 'No episodes match the current filters.'}
@@ -126,13 +258,12 @@ export function SeasonEpisodeTables({
 	}
 
 	return (
-		<section aria-label="Episodes" className="flex min-w-0 flex-col gap-5">
-			<PageSearch>
-				<SearchInput label="Search episodes" value={search} error={error} onChange={setSearch} />
-			</PageSearch>
+		<section aria-label="Episodes" className="flex min-w-0 flex-col gap-5 [&_tr:has([data-linked-episode])]:bg-primary/10">
 			<div className="flex flex-wrap items-center justify-between gap-2">
+				<SearchInput label="Filter episodes" value={search} error={error} onChange={setSearch} />
 				<MediaAvailabilityFilter value={availability} onChange={setAvailability} />
 			</div>
+			{unavailableEpisode}
 			{regularSeasons.map(([number, episodes]) => {
 				const label = `Season ${number}`
 				return (
@@ -152,18 +283,34 @@ export function SeasonEpisodeTables({
 			{specials && (
 				<>
 					{seasonProgress(0)}
-					<details className="min-w-0 rounded-medium border border-divider">
-						<summary className="cursor-pointer rounded-medium px-3 py-2 text-lg font-semibold focus-visible:outline focus-visible:outline-focus">
-							<h2 className="inline">Specials</h2>
-							<span className="ml-3">
-								<SeasonFileSize episodes={specials} />
-							</span>
-						</summary>
-						<div className="flex flex-col gap-2 px-3 pb-3">
-							{(mediaInfo || searchEnabled) && <div className="flex justify-end">{seasonActions(0, 'Specials')}</div>}
-							{seasonTable(0, 'Specials', specials)}
-						</div>
-					</details>
+					<Accordion
+						className="min-w-0 rounded-medium border border-divider px-3"
+						disableAnimation={true}
+						keepContentMounted={true}
+						isCompact={true}
+						selectedKeys={selection}
+						onSelectionChange={select}
+					>
+						<AccordionItem
+							key="specials"
+							title={
+								<span className="flex items-baseline gap-3">
+									<span>Specials</span>
+									<SeasonFileSize episodes={specials} />
+								</span>
+							}
+							classNames={{ title: 'text-lg font-semibold', content: '[&:not([data-open])]:hidden' }}
+						>
+							<div hidden={!specialsOpen}>
+								<div className="flex flex-col gap-2">
+									{(mediaInfo || searchEnabled || metadataRefresh) && (
+										<div className="flex justify-end">{seasonActions(0, 'Specials')}</div>
+									)}
+									{seasonTable(0, 'Specials', specials)}
+								</div>
+							</div>
+						</AccordionItem>
+					</Accordion>
 				</>
 			)}
 			{viewedEpisode && viewed && (

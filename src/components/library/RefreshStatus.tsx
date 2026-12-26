@@ -1,4 +1,16 @@
 import type { LibraryRefreshStatus } from '@/types/library-inventory'
+import { Progress } from '@heroui/react'
+
+export function RefreshProgress({ label }: { label: string }) {
+	return (
+		<div className="basis-full">
+			<div className="flex max-w-56 flex-col gap-1">
+				<output className="text-tiny text-default-600">{label}…</output>
+				<Progress size="sm" isIndeterminate={true} aria-label={label} />
+			</div>
+		</div>
+	)
+}
 
 export function RefreshStatus({
 	state: { lastRefreshedAt, stale },

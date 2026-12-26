@@ -1,6 +1,6 @@
 import { deleteLibraryFolder, previewLibraryFolderDelete } from '@/api/libraryFolderActions'
 import type { LibraryFolder } from '@/types/library-inventory'
-import { Button, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Spinner } from '@heroui/react'
+import { Alert, Button, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Spinner } from '@heroui/react'
 import { useEffect, useRef, useState } from 'react'
 
 type DeletePreview = Awaited<ReturnType<typeof previewLibraryFolderDelete>>
@@ -46,7 +46,7 @@ function PreviewFiles({ preview, singleFile }: { preview: DeletePreview; singleF
 
 function DeleteErrors({ result, singleFile }: { result: DeleteResult; singleFile: boolean }) {
 	return (
-		<div role="alert" className="space-y-2">
+		<Alert color="danger" variant="flat" hideIcon={true} classNames={{ mainWrapper: 'space-y-2' }}>
 			<p className="font-medium">{singleFile ? 'The file could not be deleted.' : 'Some files could not be deleted.'}</p>
 			<ul className="max-h-60 list-inside list-disc space-y-1 overflow-auto break-all text-small">
 				{result.errors.map(({ path, message }) => (
@@ -55,7 +55,7 @@ function DeleteErrors({ result, singleFile }: { result: DeleteResult; singleFile
 					</li>
 				))}
 			</ul>
-		</div>
+		</Alert>
 	)
 }
 
@@ -145,11 +145,7 @@ export function FolderDeleteDialog({
 					) : (
 						preview && <PreviewFiles preview={preview} singleFile={singleFile} />
 					)}
-					{error && (
-						<p role="alert" className="text-danger">
-							{error}
-						</p>
-					)}
+					{error && <Alert color="danger" variant="flat" hideIcon={true} description={error} />}
 					{!(preview || error) && <Spinner label={singleFile ? 'Checking indexed file' : 'Checking indexed files'} />}
 				</ModalBody>
 				<ModalFooter>

@@ -1,9 +1,8 @@
+import { libraryScanCounts, libraryScanDetail } from '@/lib/libraryRefresh'
 import type { LibraryRefreshSource, LibraryRefreshStatus, LibraryStatus } from '@/types/library-inventory'
-import { Button, Popover, PopoverContent, PopoverTrigger, Progress } from '@heroui/react'
+import { Alert, Button, Popover, PopoverContent, PopoverTrigger, Progress } from '@heroui/react'
 import { IconChevronDown, IconRefresh } from '@tabler/icons-react'
-import type { ReactNode } from 'react'
 import { RefreshStatus } from './RefreshStatus.tsx'
-import { TvdbLanguageSelect } from './TvdbLanguageSelect.tsx'
 import { libraryRefreshSources } from './useLibraryConnection.ts'
 
 const sourceLabels: Record<LibraryRefreshSource, string> = {
@@ -33,7 +32,7 @@ function RefreshControl({
 	actionError,
 	disabledMessage,
 	refresh,
-	children,
+	mediaInfo,
 }: {
 	source: LibraryRefreshSource
 	state: LibraryRefreshStatus
@@ -41,7 +40,7 @@ function RefreshControl({
 	actionError?: string
 	disabledMessage?: string
 	refresh: () => void
-	children?: ReactNode
+	mediaInfo?: LibraryStatus['mediainfo']
 }) {
 	const loading = pending || state.running
 	const error = actionError ?? state.error
@@ -67,13 +66,28 @@ function RefreshControl({
 				{sourceLabels[source]}
 			</Button>
 			<RefreshStatus state={state} label={sourceLabels[source]} loading={loading} />
-			{children}
-			{error && (
-				<p className="text-tiny text-danger" role="alert">
-					{error}
-				</p>
-			)}
+			{loading && !mediaInfo?.running && <SourceRefreshProgress source={source} progress={state.progress} />}
+			{mediaInfo && (mediaInfo.running || !loading) && <MediaInfoScanStatus job={mediaInfo} />}
+			{error && <Alert color="danger" variant="flat" hideIcon={true} className="px-2 py-1" description={error} />}
 			{disabledMessage && <p className="text-tiny text-default-600">{disabledMessage}</p>}
+		</div>
+	)
+}
+
+function SourceRefreshProgress({ source, progress }: { source: LibraryRefreshSource; progress: LibraryRefreshStatus['progress'] }) {
+	const counts = libraryScanCounts(progress)
+	const detail = libraryScanDetail(progress, counts)
+	return (
+		<div className="w-full space-y-1">
+			<Progress
+				size="sm"
+				aria-label={source === 'mediainfo' ? 'MediaInfo scan progress' : `${sourceLabels[source]} progress`}
+				isIndeterminate={!counts}
+				value={counts?.current}
+				maxValue={counts?.total}
+				valueLabel={counts ? detail : undefined}
+			/>
+			{detail && <p className="text-tiny text-default-600">{detail}</p>}
 		</div>
 	)
 }
@@ -123,24 +137,24 @@ export function LibraryRefreshControls({
 		}
 		return source !== 'metadata' || !(refreshes.tvdb || refreshes.tmdb)
 	})
+	const refreshing = sources.some((source) => refreshes[source]?.running || actions[source]?.pending)
 	return (
 		<Popover placement="bottom-end" offset={6}>
 			<PopoverTrigger>
 				<Button
 					aria-label="Library refresh"
+					aria-busy={refreshing}
 					className="min-w-0 shrink-0 gap-1.5 px-2.5 sm:px-3"
 					variant="bordered"
 					startContent={
 						<IconRefresh
-							className={
-								status.mediainfo?.running ? 'size-4 shrink-0 animate-spin motion-reduce:animate-none' : 'size-4 shrink-0'
-							}
+							className={refreshing ? 'size-4 shrink-0 animate-spin motion-reduce:animate-none' : 'size-4 shrink-0'}
 							aria-hidden={true}
 						/>
 					}
 					endContent={<IconChevronDown className="size-3.5 shrink-0 text-default-600" aria-hidden={true} />}
 				>
-					Refresh
+					<span className="hidden sm:inline">Refresh</span>
 				</Button>
 			</PopoverTrigger>
 			<PopoverContent aria-label="Library refresh" className="max-w-[calc(100vw-1.5rem)] p-0">
@@ -154,19 +168,16 @@ export function LibraryRefreshControls({
 							return null
 						}
 						return (
-							<div key={source}>
-								<RefreshControl
-									source={source}
-									state={state}
-									pending={actions[source]?.pending ?? false}
-									actionError={actions[source]?.error}
-									disabledMessage={disabledReason(source, status.providers)}
-									refresh={() => onRefresh(source)}
-								>
-									{source === 'mediainfo' && status.mediainfo && <MediaInfoScanStatus job={status.mediainfo} />}
-								</RefreshControl>
-								{(source === 'tvdb' || source === 'metadata') && status.providers?.tvdb && <TvdbLanguageSelect />}
-							</div>
+							<RefreshControl
+								key={source}
+								source={source}
+								state={state}
+								pending={actions[source]?.pending ?? false}
+								actionError={actions[source]?.error}
+								disabledMessage={disabledReason(source, status.providers)}
+								mediaInfo={source === 'mediainfo' ? status.mediainfo : undefined}
+								refresh={() => onRefresh(source)}
+							/>
 						)
 					})}
 				</section>

@@ -1,6 +1,6 @@
 import { useDeleteTorrents } from '@/api/useDeleteTorrent'
 
-import { Button, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader } from '@heroui/react'
+import { Alert, Button, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader } from '@heroui/react'
 import { memo } from 'react'
 
 export const TorrentRemoveConfirmationModal = memo(
@@ -35,11 +35,7 @@ export const TorrentRemoveConfirmationModal = memo(
 									))}
 								</ul>
 								{withFiles && <p>qBittorrent will also delete the associated files from disk.</p>}
-								{error && (
-									<p role="alert" className="text-danger">
-										{error.message}
-									</p>
-								)}
+								{error && <Alert color="danger" variant="flat" hideIcon={true} description={error.message} />}
 							</ModalBody>
 							<ModalFooter>
 								<Button color="danger" variant="light" onPress={onClose}>

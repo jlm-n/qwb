@@ -3,7 +3,7 @@ import type { LibraryRefreshSource, LibraryStatus } from '@/types/library-invent
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, expect, test, vi } from 'vitest'
-import { LibraryLayout, PageSearch, useLibraryRefreshes } from './LibraryLayout.tsx'
+import { LibraryLayout, LibraryTablePage, useLibraryRefreshes } from './LibraryLayout.tsx'
 
 const previousTime = '2026-12-03T10:00:00.000Z'
 const nextTime = '2026-12-03T11:00:00.000Z'
@@ -30,14 +30,19 @@ function fixtureStatus(): LibraryStatus {
 
 function FixturePage({ title }: { title?: string }) {
 	const { revision } = useLibraryRefreshes()
-	return (
+	const contents = (
 		<>
-			<PageSearch>
-				<input aria-label={title ? 'Search movie files' : 'Search files'} />
-			</PageSearch>
 			{title && <h1>{title}</h1>}
+			<input aria-label={title ? 'Search movie files' : 'Search files'} />
 			<p>Data revision {revision}</p>
 		</>
+	)
+	return title ? (
+		contents
+	) : (
+		<LibraryTablePage title="Files" label="Library inventory">
+			{contents}
+		</LibraryTablePage>
 	)
 }
 
@@ -61,7 +66,7 @@ afterEach(() => {
 	vi.unstubAllGlobals()
 })
 
-test('puts the logo menu and page search in the header and updates them across routes', async () => {
+test('keeps global search in the header and local filters in the view across routes', async () => {
 	vi.stubGlobal(
 		'fetch',
 		vi.fn<typeof fetch>().mockImplementation(() => Promise.resolve(Response.json(fixtureStatus())))
@@ -70,28 +75,31 @@ test('puts the logo menu and page search in the header and updates them across r
 	const header = within(screen.getByRole('banner'))
 	const logo = header.getByRole('button', { name: 'QWB navigation' })
 	expect(logo.getAttribute('aria-expanded')).toBe('false')
-	const detailSearch = await header.findByRole('textbox', { name: 'Search movie files' })
+	const search = header.getByRole('combobox', { name: 'Search QWB' })
+	const detailSearch = await within(screen.getByRole('main')).findByRole('textbox', { name: 'Search movie files' })
 	const refresh = header.getByRole('button', { name: 'Library refresh' })
-	expect(logo.compareDocumentPosition(detailSearch) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-	expect(detailSearch.compareDocumentPosition(refresh) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+	expect(logo.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+	expect(search.compareDocumentPosition(refresh) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+	expect(header.queryByRole('textbox')).toBeNull()
+	expect(detailSearch).toBeTruthy()
 	expect(screen.queryByRole('region', { name: 'Library refresh actions' })).toBeNull()
 	fireEvent.click(logo)
 	const navigation = header.getByRole('navigation', { name: 'QWB views' })
 	const torrentGroup = within(navigation).getByRole('region', { name: 'qBittorrent' })
 	expect(within(torrentGroup).getByRole('link', { name: 'Monitoring' }).getAttribute('href')).toBe('/monitoring')
-	const torrentTools = within(navigation).getByRole('region', { name: 'Torrent tools' })
-	expect(
-		within(torrentTools)
-			.getAllByRole('link')
-			.map((link) => link.getAttribute('href'))
-	).toEqual(['/library/cross-seed', '/library/add-history'])
+	expect(within(torrentGroup).getByRole('link', { name: 'Add history' }).getAttribute('href')).toBe('/library/add-history')
+	expect(within(navigation).queryByRole('link', { name: 'Cross-seed' })).toBeNull()
+	for (const link of within(navigation).getAllByRole('link')) {
+		expect(link.querySelector('svg[aria-hidden="true"]')).toBeTruthy()
+	}
 	const files = await within(navigation).findByRole('link', { name: 'Files' })
 	expect(await screen.findAllByRole('heading', { level: 1 })).toHaveLength(1)
 	expect(within(screen.getByRole('main')).getByRole('heading', { name: 'Fixture Film (2026)', level: 1 })).toBeTruthy()
 	expect(header.queryByRole('heading', { level: 1 })).toBeNull()
 	fireEvent.click(files)
 	expect(await screen.findByRole('heading', { name: 'Files' })).toBeTruthy()
-	expect(header.getByRole('textbox', { name: 'Search files' })).toBeTruthy()
+	expect(within(screen.getByRole('main')).getByRole('textbox', { name: 'Search files' })).toBeTruthy()
+	expect(header.getByRole('combobox', { name: 'Search QWB' })).toBe(search)
 	expect(screen.queryByRole('textbox', { name: 'Search movie files' })).toBeNull()
 	expect(logo.getAttribute('aria-expanded')).toBe('false')
 })
@@ -111,6 +119,7 @@ test('shows provider credits only on the About page linked from the logo menu', 
 	fireEvent.click(screen.getByRole('link', { name: 'About' }))
 	expect(await screen.findAllByRole('heading', { level: 1 })).toHaveLength(1)
 	expect(screen.getByRole('heading', { name: 'About QWB', level: 1 })).toBeTruthy()
+	expect(screen.getByRole('combobox', { name: 'Search QWB' })).toBeTruthy()
 	const credits = within(screen.getByRole('region', { name: 'Metadata credits' }))
 	expect(credits.getByText(tmdbNotice)).toBeTruthy()
 	expect(credits.getByRole('link', { name: 'TMDB' }).getAttribute('href')).toBe('https://www.themoviedb.org')
@@ -130,7 +139,7 @@ test('opens About from the logo menu when the library API is unavailable', async
 	showLayout()
 	await screen.findByText('The library API is unavailable. The Torrents view can still connect to qBittorrent.')
 	fireEvent.click(screen.getByRole('button', { name: 'QWB navigation' }))
-	expect(screen.queryByRole('region', { name: 'Torrent tools' })).toBeNull()
+	expect(screen.queryByRole('link', { name: 'Add history' })).toBeNull()
 	fireEvent.click(screen.getByRole('link', { name: 'About' }))
 	expect(await screen.findByText(tmdbNotice)).toBeTruthy()
 })

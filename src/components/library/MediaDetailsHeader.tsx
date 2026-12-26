@@ -2,9 +2,11 @@ import { useLibraryMedia } from '@/api/libraryMedia'
 import { TrackerChip } from '@/components/trackerChips/TrackerChip'
 import { indexedFileSize } from '@/lib/libraryFileSize'
 import type { MediaTitleDetail, MediaTrackerLink, TvShowHeader } from '@/types/library-media'
+import { Link } from '@heroui/react'
 import prettyBytes from 'pretty-bytes'
 import type { ReactNode } from 'react'
 import { MediaPoster } from './MediaPoster.tsx'
+import { LocalFileStatus, MediaTorrentStatusChip } from './mediaStatus.tsx'
 
 const HEADER_POLL_MS = 15 * 60 * 1000
 
@@ -24,8 +26,9 @@ export function MediaDetailsHeader({
 	detail: { title, files },
 	metadataRevision,
 	folder,
+	breadcrumb,
 	actions,
-}: { detail: MediaTitleDetail; metadataRevision: number; folder: string; actions: ReactNode }) {
+}: { detail: MediaTitleDetail; metadataRevision: number; folder: string; breadcrumb: ReactNode; actions: ReactNode }) {
 	const isShow = title.kind === 'show'
 	const titlePath = `titles/${encodeURIComponent(title.key)}`
 	const path = isShow && title.metadata ? `${titlePath}/show-header` : null
@@ -45,31 +48,35 @@ export function MediaDetailsHeader({
 				<MediaPoster kind={title.kind} size="large" url={poster} alt={`${title.title} poster`} className="max-sm:w-[4.5rem]" />
 			</div>
 			<div className="min-w-0 self-center sm:contents">
-				<h1 className="min-w-0 text-xl font-semibold leading-tight text-foreground [overflow-wrap:anywhere] sm:col-span-2 sm:col-start-2 sm:row-start-1 sm:text-3xl">
-					{title.title}
-				</h1>
+				<div className="min-w-0 sm:col-span-2 sm:col-start-2 sm:row-start-1">
+					{breadcrumb}
+					<h1 className="mt-1 text-xl font-semibold leading-tight text-foreground [overflow-wrap:anywhere] sm:text-3xl">
+						{title.title}
+					</h1>
+				</div>
 				<div className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-small tabular-nums sm:contents">
-					{(years || trackerLinks.length > 0) && (
-						<div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 sm:col-span-2 sm:col-start-2 sm:row-start-2 sm:mt-1">
-							{years && <p className="text-default-600">{years}</p>}
-							{trackerLinks.length > 0 && (
-								<nav aria-label="Tracker links" className="flex min-w-0 flex-wrap items-center gap-1">
-									{trackerLinks.map(({ tracker, url }) => (
-										<a
-											key={tracker}
-											href={url}
-											target="_blank"
-											rel="noopener noreferrer"
-											aria-label={`View ${title.title} on ${tracker}`}
-											className="rounded-full hover:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-										>
-											<TrackerChip tracker={tracker} />
-										</a>
-									))}
-								</nav>
-							)}
+					<div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 sm:col-span-2 sm:col-start-2 sm:row-start-2 sm:mt-1">
+						{years && <p className="text-default-600">{years}</p>}
+						<div className="flex min-w-0 flex-wrap gap-1">
+							<LocalFileStatus status={title.localStatus} stale={title.localEvidenceStale} />
+							<MediaTorrentStatusChip status={title.torrentStatus} stale={title.torrentEvidenceStale} />
 						</div>
-					)}
+						{trackerLinks.length > 0 && (
+							<nav aria-label="Tracker links" className="flex min-w-0 flex-wrap items-center gap-1">
+								{trackerLinks.map(({ tracker, url }) => (
+									<Link
+										key={tracker}
+										href={url}
+										isExternal={true}
+										aria-label={`View ${title.title} on ${tracker}`}
+										className="rounded-full hover:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+									>
+										<TrackerChip tracker={tracker} />
+									</Link>
+								))}
+							</nav>
+						)}
+					</div>
 					<dl className="sm:col-start-2 sm:row-start-3 sm:mt-3">
 						<dt className="text-default-600 max-sm:sr-only">Total file size</dt>
 						<dd className="font-medium">{prettyBytes(indexedFileSize(files))}</dd>
@@ -80,11 +87,12 @@ export function MediaDetailsHeader({
 				<dt className="text-default-600">Folder</dt>
 				<dd className="font-medium [overflow-wrap:anywhere]">{folder}</dd>
 			</dl>
-			<div className="col-span-full flex min-w-0 flex-col gap-3 max-sm:border-t max-sm:border-divider max-sm:pt-3 sm:col-span-2 sm:col-start-2 sm:row-start-4 sm:mt-3">
-				<section className="flex flex-wrap items-center gap-2" aria-label={isShow ? 'TV show actions' : 'Movie actions'}>
-					{actions}
-				</section>
-			</div>
+			<section
+				className="col-span-full flex min-w-0 flex-wrap items-center gap-2 max-sm:border-t max-sm:border-divider max-sm:pt-3 sm:col-span-2 sm:col-start-2 sm:row-start-4 sm:mt-3"
+				aria-label={isShow ? 'TV show actions' : 'Movie actions'}
+			>
+				{actions}
+			</section>
 		</header>
 	)
 }

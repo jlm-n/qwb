@@ -1,3 +1,4 @@
+import { Link } from '@heroui/react'
 import { useState } from 'react'
 
 const tmdbLogo =
@@ -14,7 +15,7 @@ export function MediaCredits() {
 				Metadata credits
 			</h2>
 			<div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-default-700">
-				<a className="text-primary underline" href="https://www.themoviedb.org" target="_blank" rel="noreferrer">
+				<Link underline="always" href="https://www.themoviedb.org" isExternal={true}>
 					{logoUnavailable ? (
 						'TMDB'
 					) : (
@@ -27,12 +28,17 @@ export function MediaCredits() {
 							onError={() => setLogoUnavailable(true)}
 						/>
 					)}
-				</a>
+				</Link>
 				<p>This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
 			</div>
-			<a className="text-primary underline" href="https://www.thetvdb.com" target="_blank" rel="noreferrer">
+			<Link underline="always" href="https://www.thetvdb.com" isExternal={true}>
 				TV metadata from TheTVDB
-			</a>
+			</Link>
+			<p>
+				<Link underline="always" href="https://www.justwatch.com" isExternal={true}>
+					Streaming and rental availability from JustWatch
+				</Link>
+			</p>
 		</section>
 	)
 }

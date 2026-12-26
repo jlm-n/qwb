@@ -1,4 +1,3 @@
-import { qwbFetch } from './qwbFetch.ts'
 import { libraryRefreshPath } from '@/lib/libraryRefresh'
 import type { LibraryFolderRef } from '@/types/library-folder-actions'
 import type {
@@ -11,6 +10,7 @@ import type {
 	LibraryStatus,
 } from '@/types/library-inventory'
 import type { MediaInfoShowScope } from '@/types/media-info'
+import { qwbFetch } from './qwbFetch.ts'
 
 export type LibraryFileFilter = LibraryFileFilters['association']
 
@@ -68,7 +68,7 @@ export async function getLibraryFiles(
 export async function getLibraryFolders(
 	filters: LibraryFolderFilters,
 	offset: number,
-	limit: number,
+	limit: number | 'all',
 	signal: AbortSignal
 ): Promise<LibraryFolderPage> {
 	const query = new URLSearchParams({ ...filters, offset: String(offset), limit: String(limit) })

@@ -61,4 +61,4 @@ Under **Settings**, use **App Settings** to choose visible columns and refresh i
 
 In **Batch rename**, open **Copy from torrent** and choose the source torrent. Under **Match files by**, choose **File size** for exact byte sizes, **File index** for qBittorrent's file order, **Similar filename** for name matching, or **Manual** to pick each pair. QWB leaves ambiguous matches unmapped. You can fix or skip each mapping before clicking **Copy filenames**. The new name applies within the destination file's current folder.
 
-To seed existing data on a different tracker, choose **Cross-seed** from the QWB logo menu. See [Verify a cross-seed](./search.md#verify-a-cross-seed) for choosing a source torrent and checking the data before seeding.
+To compare releases across trackers, choose **Find alternatives** and enable **Cross-seed opportunities**. Use MCP to verify and seed a candidate against the existing data. [Verify a cross-seed](./search.md#verify-a-cross-seed)

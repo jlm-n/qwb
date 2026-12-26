@@ -4,8 +4,9 @@ import { MediaCatalogError, type createMediaCatalog } from './media-catalog.ts'
 import type { createShowRelocation } from './show-relocation.ts'
 
 const TITLE_ROUTE =
-	/^\/media\/titles\/([A-Za-z0-9_-]+)(?:\/(matches|match|match-from-trackers|preferred-folder|preferred-folder-preview|show-header|tracker-links|refresh-metadata))?$/
+	/^\/media\/titles\/([A-Za-z0-9_-]+)(?:\/(matches|match|auto-match|match-from-trackers|preferred-folder|preferred-folder-preview|show-header|tracker-links|refresh-metadata|tvdb-language))?$/
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/
+const SEASON_NUMBER = /^(0|[1-9]\d*)$/
 const RELOCATION_TOKEN = /^[a-f0-9]{64}$/
 const MAX_REQUEST_BODY = 4096
 const MAX_SHOW_QUERY = 200
@@ -19,6 +20,18 @@ export function readDay(value: string | null): string | null {
 		throw new MediaCatalogError(400, 'Enter a valid calendar date in YYYY-MM-DD format.')
 	}
 	return value
+}
+
+function readSeason(query: URLSearchParams) {
+	const seasons = query.getAll('season')
+	if (seasons.length === 0) {
+		return
+	}
+	const season = Number(seasons[0])
+	if (seasons.length !== 1 || !SEASON_NUMBER.test(seasons[0]) || !Number.isSafeInteger(season)) {
+		throw new MediaCatalogError(400, 'Choose a valid season number. Use zero for Specials.')
+	}
+	return season
 }
 
 export async function readJsonBody(request: IncomingMessage, { allowEmpty = false } = {}): Promise<unknown> {
@@ -55,6 +68,18 @@ async function readMatchId(request: IncomingMessage): Promise<number> {
 		throw new MediaCatalogError(400, 'Select a valid provider title.')
 	}
 	return body.id
+}
+
+async function readTvdbLanguageChange(request: IncomingMessage) {
+	const body = await readJsonBody(request)
+	if (!body || typeof body !== 'object' || !('language' in body) || (body.language !== null && typeof body.language !== 'string')) {
+		throw new MediaCatalogError(400, 'Choose a language supported by TVDB or use the original language.')
+	}
+	const refresh = 'refresh' in body ? body.refresh : false
+	if (typeof refresh !== 'boolean') {
+		throw new MediaCatalogError(400, 'Choose whether to refresh the TV show metadata.')
+	}
+	return { language: body.language, refresh }
 }
 
 type MediaCatalog = ReturnType<typeof createMediaCatalog>
@@ -115,7 +140,13 @@ async function titleResponse(
 		case 'GET tracker-links':
 			return catalog.trackerLinks(key)
 		case 'POST refresh-metadata':
-			return catalog.refreshTitleMetadata(key)
+			return catalog.refreshTitleMetadata(key, readSeason(url.searchParams))
+		case 'GET tvdb-language':
+			return catalog.tvdbLanguages(key)
+		case 'PUT tvdb-language': {
+			const { language, refresh } = await readTvdbLanguageChange(request)
+			return catalog.setTvdbLanguage(key, language, refresh)
+		}
 		case 'DELETE title': {
 			const { title } = catalog.detail(key)
 			if (title.kind === 'show' && titleActions?.showRelocation.read(key).refreshing) {
@@ -129,6 +160,8 @@ async function titleResponse(
 			return catalog.candidates(key, url.searchParams.get('q')?.trim())
 		case 'PUT match':
 			return catalog.match(key, await readMatchId(request))
+		case 'POST auto-match':
+			return { title: await catalog.autoMatchMovie(key) }
 		case 'POST match-from-trackers':
 			return catalog.matchMovieFromTrackers(key)
 		case 'GET preferred-folder': {
@@ -157,20 +190,6 @@ function readTitles(catalog: MediaCatalog, query: URLSearchParams) {
 
 async function readMediaResponse(catalog: MediaCatalog, request: IncomingMessage, url: URL, titleActions?: MediaTitleActions) {
 	switch (`${request.method} ${url.pathname}`) {
-		case 'GET /media/tvdb/languages':
-			return { status: 200, body: await catalog.tvdbLanguages() }
-		case 'PUT /media/tvdb/language': {
-			const body = await readJsonBody(request)
-			if (
-				!body ||
-				typeof body !== 'object' ||
-				!('language' in body) ||
-				(body.language !== null && typeof body.language !== 'string')
-			) {
-				throw new MediaCatalogError(400, 'Choose a language supported by TVDB or use the default.')
-			}
-			return { status: 200, body: await catalog.setTvdbLanguage(body.language) }
-		}
 		case 'GET /media/shows/search': {
 			const query = url.searchParams.get('q')?.trim()
 			if (!query || query.length > MAX_SHOW_QUERY) {

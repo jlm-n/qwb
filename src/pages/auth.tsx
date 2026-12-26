@@ -1,10 +1,10 @@
 import { qwbFetch } from '@/api/qwbFetch'
 import { SessionCheckError } from '@/components/layout/SessionCheckError'
 import { authClient } from '@/lib/authClient'
-import { Button, Input, Spinner } from '@heroui/react'
+import { Accordion, AccordionItem, Alert, Button, Form, Image, Input, Link, Spinner } from '@heroui/react'
 import { IconFingerprint } from '@tabler/icons-react'
 import { type FormEvent, type ReactNode, useState } from 'react'
-import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { Navigate, Link as RouterLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 
 const internalPath = /^\/(?![/\\])/
 const passkeyIcon = <IconFingerprint size={18} aria-hidden={true} />
@@ -14,7 +14,16 @@ function AuthCard({ title, children }: { title: string; children: ReactNode }) {
 		<main className="grid min-h-0 flex-1 place-items-center overflow-auto p-4 sm:p-8">
 			<section className="flex w-full max-w-sm flex-col gap-5 rounded-large border border-divider bg-content1 p-6 sm:p-8">
 				<div className="flex items-center gap-3">
-					<img alt="" src={`${import.meta.env.BASE_URL}qwb-icon.png`} width={42} height={42} />
+					<Image
+						alt=""
+						src={`${import.meta.env.BASE_URL}qwb-icon.png`}
+						width={42}
+						height={42}
+						radius="none"
+						removeWrapper={true}
+						disableAnimation={true}
+						disableSkeleton={true}
+					/>
 					<h1 className="text-xl font-semibold">{title}</h1>
 				</div>
 				{children}
@@ -24,11 +33,7 @@ function AuthCard({ title, children }: { title: string; children: ReactNode }) {
 }
 
 function AuthError({ children }: { children?: string }) {
-	return children ? (
-		<p role="alert" className="text-small text-danger">
-			{children}
-		</p>
-	) : null
+	return children ? <Alert color="danger" variant="flat" hideIcon={true} description={children} /> : null
 }
 
 function useAuthAction() {
@@ -58,6 +63,7 @@ export function LoginPage() {
 	const { busy, error, run } = useAuthAction()
 	const [username, setUsername] = useState('')
 	const [password, setPassword] = useState('')
+	const [passwordOpen, setPasswordOpen] = useState(false)
 	const from = typeof state?.from === 'string' && internalPath.test(state.from) ? state.from : '/'
 	const canUsePasskeys = window.isSecureContext !== false
 
@@ -95,7 +101,7 @@ export function LoginPage() {
 		return <Navigate to={from} replace={true} />
 	}
 	const passwordForm = (
-		<form className="flex flex-col gap-3" onSubmit={signInWithPassword}>
+		<Form validationBehavior="native" className="flex flex-col items-stretch gap-3" onSubmit={signInWithPassword}>
 			<Input
 				label="Username"
 				name="username"
@@ -116,7 +122,7 @@ export function LoginPage() {
 			<Button type="submit" variant="bordered" isDisabled={busy}>
 				Sign in with password
 			</Button>
-		</form>
+		</Form>
 	)
 	return (
 		<AuthCard title="Sign in to QWB">
@@ -125,10 +131,21 @@ export function LoginPage() {
 					<Button color="primary" startContent={passkeyIcon} isDisabled={busy} onPress={() => run(signInWithPasskey)}>
 						Sign in with a passkey
 					</Button>
-					<details className="text-small">
-						<summary className="cursor-pointer text-default-600">Administrator sign-in</summary>
-						<div className="mt-3">{passwordForm}</div>
-					</details>
+					<Accordion
+						className="px-0"
+						isCompact={true}
+						disableAnimation={true}
+						keepContentMounted={true}
+						selectedKeys={passwordOpen ? ['password'] : []}
+						onSelectionChange={(keys) => setPasswordOpen(keys === 'all' || keys.has('password'))}
+						itemClasses={{ title: 'text-small text-default-600', content: 'p-0' }}
+					>
+						<AccordionItem key="password" title="Administrator sign-in">
+							<div hidden={!passwordOpen} className="pt-2">
+								{passwordForm}
+							</div>
+						</AccordionItem>
+					</Accordion>
 				</>
 			) : (
 				<>
@@ -205,7 +222,7 @@ export function EnrollPage() {
 				<AuthError>The invitation link is missing its token.</AuthError>
 			)}
 			<AuthError>{error}</AuthError>
-			<Link to="/login" className="self-center text-small text-primary hover:underline">
+			<Link as={RouterLink} to="/login" size="sm" underline="hover" className="self-center">
 				Back to sign in
 			</Link>
 		</AuthCard>
@@ -244,7 +261,7 @@ function Invitations() {
 			<h2 className="font-semibold" id="invitation-heading">
 				Invite a user
 			</h2>
-			<form className="flex flex-wrap items-center gap-2" onSubmit={createInvitation}>
+			<Form validationBehavior="native" className="flex flex-row flex-wrap items-center gap-2" onSubmit={createInvitation}>
 				<Input
 					className="min-w-36 flex-1"
 					label="Invitee username"
@@ -257,7 +274,7 @@ function Invitations() {
 				<Button type="submit" color="primary" isLoading={busy}>
 					Create invitation
 				</Button>
-			</form>
+			</Form>
 			{invitation && (
 				<>
 					<div className="flex flex-wrap items-center gap-2">

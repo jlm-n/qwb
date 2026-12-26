@@ -27,7 +27,6 @@ const providerStatus = {
 
 afterEach(() => {
 	cleanup()
-	vi.unstubAllGlobals()
 })
 
 test('opens the source actions and keeps their refresh status visible while running', async () => {
@@ -51,6 +50,7 @@ test('opens the source actions and keeps their refresh status visible while runn
 	expect(refresh).toHaveBeenCalledExactlyOnceWith('torrents')
 	rerender(<LibraryRefreshControls status={fixtureStatus} actions={{ torrents: { pending: true } }} onRefresh={refresh} />)
 	expect(source.getByText('Refreshing…')).toBeTruthy()
+	expect(content.getByRole('progressbar', { name: 'Refresh torrent state progress' }).hasAttribute('aria-valuenow')).toBe(false)
 	expect(action.getAttribute('aria-disabled')).toBe('true')
 	expect(document.activeElement).toBe(action)
 	fireEvent.click(action)
@@ -67,7 +67,13 @@ test('keeps TV show file refresh available while movie files are refreshing', as
 		...fixtureStatus,
 		refreshes: {
 			...fixtureStatus.refreshes,
-			movies: { lastRefreshedAt, running: true, stale: false, error: null },
+			movies: {
+				lastRefreshedAt,
+				running: true,
+				stale: false,
+				error: null,
+				progress: { phase: 'saving', filesFound: 12, torrentFilesChecked: 0, torrentFilesTotal: 0, filesSaved: 8, filesToSave: 12 },
+			},
 			tvshows: { lastRefreshedAt: null, running: false, stale: true, error: null },
 		},
 	}
@@ -78,6 +84,8 @@ test('keeps TV show file refresh available while movie files are refreshing', as
 	const tvshows = panel.getByRole('button', { name: 'Refresh TV show files' })
 	expect(movies.getAttribute('aria-busy')).toBe('true')
 	expect(tvshows.getAttribute('aria-busy')).toBe('false')
+	expect(panel.getByRole('progressbar', { name: 'Refresh movie files progress' }).getAttribute('aria-valuenow')).toBe('8')
+	expect(panel.queryByRole('progressbar', { name: 'Refresh TV show files progress' })).toBeNull()
 	expect(within(panel.getByRole('status', { name: 'Refresh TV show files status' })).getByText('Refresh needed')).toBeTruthy()
 	fireEvent.click(movies)
 	fireEvent.click(tvshows)
@@ -141,30 +149,8 @@ test('disables only the provider missing from server configuration', async () =>
 	expect(refresh).toHaveBeenCalledExactlyOnceWith('tmdb')
 })
 
-test('loads and saves the TVDB metadata language without triggering a refresh', async () => {
+test('keeps global provider refresh actions independent and leaves language selection to the show', async () => {
 	const refresh = vi.fn<(source: LibraryRefreshSource) => void>()
-	const languages = [
-		{ id: 'eng', name: 'English' },
-		{ id: 'fra', name: 'French' },
-	]
-	const save = vi.fn<(body: { language: string | null }) => void>()
-	let language: string | null = null
-	vi.stubGlobal(
-		'fetch',
-		vi.fn<typeof fetch>().mockImplementation((input, init) => {
-			const { pathname } = new URL(String(input))
-			if (init?.method === 'PUT') {
-				expect(pathname).toBe('/api/library/v1/media/tvdb/language')
-				const body: { language: string | null } = JSON.parse(String(init.body))
-				save(body)
-				language = body.language
-			} else {
-				expect(init?.method).toBe('GET')
-				expect(pathname).toBe('/api/library/v1/media/tvdb/languages')
-			}
-			return Promise.resolve(Response.json({ language, languages }))
-		})
-	)
 	render(
 		<LibraryRefreshControls
 			status={{ ...providerStatus, providers: { tmdb: true, tvdb: true } }}
@@ -175,29 +161,12 @@ test('loads and saves the TVDB metadata language without triggering a refresh', 
 	const trigger = screen.getByRole('button', { name: 'Library refresh' })
 	fireEvent.click(trigger)
 	const panel = within(await screen.findByRole('region', { name: 'Library refresh actions' }))
-	const select = await panel.findByRole<HTMLSelectElement>('combobox', { name: 'TVDB metadata language' })
-	const options = within(select)
-	const original = await options.findByRole<HTMLOptionElement>('option', { name: 'Original language', selected: true })
-	const french = await options.findByRole<HTMLOptionElement>('option', { name: 'French' })
-	expect(options.getByRole('option', { name: 'English' })).toBeTruthy()
-
-	fireEvent.change(select, { target: { value: french.value } })
-	await waitFor(() => {
-		expect(save).toHaveBeenCalledExactlyOnceWith({ language: 'fra' })
-		expect(select.value).toBe(french.value)
-		expect(select.disabled).toBe(false)
-	})
-	fireEvent.change(select, { target: { value: original.value } })
-	await waitFor(() => {
-		expect(save.mock.calls).toEqual([[{ language: 'fra' }], [{ language: null }]])
-		expect(select.value).toBe(original.value)
-		expect(select.disabled).toBe(false)
-	})
-	expect(refresh).not.toHaveBeenCalled()
+	expect(panel.queryByRole('combobox', { name: 'TVDB metadata language' })).toBeNull()
 	const tmdb = panel.getByRole('button', { name: 'Refresh TMDB metadata' })
 	const tvdb = panel.getByRole('button', { name: 'Refresh TVDB metadata' })
 	expect(tmdb.getAttribute('aria-busy')).toBe('true')
 	expect(tvdb.getAttribute('aria-busy')).toBe('false')
+	expect(panel.getByRole('progressbar', { name: 'Refresh TMDB metadata progress' }).hasAttribute('aria-valuenow')).toBe(false)
 	fireEvent.click(tmdb)
 	fireEvent.click(tvdb)
 	expect(refresh).toHaveBeenCalledExactlyOnceWith('tvdb')

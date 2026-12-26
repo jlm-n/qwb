@@ -10,6 +10,7 @@ import {
 	getLocalStatus,
 	getTorrentStatus,
 	indexMediaTorrentFiles,
+	movieFolderObservationKey,
 	parseEpisode,
 	parseMovieRelease,
 } from './media-matching.ts'
@@ -75,10 +76,42 @@ describe('media matching', () => {
 		])
 
 		expect(groups).toMatchObject([
-			{ title: 'Star Wars Episode IX The Rise of Skywalker', year: 2019, folder, files: [mainFeature] },
-			{ title: 'Harbor Lights', year: 2024, files: [secondFeature] },
-			{ files: [standalone] },
+			{ title: 'Star Wars Episode IX The Rise of Skywalker', year: 2019, folder, files: [mainFeature, secondFeature] },
+			{ title: 'Unsorted', files: [standalone] },
 		])
+	})
+
+	it('uses the root movie folder for its year and aliases and keeps nested videos under that folder', () => {
+		const folder = 'Aku.wa.sonzai.shinai.2023.AKA.Evil.Does.Not.Exist.1080p.BluRay'
+		const nestedFolder = 'Wrong.Movie.2003.1080p'
+		const nested = file(`${folder}/${nestedFolder}/${nestedFolder}.mkv`, { root: 'movies' })
+		const anotherCopy = file(`${folder}/Alternate cut/01.mkv`, { root: 'movies' })
+		const flat = file('Unfiled.Movie.2025.1080p.mkv', { root: 'movies' })
+		const renamed = file(`${folder}/Different.Label.1999.mkv`, { root: 'movies' })
+
+		const groups = collectMediaGroups([nested, anotherCopy, flat])
+		expect(groups).toHaveLength(1)
+		expect(groups[0]).toMatchObject({
+			key: movieFolderObservationKey(folder),
+			folder,
+			folders: [folder],
+			title: 'Aku wa sonzai shinai',
+			year: 2023,
+			knownTitles: expect.arrayContaining(['Evil Does Not Exist']),
+			files: [nested, anotherCopy],
+		})
+		expect(groups[0].legacyMovieKeys?.map((key) => JSON.parse(Buffer.from(key, 'base64url').toString('utf8')))).toContainEqual([
+			'movie',
+			`${folder}/${nestedFolder}`,
+			'wrong movie',
+			2003,
+		])
+		expect(collectMediaGroups([renamed])[0].key).toBe(groups[0].key)
+	})
+
+	it('leaves the year unknown when only a movie filename has a year', () => {
+		const movie = file('Harbor Lights/Harbor.Lights.2024.1080p.mkv', { root: 'movies' })
+		expect(collectMediaGroups([movie])).toMatchObject([{ title: 'Harbor Lights', year: null, folder: 'Harbor Lights' }])
 	})
 
 	it.each([
@@ -97,6 +130,11 @@ describe('media matching', () => {
 		['Example.Film.2024.Mandarin.UHD.2160p.mkv', 'Example Film', 2024],
 		['Example.Film.2024.Cantonese.1080p.mkv', 'Example Film', 2024],
 		['Emergency.Declaration.2021.KOREAN.1080p.mkv', 'Emergency Declaration', 2021],
+		['Can.You.Ever.Forgive.Me.2018.INTERNAL.1080p', 'Can You Ever Forgive Me', 2018],
+		['Dances.with.Wolves.1990.DC.1080p', 'Dances with Wolves', 1990],
+		['Sputnik.2020.RUSSIAN.1080p', 'Sputnik', 2020],
+		['The.Innocents.2021.NORWEGIAN.1080p', 'The Innocents', 2021],
+		['Vitalina.Varela.2019.PORTUGUESE.1080p', 'Vitalina Varela', 2019],
 		['You.Wont.Be.Alone.2022.MACEDONIAN.1080p.mkv', 'You Wont Be Alone', 2022],
 		['Monster.2023.Dual.Audio.1080p.mkv', 'Monster', 2023],
 		['Blade.Runner.2049.UHD.DV.Story.2160p.mkv', 'Blade Runner 2049 UHD DV Story', null],
@@ -116,7 +154,7 @@ describe('media matching', () => {
 	})
 
 	it('uses exact movie aliases on the release year and retains the unique same-year fallback', () => {
-		const [movie] = collectMediaGroups([file('Bodies.Bodies.Bodies.2022.ENGLISH.REPACK.1080p.mkv', { root: 'movies' })])
+		const [movie] = collectMediaGroups([file('Bodies.Bodies.Bodies.2022.ENGLISH.REPACK.1080p/main.mkv', { root: 'movies' })])
 		const exact = candidate({ title: 'Translated Title', aliases: ['Bodies, Bodies, Bodies'], year: 2022 })
 		const loose = candidate({ id: 2, title: 'Bodies', year: 2022 })
 		const remake = candidate({ id: 3, title: 'Bodies Bodies Bodies', year: 2024 })

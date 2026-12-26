@@ -102,7 +102,7 @@ In Docker or Unraid, add a path mapping for each additional mount. Read-only acc
 | `QWB_C411_TOKEN` | API key with Torznab access from C411’s integrations page. |
 | `QWB_ANIMEZ_USERNAME`, `QWB_ANIMEZ_PASSWORD`, `QWB_ANIMEZ_PID` | Username or email address, password, and 32-character PID from AnimeZ’s **Settings → Passkey (PID)**. |
 
-Choose the TVDB metadata language in QWB. Use this format to add a UNIT3D tracker of your own.
+TVDB metadata defaults to the original language. Choose a different language in the details of an individual series. Use this format to add a UNIT3D tracker of your own.
 
 ```dotenv
 QWB_UNIT3D_TRACKERS=[{"name":"Example","url":"https://tracker.example","token":"YOUR_TOKEN"}]

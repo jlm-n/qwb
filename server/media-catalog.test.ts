@@ -12,7 +12,7 @@ import type { LibraryFile, LibraryRootId, LibraryTorrentLink } from '../src/type
 import type { MediaCandidate, ProviderEpisode, TvShowHeader } from '../src/types/library-media.ts'
 import { mediaResponse } from './media-api.ts'
 import { createMediaCatalog } from './media-catalog.ts'
-import { collectMediaGroups } from './media-matching.ts'
+import { collectMediaGroups, movieFolderObservationKey } from './media-matching.ts'
 import { MediaProviderError, type createMediaProviders } from './media-providers.ts'
 import type { MovieTrackerSource } from './movie-tracker-sources.ts'
 import { createMovieWatchlist } from './movie-watchlist.ts'
@@ -34,8 +34,7 @@ const tvdbLanguages = [
 	{ id: 'eng', name: 'English' },
 	{ id: 'fra', name: 'French' },
 ]
-const tvdbLanguagePath = '/media/tvdb/language'
-const tvdbLanguagesPath = '/media/tvdb/languages'
+const tvdbLanguagePath = '/media/titles/tvdb_67/tvdb-language'
 const episodes: ProviderEpisode[] = [
 	{ id: 101, season: 1, number: 1, title: 'The Departure', airDate: '2026-12-02' },
 	{ id: 102, season: 1, number: 2, title: 'The Return', airDate: '2026-12-05' },
@@ -63,6 +62,14 @@ function file(root: LibraryRootId, path: string, torrents: LibraryTorrentLink[] 
 	}
 }
 
+function movieReleasePath(release: string) {
+	return `${release.slice(0, -4)}/${release}`
+}
+
+function oldMovieKey(folder: string, title: string, year: number | null) {
+	return Buffer.from(JSON.stringify(['movie', folder, title, year])).toString('base64url')
+}
+
 function data() {
 	const path = 'Harbor Lights (2025)/Season 1/Harbor.Lights.S01E02.mkv'
 	return {
@@ -77,7 +84,7 @@ function data() {
 }
 
 function akaInventory() {
-	return { ...data(), files: [file('movies', akaRelease)], torrentFiles: [] }
+	return { ...data(), files: [file('movies', movieReleasePath(akaRelease))], torrentFiles: [] }
 }
 
 const linkedMovieTorrent: LibraryTorrentLink = {
@@ -90,7 +97,8 @@ const linkedMovieTorrent: LibraryTorrentLink = {
 	evidence: 'path',
 }
 
-function linkedMovieInventory(path: string, torrents = [linkedMovieTorrent]) {
+function linkedMovieInventory(release: string, torrents = [linkedMovieTorrent]) {
+	const path = release.includes('/') ? release : movieReleasePath(release)
 	return {
 		files: [file('movies', path, torrents)],
 		torrentFiles: torrents.map((torrent) => ({ root: 'movies' as const, path, torrent })),
@@ -110,7 +118,7 @@ function providers() {
 		tvdb: {
 			search: vi.fn<(query: string, year?: number) => Promise<MediaCandidate[]>>().mockResolvedValue([show]),
 			title: vi.fn<(id: number, language?: string) => Promise<MediaCandidate>>().mockResolvedValue(show),
-			episodes: vi.fn<(id: number, language?: string) => Promise<ProviderEpisode[]>>().mockResolvedValue(episodes),
+			episodes: vi.fn<(id: number, language?: string, season?: number) => Promise<ProviderEpisode[]>>().mockResolvedValue(episodes),
 			languages: vi.fn<() => Promise<typeof tvdbLanguages>>().mockResolvedValue(tvdbLanguages),
 		},
 	}
@@ -142,6 +150,28 @@ function mediaRequest(catalog: ReturnType<typeof createMediaCatalog>, path: stri
 	return mediaResponse(catalog, input, new URL(path, 'http://localhost'))
 }
 
+async function reopenMovieHistory(
+	mock: ReturnType<typeof providers>,
+	matches: ReadonlyMap<string, MediaCandidate>,
+	removed: string[] = []
+) {
+	const directory = mkdtempSync(join(tmpdir(), 'qwb-movie-folder-history-'))
+	temporaryDirectories.push(directory)
+	const path = join(directory, 'library.sqlite')
+	const { database, catalog } = open(mock, path)
+	const saveMatch = database.prepare('INSERT INTO media_matches (entry_key, match_json) VALUES (?, ?)')
+	for (const [key, metadata] of matches) {
+		saveMatch.run(key, JSON.stringify({ metadata, candidates: [], episodes: [], checkedAt: Date.now() }))
+	}
+	const remove = database.prepare('INSERT INTO media_removed_shows (entry_key, show_key) VALUES (?, ?)')
+	for (const key of removed) {
+		remove.run(key, `tmdb_${matches.get(key)?.id}`)
+	}
+	await catalog.close()
+	database.close()
+	return open(mock, path)
+}
+
 afterEach(async () => {
 	await Promise.all(catalogs.splice(0).map((catalog) => catalog.close()))
 	for (const database of databases.splice(0)) {
@@ -156,6 +186,105 @@ afterEach(async () => {
 })
 
 describe('media catalog', () => {
+	it('recovers one compatible legacy match while hiding old nested, flat, and superseded movie rows', async () => {
+		const mock = providers()
+		const folder = 'Wallace and Gromit The Curse of the WereRabbit (2005)'
+		const nested = `${folder}/Wallace & Gromit The Curse of the Were-Rabbit (2005)`
+		const oldKey = oldMovieKey(nested, 'wallace and gromit the curse of the were rabbit', 2005)
+		const compatible = { ...movie, id: 105, title: 'Wallace & Gromit: The Curse of the Were-Rabbit', year: 2005 }
+		const unrelated = { ...movie, id: 106, title: 'Other Movie', year: 2024 }
+		const flat = { ...movie, id: 107, title: 'Flat Movie' }
+		const absent = { ...movie, id: 108, title: 'Past Movie', year: 2022 }
+		const sameFolderOldKey = oldMovieKey(folder, 'superseded release', 2005)
+		const { database, catalog } = await reopenMovieHistory(
+			mock,
+			new Map([
+				[oldKey, compatible],
+				[oldMovieKey(`${folder}/Other Movie (2024)`, 'other movie', 2024), unrelated],
+				[oldMovieKey('', 'flat movie', 2021), flat],
+				[movieFolderObservationKey('Past Movie (2022)'), absent],
+				[sameFolderOldKey, { ...movie, id: 109 }],
+			])
+		)
+		const files = [
+			file('movies', `${nested}/Wallace.and.Gromit.The.Curse.of.the.Were-Rabbit.2005.mkv`),
+			file('movies', `${folder}/Other Movie (2024)/Other.Movie.2024.mkv`),
+			file('movies', 'Flat.Movie.2021.mkv'),
+		]
+		catalog.update({ ...data(), files, torrentFiles: [], refreshMetadata: false })
+
+		const titles = catalog.titles('movie').titles
+		expect(titles).toHaveLength(2)
+		expect(catalog.detail(oldKey)).toMatchObject({ title: { key: 'tmdb_105', metadata: compatible }, files: files.slice(0, 2) })
+		expect(catalog.detail('tmdb_108').title).toMatchObject({ fileCount: 0, metadata: absent })
+		expect(
+			JSON.parse(
+				String(
+					database.prepare('SELECT match_json FROM media_matches WHERE entry_key = ?').get(movieFolderObservationKey(folder))
+						?.match_json
+				)
+			).metadata
+		).toMatchObject({ id: 105 })
+		expect(() => catalog.detail('tmdb_106')).toThrow('This title is no longer in the library.')
+		expect(() => catalog.detail(oldMovieKey('', 'flat movie', 2021))).toThrow('This title is no longer in the library.')
+		catalog.update({ ...data(), files: [], torrentFiles: [], refreshMetadata: false })
+		expect(
+			catalog
+				.titles('movie')
+				.titles.map(({ key }) => key)
+				.sort()
+		).toEqual(['tmdb_105', 'tmdb_108'])
+		expect(() => catalog.detail(sameFolderOldKey)).toThrow('This title is no longer in the library.')
+		expect(mock.tmdb.search).not.toHaveBeenCalled()
+		expect(mock.tmdb.title).not.toHaveBeenCalled()
+	})
+
+	it('keeps canonical matches and removals authoritative while ignoring a child removal or conflicting legacy IDs', async () => {
+		const mock = providers()
+		const splitFolder = 'The Arrival (2021)'
+		const firstCopy = `${splitFolder}/The.Arrival.2021.1080p`
+		const secondCopy = `${splitFolder}/The.Arrival.2021.2160p`
+		const childRemovalFolder = 'Another Movie (2024)'
+		const removedCopy = `${childRemovalFolder}/Another.Movie.2024.1080p`
+		const childRemoval = oldMovieKey(removedCopy, 'another movie', 2024)
+		const confirmedFolder = 'Final Movie (2020)'
+		const confirmedCopy = `${confirmedFolder}/Final.Movie.2020.1080p`
+		const rootRemovalFolder = 'Removed Movie (2024)'
+		const rootRemoval = movieFolderObservationKey(rootRemovalFolder)
+		const confirmed = { ...movie, id: 110, title: 'Final Movie', year: 2020 }
+		const { catalog } = await reopenMovieHistory(
+			mock,
+			new Map([
+				[oldMovieKey(firstCopy, 'the arrival', 2021), movie],
+				[oldMovieKey(secondCopy, 'the arrival', 2021), movieCorrection],
+				[childRemoval, { ...movie, id: 109, title: 'Another Movie', year: 2024 }],
+				[movieFolderObservationKey(confirmedFolder), confirmed],
+				[oldMovieKey(confirmedCopy, 'final movie', 2020), { ...confirmed, id: 111 }],
+				[rootRemoval, { ...movie, id: 112, title: 'Removed Movie', year: 2024 }],
+			]),
+			[childRemoval, rootRemoval]
+		)
+		const files = [
+			file('movies', `${firstCopy}/The.Arrival.2021.1080p.mkv`),
+			file('movies', `${secondCopy}/The.Arrival.2021.2160p.mkv`),
+			file('movies', `${removedCopy}/Another.Movie.2024.1080p.mkv`),
+			file('movies', `${confirmedCopy}/Final.Movie.2020.1080p.mkv`),
+			file('movies', `${rootRemovalFolder}/Removed.Movie.2024.mkv`),
+		]
+		catalog.update({ ...data(), files, torrentFiles: [], refreshMetadata: false })
+
+		expect(catalog.titles('movie').titles).toHaveLength(3)
+		expect(catalog.detail(movieFolderObservationKey(splitFolder)).title).toMatchObject({ matchStatus: 'unmatched', fileCount: 2 })
+		expect(catalog.detail(movieFolderObservationKey(childRemovalFolder)).title).toMatchObject({
+			matchStatus: 'unmatched',
+			fileCount: 1,
+		})
+		expect(catalog.detail(movieFolderObservationKey(confirmedFolder)).title).toMatchObject({ metadata: confirmed, key: 'tmdb_110' })
+		expect(() => catalog.detail(childRemoval)).toThrow('This title is no longer in the library.')
+		expect(() => catalog.detail(rootRemoval)).toThrow('This title is no longer in the library.')
+		expect(mock.tmdb.search).not.toHaveBeenCalled()
+	})
+
 	it('validates and stores the TVDB language without refreshing saved data until the next sync', async () => {
 		const mock = providers()
 		const { catalog, database } = open(mock)
@@ -165,12 +294,15 @@ describe('media catalog', () => {
 		const previousStatus = catalog.refreshStatus()
 		vi.clearAllMocks()
 
-		await expect(mediaRequest(catalog, tvdbLanguagesPath)).resolves.toEqual({
+		await expect(mediaRequest(catalog, tvdbLanguagePath)).resolves.toEqual({
 			status: 200,
 			body: { language: null, languages: tvdbLanguages },
 		})
 		await expect(mediaRequest(catalog, tvdbLanguagePath, 'PUT', { language: 12 })).resolves.toMatchObject({ status: 400 })
 		await expect(mediaRequest(catalog, tvdbLanguagePath, 'PUT', { language: 'unknown' })).resolves.toMatchObject({ status: 400 })
+		await expect(mediaRequest(catalog, tvdbLanguagePath, 'PUT', { language: 'eng', refresh: 'true' })).resolves.toMatchObject({
+			status: 400,
+		})
 		await expect(mediaRequest(catalog, tvdbLanguagePath, 'PUT', { language: 'fra' })).resolves.toEqual({
 			status: 200,
 			body: { language: 'fra' },
@@ -184,7 +316,7 @@ describe('media catalog', () => {
 		const reopened = createMediaCatalog(database, mock)
 		catalogs.push(reopened)
 		reopened.update({ ...data(), refreshMetadata: false })
-		await expect(mediaRequest(reopened, tvdbLanguagesPath)).resolves.toEqual({
+		await expect(mediaRequest(reopened, tvdbLanguagePath)).resolves.toEqual({
 			status: 200,
 			body: { language: 'fra', languages: tvdbLanguages },
 		})
@@ -204,7 +336,7 @@ describe('media catalog', () => {
 		expect(mock.tmdb.title).not.toHaveBeenCalled()
 
 		vi.clearAllMocks()
-		await expect(mediaRequest(reopened, tvdbLanguagePath, 'PUT', { language: null })).resolves.toEqual({
+		await expect(mediaRequest(reopened, tvdbLanguagePath, 'PUT', { language: null, refresh: false })).resolves.toEqual({
 			status: 200,
 			body: { language: null },
 		})
@@ -215,7 +347,38 @@ describe('media catalog', () => {
 		expect(mock.tvdb.episodes).toHaveBeenCalledExactlyOnceWith(show.id)
 	})
 
-	it.each(['automatic match', 'manual match', 'add show', 'title refresh'] as const)('uses the TVDB language for %s', async (action) => {
+	it('ignores legacy global TVDB settings and applies each show language independently', async () => {
+		const other = { ...show, id: 68, title: 'The Labyrinth', slug: 'the-labyrinth' }
+		const mock = providers()
+		mock.tvdb.search.mockImplementation(async (title) => [title === show.title ? show : other])
+		mock.tvdb.title.mockImplementation(async (id) => (id === show.id ? show : other))
+		const { catalog, database } = open(mock)
+		database.exec(
+			"CREATE TABLE media_tvdb_settings (id INTEGER PRIMARY KEY, language TEXT); INSERT INTO media_tvdb_settings VALUES (1, 'eng')"
+		)
+		await catalog.close()
+
+		const reopened = createMediaCatalog(database, mock)
+		catalogs.push(reopened)
+		const inventory = data()
+		inventory.files.push(file('tvshows', 'The Labyrinth (2025)/The.Labyrinth.S01E01.mkv'))
+		reopened.update(inventory)
+		await settle(reopened)
+		expect(mock.tvdb.title).toHaveBeenCalledWith(show.id)
+		expect(mock.tvdb.title).toHaveBeenCalledWith(other.id)
+		await expect(reopened.tvdbLanguages('tvdb_67')).resolves.toMatchObject({ language: null })
+		await expect(reopened.tvdbLanguages('tvdb_68')).resolves.toMatchObject({ language: null })
+		await reopened.setTvdbLanguage('tvdb_67', 'fra')
+		vi.clearAllMocks()
+
+		reopened.refresh(true, 'tvdb')
+		await settle(reopened)
+		expect(mock.tvdb.title.mock.calls).toEqual(expect.arrayContaining([[show.id, 'fra'], [other.id]]))
+		expect(mock.tvdb.episodes.mock.calls).toEqual(expect.arrayContaining([[show.id, 'fra'], [other.id]]))
+		await expect(reopened.tvdbLanguages('tvdb_68')).resolves.toMatchObject({ language: null })
+	})
+
+	it.each(['manual match', 'restore show', 'title refresh'] as const)('uses the TVDB language for %s', async (action) => {
 		const mock = providers()
 		const { catalog } = open(mock)
 		catalog.update({ ...data(), refreshMetadata: false })
@@ -223,15 +386,19 @@ describe('media catalog', () => {
 		const showPath = '/media/titles/tvdb_67'
 		if (action === 'title refresh') {
 			await catalog.match(titleKey, show.id)
+		} else {
+			await catalog.addShow(show.id)
 		}
 		await mediaRequest(catalog, tvdbLanguagePath, 'PUT', { language: 'fra' })
+		if (action === 'restore show') {
+			catalog.removeTitle('tvdb_67')
+		}
 		vi.clearAllMocks()
 		const translated = { ...show, title: 'Les lumières du port', aliases: [show.title] }
 		mock.tvdb.title.mockResolvedValueOnce(translated)
 		const requests = {
-			'automatic match': { path: '/media/refresh', method: 'POST', status: 202 },
 			'manual match': { path: `/media/titles/${titleKey}/match`, method: 'PUT', body: { id: show.id }, status: 200 },
-			'add show': { path: '/media/shows', method: 'POST', body: { id: show.id }, status: 200 },
+			'restore show': { path: '/media/shows', method: 'POST', body: { id: show.id }, status: 200 },
 			'title refresh': { path: `${showPath}/refresh-metadata`, method: 'POST', status: 200 },
 		} satisfies Record<typeof action, { path: string; method: string; body?: object; status: number }>
 		const request = requests[action]
@@ -240,10 +407,6 @@ describe('media catalog', () => {
 		).resolves.toMatchObject({
 			status: request.status,
 		})
-		if (action === 'automatic match') {
-			await settle(catalog)
-			expect(mock.tvdb.search).toHaveBeenCalledExactlyOnceWith(show.title, show.year)
-		}
 		expect(catalog.detail('tvdb_67').title.metadata).toMatchObject(translated)
 		expect(mock.tvdb.title).toHaveBeenCalledExactlyOnceWith(show.id, 'fra')
 		expect(mock.tvdb.episodes).toHaveBeenCalledExactlyOnceWith(show.id, 'fra')
@@ -257,6 +420,7 @@ describe('media catalog', () => {
 		})
 		mock.tvdb.languages.mockReturnValueOnce(validation)
 		const { catalog } = open(mock)
+		await catalog.addShow(show.id)
 		const earlier = mediaRequest(catalog, tvdbLanguagePath, 'PUT', { language: 'fra' })
 		try {
 			await vi.waitFor(() => expect(mock.tvdb.languages).toHaveBeenCalledTimes(1))
@@ -268,7 +432,7 @@ describe('media catalog', () => {
 			finishValidation?.(tvdbLanguages)
 		}
 		await expect(earlier).resolves.toMatchObject({ status: 409 })
-		await expect(mediaRequest(catalog, tvdbLanguagesPath)).resolves.toEqual({
+		await expect(mediaRequest(catalog, tvdbLanguagePath)).resolves.toEqual({
 			status: 200,
 			body: { language: 'eng', languages: tvdbLanguages },
 		})
@@ -303,6 +467,185 @@ describe('media catalog', () => {
 		expect(mock.tvdb.episodes).toHaveBeenLastCalledWith(show.id, 'fra')
 	})
 
+	it('refreshes only the saved TV show when the language request closes while waiting for TVDB', async () => {
+		const mock = providers()
+		const { catalog } = open(mock)
+		catalog.update(data())
+		await settle(catalog)
+		const other = { ...show, id: 68, title: 'The Labyrinth', slug: 'the-labyrinth' }
+		mock.tvdb.title.mockResolvedValueOnce(other)
+		const otherShow = await catalog.addShow(other.id)
+		const status = catalog.refreshStatus()
+		vi.clearAllMocks()
+		const translatedShow = { ...show, title: 'Les lumières du port' }
+		const translatedEpisodes = [{ ...episodes[0], title: 'Le départ' }, ...episodes.slice(1)]
+		let resolveEpisodes: ((value: ProviderEpisode[]) => void) | undefined
+		const pending = new Promise<ProviderEpisode[]>((resolve) => {
+			resolveEpisodes = resolve
+		})
+		mock.tvdb.title.mockResolvedValueOnce(translatedShow)
+		mock.tvdb.episodes.mockReturnValueOnce(pending)
+
+		const input = Object.assign(
+			Readable.from([Buffer.from(JSON.stringify({ language: 'fra', refresh: true }))], { autoDestroy: false }),
+			{ method: 'PUT' }
+		)
+		const result = mediaResponse(catalog, input as IncomingMessage, new URL(tvdbLanguagePath, 'http://localhost'))
+		try {
+			await vi.waitFor(() => expect(mock.tvdb.episodes).toHaveBeenCalledExactlyOnceWith(show.id, 'fra'))
+			input.destroy()
+			await expect(catalog.tvdbLanguages('tvdb_67')).resolves.toMatchObject({ language: 'fra' })
+		} finally {
+			resolveEpisodes?.(translatedEpisodes)
+		}
+
+		await expect(result).resolves.toEqual({ status: 200, body: { language: 'fra', refreshed: true } })
+		expect(catalog.detail('tvdb_67')).toMatchObject({
+			title: { metadata: translatedShow },
+			episodes: translatedEpisodes,
+		})
+		expect(catalog.detail('tvdb_68')).toEqual(otherShow)
+		expect(mock.tvdb.title).toHaveBeenCalledExactlyOnceWith(show.id, 'fra')
+		expect(mock.tvdb.search).not.toHaveBeenCalled()
+		expect(mock.tmdb.title).not.toHaveBeenCalled()
+		expect(catalog.refreshStatus()).toEqual(status)
+	})
+
+	it('reports a refresh failure while keeping the saved language and cached TV metadata', async () => {
+		const mock = providers()
+		const { catalog, database } = open(mock)
+		catalog.update(data())
+		await settle(catalog)
+		const previous = catalog.detail('tvdb_67')
+		mock.tvdb.title.mockResolvedValueOnce({ ...show, title: 'An unapplied title' })
+		mock.tvdb.episodes.mockRejectedValueOnce(new MediaProviderError('TVDB', 503))
+
+		await expect(mediaRequest(catalog, tvdbLanguagePath, 'PUT', { language: 'fra', refresh: true })).resolves.toEqual({
+			status: 200,
+			body: { language: 'fra', refreshed: false, refreshError: 'TVDB returned HTTP 503.' },
+		})
+		await catalog.close()
+		const reopened = createMediaCatalog(database, mock)
+		catalogs.push(reopened)
+		reopened.update({ ...data(), refreshMetadata: false })
+		await expect(reopened.tvdbLanguages('tvdb_67')).resolves.toMatchObject({ language: 'fra' })
+		expect(reopened.detail('tvdb_67')).toEqual(previous)
+	})
+
+	it('reruns a full refresh with the saved language when its in-flight request uses the old language', async () => {
+		const mock = providers()
+		const { catalog } = open(mock)
+		catalog.update(data())
+		await settle(catalog)
+		vi.clearAllMocks()
+		let resolveEarlier: ((value: ProviderEpisode[]) => void) | undefined
+		const earlier = new Promise<ProviderEpisode[]>((resolve) => {
+			resolveEarlier = resolve
+		})
+		mock.tvdb.episodes.mockReturnValueOnce(earlier)
+		const refresh = mediaRequest(catalog, '/media/titles/tvdb_67/refresh-metadata', 'POST')
+		try {
+			await vi.waitFor(() => expect(mock.tvdb.episodes).toHaveBeenCalledExactlyOnceWith(show.id))
+			const save = mediaRequest(catalog, tvdbLanguagePath, 'PUT', { language: 'fra', refresh: true })
+			await vi.waitFor(async () => expect(await catalog.tvdbLanguages('tvdb_67')).toMatchObject({ language: 'fra' }))
+			expect(mock.tvdb.episodes).toHaveBeenCalledExactlyOnceWith(show.id)
+			resolveEarlier?.(episodes)
+			await expect(refresh).resolves.toMatchObject({ status: 409 })
+			await expect(save).resolves.toEqual({ status: 200, body: { language: 'fra', refreshed: true } })
+		} finally {
+			resolveEarlier?.(episodes)
+		}
+		expect(mock.tvdb.episodes.mock.calls).toEqual([[show.id], [show.id, 'fra']])
+	})
+
+	it('refreshes only TVDB Specials and preserves the full metadata date and applied language across restart', async () => {
+		vi.useFakeTimers({ toFake: ['Date'] })
+		vi.setSystemTime(new Date('2026-12-03T08:00:00Z'))
+		const mock = providers()
+		const { catalog, database } = open(mock)
+		const special = { id: 100, season: 0, number: 1, title: 'Season Preview', airDate: '2026-12-01' }
+		const nextSeason = { id: 201, season: 2, number: 1, title: 'New Season', airDate: '2027-01-01' }
+		mock.tvdb.episodes.mockResolvedValueOnce([special, ...episodes, nextSeason])
+		catalog.update(data())
+		await settle(catalog)
+		const previous = catalog.detail('tvdb_67')
+		const previousStatus = catalog.refreshStatus('tvdb')
+		const storedIdentity = () =>
+			database
+				.prepare(
+					"SELECT json_extract(identity_json, '$.checkedAt') AS checkedAt, json_extract(identity_json, '$.tvdbLanguage') AS applied FROM media_identities WHERE identity_key = 'tvdb_67'"
+				)
+				.get()
+		const previousIdentity = storedIdentity()
+		expect(previousIdentity).toEqual({ checkedAt: expect.any(Number), applied: null })
+		await catalog.setTvdbLanguage('tvdb_67', 'fra')
+
+		vi.clearAllMocks()
+		vi.setSystemTime(new Date('2026-12-03T10:00:00Z'))
+		const updated = { ...special, id: episodes[1].id, title: 'Avant-première' }
+		mock.tvdb.episodes.mockResolvedValueOnce([updated])
+		const refreshPath = '/media/titles/tvdb_67/refresh-metadata?season=0'
+		await expect(mediaRequest(catalog, refreshPath, 'POST')).resolves.toMatchObject({ status: 200 })
+		const detail = catalog.detail('tvdb_67')
+		expect(detail.title).toEqual(previous.title)
+		expect(detail.episodes[0]).toMatchObject(updated)
+		expect(detail.episodes.slice(1)).toEqual(previous.episodes.slice(1).filter(({ id }) => id !== updated.id))
+		expect(detail.episodes.filter(({ id }) => id === updated.id)).toHaveLength(1)
+		expect(mock.tvdb.episodes).toHaveBeenCalledExactlyOnceWith(show.id, 'fra', 0)
+		expect(mock.tvdb.title).not.toHaveBeenCalled()
+		expect(mock.tvdb.search).not.toHaveBeenCalled()
+		expect(storedIdentity()).toEqual(previousIdentity)
+		expect(catalog.refreshStatus('tvdb')).toEqual(previousStatus)
+
+		mock.tvdb.episodes.mockRejectedValueOnce(new MediaProviderError('TVDB', 503))
+		await expect(mediaRequest(catalog, refreshPath, 'POST')).resolves.toMatchObject({ status: 502 })
+		mock.tvdb.episodes.mockResolvedValueOnce([nextSeason])
+		await expect(mediaRequest(catalog, refreshPath, 'POST')).resolves.toMatchObject({ status: 502 })
+		await expect(mediaRequest(catalog, '/media/titles/tmdb_21/refresh-metadata?season=1', 'POST')).resolves.toMatchObject({
+			status: 400,
+		})
+		expect(catalog.detail('tvdb_67')).toEqual(detail)
+
+		await catalog.close()
+		const reopened = createMediaCatalog(database, mock)
+		catalogs.push(reopened)
+		reopened.update({ ...data(), refreshMetadata: false })
+		expect(reopened.detail('tvdb_67')).toEqual(detail)
+		expect(storedIdentity()).toEqual(previousIdentity)
+		await expect(reopened.tvdbLanguages('tvdb_67')).resolves.toMatchObject({ language: 'fra' })
+	})
+
+	it('coalesces duplicate season requests and serializes season and full refreshes of the same show', async () => {
+		const mock = providers()
+		const { catalog } = open(mock)
+		catalog.update(data())
+		await settle(catalog)
+		vi.clearAllMocks()
+		const lastSeason = { id: 201, season: 2, number: 1, title: 'Finale', airDate: '2027-01-01' }
+		const lastSeasonRevised = { ...lastSeason, title: 'Finale Revised' }
+		let resolveEarlier: ((value: ProviderEpisode[]) => void) | undefined
+		const earlier = new Promise<ProviderEpisode[]>((resolve) => {
+			resolveEarlier = resolve
+		})
+		mock.tvdb.episodes.mockReturnValueOnce(earlier)
+		mock.tvdb.episodes.mockResolvedValueOnce([...episodes, lastSeason])
+		mock.tvdb.episodes.mockResolvedValueOnce([lastSeasonRevised])
+		const first = catalog.refreshTitleMetadata('tvdb_67', 1)
+		const full = catalog.refreshTitleMetadata('tvdb_67')
+		const last = catalog.refreshTitleMetadata('tvdb_67', 2)
+		try {
+			expect(catalog.refreshTitleMetadata('tvdb_67', 1)).toBe(first)
+			expect(catalog.refreshTitleMetadata('tvdb_67', 2)).toBe(last)
+			expect(mock.tvdb.episodes).toHaveBeenCalledExactlyOnceWith(show.id, undefined, 1)
+			expect(mock.tvdb.title).not.toHaveBeenCalled()
+		} finally {
+			resolveEarlier?.(episodes)
+		}
+		await Promise.all([first, full, last])
+		expect(mock.tvdb.episodes.mock.calls).toEqual([[show.id, undefined, 1], [show.id], [show.id, undefined, 2]])
+		expect(catalog.detail('tvdb_67').episodes).toMatchObject([...episodes, lastSeasonRevised])
+	})
+
 	it('fetches a show header only when requested, shares simultaneous lookups, and restores it from the database', async () => {
 		const directory = mkdtempSync(join(tmpdir(), 'qwb-show-header-'))
 		temporaryDirectories.push(directory)
@@ -311,7 +654,11 @@ describe('media catalog', () => {
 		const fetchHeader = vi.fn<(id: number) => Promise<TvShowHeader>>().mockResolvedValue(showHeader)
 		const { catalog, database } = open({ ...mock, tvdb: { ...mock.tvdb, showHeader: fetchHeader } }, path)
 		await catalog.addShow(show.id)
-		await mediaRequest(catalog, '/media/titles?kind=show')
+		await expect(mediaRequest(catalog, '/media/titles?kind=show')).resolves.toMatchObject({
+			status: 200,
+			body: { titles: [{ showStatus: 'unknown' }] },
+		})
+		expect(catalog.titles('show').titles[0]).not.toHaveProperty('showStatusStale')
 		await mediaRequest(catalog, '/media/titles/tvdb_67')
 		expect(fetchHeader).not.toHaveBeenCalled()
 
@@ -321,13 +668,87 @@ describe('media catalog', () => {
 			result,
 		])
 		await expect(mediaRequest(catalog, showHeaderPath)).resolves.toEqual(result)
+		expect(catalog.titles('show').titles).toMatchObject([{ showStatus: 'ended' }])
 		expect(fetchHeader).toHaveBeenCalledExactlyOnceWith(show.id)
 
 		await catalog.close()
 		database.close()
 		const { catalog: reopened } = open({ tmdb: undefined, tvdb: undefined }, path)
 		reopened.update({ ...data(), refreshMetadata: false })
+		expect(reopened.titles('show').titles.find(({ key }) => key === 'tvdb_67')).toMatchObject({ showStatus: 'ended' })
 		await expect(mediaRequest(reopened, showHeaderPath)).resolves.toEqual(result)
+	})
+
+	it('uses the latest TVDB series status captured by matching, detail lookup and metadata sync', async () => {
+		vi.useFakeTimers({ toFake: ['Date'] })
+		vi.setSystemTime(new Date('2026-12-04T08:00:00Z'))
+		const mock = providers()
+		const fetchHeader = vi.fn<(id: number) => Promise<TvShowHeader>>().mockResolvedValue(showHeader)
+		const { catalog, database } = open({ ...mock, tvdb: { ...mock.tvdb, showHeader: fetchHeader } })
+		const inventory = { ...data(), refreshMetadata: false }
+		catalog.update(inventory)
+		const [unmatched] = catalog.titles('show').titles
+		expect(unmatched).not.toHaveProperty('showStatus')
+		mock.tvdb.title.mockResolvedValueOnce({ ...show, showStatus: 'continuing' })
+		await catalog.match(unmatched.key, show.id)
+		expect(catalog.titles('show').titles).toMatchObject([{ showStatus: 'continuing' }])
+		expect(fetchHeader).not.toHaveBeenCalled()
+
+		vi.setSystemTime(new Date('2026-12-04T08:05:00Z'))
+		await mediaRequest(catalog, showHeaderPath)
+		expect(catalog.titles('show').titles).toMatchObject([{ showStatus: 'ended' }])
+		expect(fetchHeader).toHaveBeenCalledExactlyOnceWith(show.id)
+
+		vi.setSystemTime(new Date('2026-12-04T08:10:00Z'))
+		mock.tvdb.title.mockResolvedValueOnce({ ...show, showStatus: 'upcoming' })
+		catalog.refresh(true, 'tvdb')
+		await settle(catalog)
+		expect(catalog.titles('show').titles).toMatchObject([{ showStatus: 'upcoming' }])
+		expect(fetchHeader).toHaveBeenCalledExactlyOnceWith(show.id)
+
+		vi.setSystemTime(new Date('2026-12-04T12:00:00Z'))
+		mock.tvdb.title.mockRejectedValueOnce(new MediaProviderError('TVDB', 503))
+		catalog.refresh(true, 'tvdb')
+		await settle(catalog)
+		expect(catalog.titles('show').titles).toMatchObject([{ showStatus: 'upcoming' }])
+		await catalog.close()
+
+		const reopened = createMediaCatalog(database, { tmdb: undefined, tvdb: undefined })
+		catalogs.push(reopened)
+		reopened.update(inventory)
+		expect(reopened.titles('show').titles).toMatchObject([{ showStatus: 'upcoming' }])
+	})
+
+	it.each([
+		{ tvdbInterval: 60 * 60 * 1000, titleTtlHours: 1 },
+		{ tvdbInterval: 0, titleTtlHours: 6 },
+	])('ages the winning TVDB status using its own cache interval ($tvdbInterval)', async ({ tvdbInterval, titleTtlHours }) => {
+		vi.useFakeTimers({ toFake: ['Date'] })
+		const start = Date.parse('2026-12-04T08:00:00Z')
+		vi.setSystemTime(start)
+		const hour = 60 * 60 * 1000
+		const mock = providers()
+		mock.tvdb.title.mockResolvedValueOnce({ ...show, showStatus: 'continuing' })
+		const fetchHeader = vi.fn<(id: number) => Promise<TvShowHeader>>().mockResolvedValue(showHeader)
+		const { catalog } = open({ ...mock, tvdb: { ...mock.tvdb, showHeader: fetchHeader } }, ':memory:', undefined, {
+			tvdb: tvdbInterval,
+		})
+		await catalog.addShow(show.id)
+		const headerCheckedAt = start + titleTtlHours * hour
+
+		vi.setSystemTime(headerCheckedAt - 1)
+		expect(catalog.titles('show').titles).toMatchObject([{ showStatus: 'continuing', showStatusStale: false }])
+		vi.setSystemTime(headerCheckedAt)
+		expect(catalog.titles('show').titles).toMatchObject([{ showStatus: 'continuing', showStatusStale: true }])
+		expect(fetchHeader).not.toHaveBeenCalled()
+
+		await mediaRequest(catalog, showHeaderPath)
+		vi.setSystemTime(headerCheckedAt + 6 * hour - 1)
+		expect(catalog.titles('show').titles).toMatchObject([{ showStatus: 'ended', showStatusStale: false }])
+		vi.setSystemTime(headerCheckedAt + 6 * hour)
+		expect(catalog.titles('show').titles).toMatchObject([{ showStatus: 'ended', showStatusStale: true }])
+		expect(fetchHeader).toHaveBeenCalledExactlyOnceWith(show.id)
+		expect(mock.tvdb.title).toHaveBeenCalledExactlyOnceWith(show.id)
 	})
 
 	it('suppresses repeat lookups after a TVDB failure and retains cached show artwork', async () => {
@@ -391,6 +812,7 @@ describe('media catalog', () => {
 		const french = { ...show, title: 'En thérapie (FR)', year: 2021, slug: 'en-therapie-fr' }
 		const mock = providers()
 		mock.tvdb.search.mockResolvedValue([{ ...show, id: 69, title: 'En thérapie', year: 2012 }, french])
+		mock.tvdb.title.mockResolvedValue(french)
 		const { catalog } = open(mock)
 		const folder = 'En Therapie'
 		const local = file('tvshows', `${folder}/Season 1/En.Therapie.2021.S01.E01.VOF.1080p.Bluray.Remux.AVC.DTS-HD.MA.5.1-FtLi.mkv`)
@@ -520,7 +942,7 @@ describe('media catalog', () => {
 		const inventory = data()
 		catalog.update({
 			...inventory,
-			files: ['First', 'Second', 'Third'].map((title) => file('movies', `${title}.mkv`)),
+			files: ['First', 'Second', 'Third'].map((title) => file('movies', `${title}/${title}.mkv`)),
 			refreshMetadata: false,
 		})
 
@@ -720,6 +1142,86 @@ describe('media catalog', () => {
 		expect(mock.tmdb.search).not.toHaveBeenCalled()
 	})
 
+	it('auto-matches only the selected indexed movie and skips provider calls after it is matched', async () => {
+		const mock = providers()
+		const { catalog } = open(mock)
+		const inventory = data()
+		inventory.files.push(file('movies', 'Another Movie (2024)/Another.Movie.2024.1080p.mkv'))
+		catalog.update({ ...inventory, refreshMetadata: false })
+		const movies = catalog.titles('movie').titles
+		const local = movies.find(({ title }) => title === movie.title)
+		const other = movies.find(({ title }) => title === 'Another Movie')
+		const [show] = catalog.titles('show').titles
+		if (!(local && other && show)) {
+			throw new Error('Missing media fixture')
+		}
+		const route = `/media/titles/${local.key}/auto-match`
+
+		await expect(mediaRequest(catalog, route)).resolves.toMatchObject({ status: 405 })
+		await expect(mediaRequest(catalog, `/media/titles/${show.key}/auto-match`, 'POST')).resolves.toMatchObject({ status: 400 })
+		expect(mock.tmdb.search).not.toHaveBeenCalled()
+		expect(mock.tvdb.search).not.toHaveBeenCalled()
+
+		await expect(mediaRequest(catalog, route, 'POST')).resolves.toMatchObject({
+			status: 200,
+			body: { title: { key: `tmdb_${movie.id}`, metadata: movie, matchStatus: 'matched' } },
+		})
+		expect(mock.tmdb.search).toHaveBeenCalledExactlyOnceWith(movie.title, movie.year)
+		expect(catalog.detail(other.key).title).toMatchObject({ metadata: null, matchStatus: 'unmatched' })
+		mock.tmdb.search.mockClear()
+
+		await expect(mediaRequest(catalog, `/media/titles/tmdb_${movie.id}/auto-match`, 'POST')).resolves.toMatchObject({
+			status: 200,
+			body: { title: { metadata: movie, matchStatus: 'matched' } },
+		})
+		expect(mock.tmdb.search).not.toHaveBeenCalled()
+		expect(mock.tmdb.title).not.toHaveBeenCalled()
+	})
+
+	it('uses a linked tracker TMDB ID when matching a rescanned movie', async () => {
+		const mock = providers()
+		const lookup = vi.fn<(source: MovieTrackerSource) => Promise<number | undefined>>().mockResolvedValue(movieCorrection.id)
+		const { catalog } = open(mock, ':memory:', lookup)
+		const folder = 'The Arrival'
+		const inventory = { ...linkedMovieInventory(`${folder}/The.Arrival.1080p.mkv`), refreshMetadata: false }
+		catalog.update(inventory)
+		const [local] = catalog.titles('movie').titles
+		const before = catalog.detail(local.key)
+		catalog.update(inventory)
+
+		await expect(catalog.matchRescannedTitle(before, [folder])).resolves.toMatchObject({
+			key: `tmdb_${movieCorrection.id}`,
+			matchStatus: 'matched',
+			metadata: movieCorrection,
+		})
+		expect(lookup).toHaveBeenCalledTimes(1)
+		expect(mock.tmdb.title).toHaveBeenCalledExactlyOnceWith(movieCorrection.id)
+		expect(mock.tmdb.search).not.toHaveBeenCalled()
+	})
+
+	it.each(['movie', 'show'] as const)('does not publish an in-flight rescan match if the %s observation changes', async (kind) => {
+		const mock = providers()
+		const selected = kind === 'movie' ? movie : show
+		const provider = kind === 'movie' ? mock.tmdb : mock.tvdb
+		let finishSearch: (movies: MediaCandidate[]) => void = () => undefined
+		const pendingSearch = new Promise<MediaCandidate[]>((resolve) => {
+			finishSearch = resolve
+		})
+		provider.search.mockReturnValueOnce(pendingSearch)
+		const { catalog } = open(mock)
+		const inventory = { ...data(), refreshMetadata: false }
+		catalog.update(inventory)
+		const [{ key, folder }] = catalog.titles(kind).titles
+		const request = catalog.matchRescannedTitle(catalog.detail(key), [folder])
+
+		await expect(catalog.match(key, selected.id)).rejects.toMatchObject({ status: 409 })
+		catalog.update(inventory)
+		finishSearch([selected])
+		await expect(request).rejects.toMatchObject({ status: 409 })
+		expect(catalog.detail(key).title.metadata).toBeNull()
+		await expect(catalog.matchRescannedTitle(catalog.detail(key), [folder])).resolves.toMatchObject({ metadata: selected })
+	})
+
 	it('keeps disagreeing TMDB IDs from linked trackers in review across a catalog restart', async () => {
 		const directory = mkdtempSync(join(tmpdir(), 'qwb-media-catalog-'))
 		temporaryDirectories.push(directory)
@@ -835,7 +1337,7 @@ describe('media catalog', () => {
 		const remake = { ...exact, id: 3, year: 2021 }
 		mock.tmdb.search.mockResolvedValue([loose, remake, exact])
 		const { catalog } = open(mock)
-		const inventory = { ...akaInventory(), files: [file('movies', 'Bodies.Bodies.Bodies.2022.ENGLISH.1080p.mkv')] }
+		const inventory = { ...akaInventory(), files: [file('movies', movieReleasePath('Bodies.Bodies.Bodies.2022.ENGLISH.1080p.mkv'))] }
 
 		catalog.update(inventory)
 		await settle(catalog)
@@ -883,7 +1385,7 @@ describe('media catalog', () => {
 	it('explains the missing release year only after searching TMDB', async () => {
 		const mock = providers()
 		const { catalog } = open(mock)
-		const inventory = { ...akaInventory(), files: [file('movies', 'The.Arrival.1080p.mkv')] }
+		const inventory = { ...akaInventory(), files: [file('movies', movieReleasePath('The.Arrival.1080p.mkv'))] }
 
 		catalog.update({ ...inventory, refreshMetadata: false })
 		expect(catalog.titles('movie').titles).toMatchObject([{ matchStatus: 'unmatched', matchReview: undefined }])
@@ -930,7 +1432,7 @@ describe('media catalog', () => {
 		const { database, catalog } = open(mock, path)
 		const inventory = {
 			...akaInventory(),
-			files: [file('movies', 'Arrival.Remastered.2021.1080p.mkv'), file('movies', akaRelease)],
+			files: [file('movies', movieReleasePath('Arrival.Remastered.2021.1080p.mkv')), file('movies', movieReleasePath(akaRelease))],
 		}
 		const [{ key }, { key: cappedKey }] = collectMediaGroups(inventory.files)
 		const insert = database.prepare('INSERT INTO media_matches (entry_key, match_json) VALUES (?, ?)')
@@ -966,7 +1468,7 @@ describe('media catalog', () => {
 		const path = join(directory, 'library.sqlite')
 		const mock = providers()
 		const { database, catalog } = open(mock, path)
-		const inventory = { ...akaInventory(), files: [file('movies', 'The.Arrival.2021.KOREAN.1080p.mkv')] }
+		const inventory = { ...akaInventory(), files: [file('movies', movieReleasePath('The.Arrival.2021.KOREAN.1080p.mkv'))] }
 		const [{ key }] = collectMediaGroups(inventory.files)
 		const matchReview = { reason: 'language-conflict' }
 		database.prepare('INSERT INTO media_matches (entry_key, match_json) VALUES (?, ?)').run(
@@ -1023,9 +1525,9 @@ describe('media catalog', () => {
 		const path = join(directory, 'library.sqlite')
 		const mock = providers()
 		const { catalog, database } = open(mock, path)
-		const legacyKey = Buffer.from(JSON.stringify(['movie', '', legacyTitle, null])).toString('base64url')
+		const legacyKey = oldMovieKey(release.slice(0, -4), legacyTitle, null)
 		const saved = { ...movieCorrection, posterUrl: null }
-		const inventory = { ...akaInventory(), files: [file('movies', release)] }
+		const inventory = { ...akaInventory(), files: [file('movies', movieReleasePath(release))] }
 		database
 			.prepare('INSERT INTO media_matches (entry_key, match_json) VALUES (?, ?)')
 			.run(legacyKey, JSON.stringify({ metadata: saved, candidates: [], episodes: [], checkedAt: Date.now() }))
@@ -1041,7 +1543,7 @@ describe('media catalog', () => {
 		expect(mock.tmdb.search).not.toHaveBeenCalled()
 	})
 
-	it('counts confirmed missing episodes in regular seasons strictly before the requested day', async () => {
+	it('counts past missing episodes and finds the next regular air date on or after the requested day', async () => {
 		const mock = providers()
 		mock.tvdb.episodes.mockResolvedValue([
 			...episodes,
@@ -1049,28 +1551,46 @@ describe('media catalog', () => {
 			{ id: 104, season: 1, number: 4, title: 'Airs today', airDate: '2026-12-03' },
 			{ id: 105, season: 1, number: 5, title: 'Partial file', airDate: '2026-12-01' },
 			{ id: 201, season: 2, number: 1, title: 'Missing file', airDate: '2026-12-02' },
+			{ id: 106, season: 0, number: 2, title: 'Upcoming special', airDate: '2026-12-04' },
 		])
 		const inventory = data()
-		inventory.files.push({
+		inventory.files.push(file('tvshows', 'Harbor Lights (2025)/Season 1/Harbor.Lights.S01E04.mkv'), {
 			...file('tvshows', 'Harbor Lights (2025)/Season 1/Harbor.Lights.S01E05.mkv'),
 			incompleteEvidence: true,
 		})
 		const { catalog } = open(mock)
 		catalog.update(inventory)
-		expect(catalog.titles('show', '2026-12-03').titles[0]).not.toHaveProperty('episodeCount')
+		const [unmatched] = catalog.titles('show', '2026-12-03').titles
+		expect(unmatched).not.toHaveProperty('episodeCount')
+		expect(unmatched).not.toHaveProperty('nextAirDate')
 		await settle(catalog)
+		vi.clearAllMocks()
 
 		const response = await mediaResponse(
 			catalog,
 			{ method: 'GET' } as IncomingMessage,
 			new URL('http://localhost/media/titles?kind=show&today=2026-12-03')
 		)
-		expect(response).toMatchObject({ status: 200, body: { titles: [{ episodeCount: 7, missingEpisodeCount: 1 }] } })
-		expect(catalog.titles('show', '2026-12-06').titles[0]).toMatchObject({ episodeCount: 7, missingEpisodeCount: 3 })
+		expect(response).toMatchObject({
+			status: 200,
+			body: { titles: [{ episodeCount: 8, missingEpisodeCount: 1, nextAirDate: '2026-12-03' }] },
+		})
+		expect(catalog.titles('show', '2026-12-04').titles[0]).toMatchObject({ nextAirDate: '2026-12-05' })
+		expect(catalog.titles('show', '2026-12-06').titles[0]).toMatchObject({
+			episodeCount: 8,
+			missingEpisodeCount: 2,
+			nextAirDate: null,
+		})
 		expect(catalog.titles('movie').titles[0]).not.toHaveProperty('episodeCount')
+		expect(catalog.titles('movie').titles[0]).not.toHaveProperty('nextAirDate')
 
 		catalog.update({ ...inventory, readyRoots: new Set(['movies']), refreshMetadata: false })
-		expect(catalog.titles('show', '2026-12-06').titles[0]).toMatchObject({ episodeCount: 7, missingEpisodeCount: 0 })
+		expect(catalog.titles('show', '2026-12-04').titles[0]).toMatchObject({
+			episodeCount: 8,
+			missingEpisodeCount: 0,
+			nextAirDate: '2026-12-05',
+		})
+		expect(mock.tvdb.episodes).not.toHaveBeenCalled()
 	})
 
 	it('preserves a manual TMDB correction across a SQLite reopen and the cache window', async () => {

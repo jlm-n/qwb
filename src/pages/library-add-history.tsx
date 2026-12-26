@@ -34,13 +34,21 @@ const columns: MediaColumn<TorrentAddJob>[] = [
 		key: 'name',
 		label: 'Torrent',
 		rowHeader: true,
+		compact: { span: 'full' },
 		sort: (row) => row.name,
 		cell: (row) => <span className="break-all font-medium">{row.name}</span>,
 	},
-	{ key: 'kind', label: 'Source', sort: (row) => kindLabel[row.kind], cell: (row) => kindLabel[row.kind] },
+	{
+		key: 'kind',
+		label: 'Source',
+		compact: { span: 'half', showLabel: true },
+		sort: (row) => kindLabel[row.kind],
+		cell: (row) => kindLabel[row.kind],
+	},
 	{
 		key: 'status',
 		label: 'Status',
+		compact: { span: 'full' },
 		sort: (row) => status[row.state].label,
 		cell: (row) => (
 			<div className="grid gap-1">
@@ -54,12 +62,14 @@ const columns: MediaColumn<TorrentAddJob>[] = [
 	{
 		key: 'path',
 		label: 'Save path',
+		compact: { span: 'full', showLabel: true },
 		sort: (row) => row.savePath,
 		cell: (row) => <span className="break-all font-mono text-tiny">{row.savePath}</span>,
 	},
 	{
 		key: 'date',
 		label: 'Updated',
+		compact: { span: 'half', showLabel: true },
 		sort: (row) => row.updatedAt,
 		cell: (row) => (row.updatedAt ? <time dateTime={row.updatedAt}>{new Date(row.updatedAt).toLocaleString()}</time> : '—'),
 	},
@@ -112,16 +122,17 @@ export function LibraryAddHistoryPage() {
 		},
 	]
 	return (
-		<LibraryTablePage label="Add history">
+		<LibraryTablePage label="Add history" title="Add history">
 			<MediaError message={list.error ?? action.error} />
 			<MediaTable
 				fillViewport={true}
+				fillColumn="name"
+				compactCards={true}
 				tableId="add-history"
 				label="Torrent add history"
 				columns={historyColumns}
 				rows={rows ?? []}
 				rowKey={(row) => row.id}
-				pageSearch={true}
 				searchLabel={selectedJob ? undefined : 'Search add history'}
 				searchFields={selectedJob ? undefined : historySearchFields}
 				initialSort={{ column: 'date', direction: 'descending' }}

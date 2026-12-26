@@ -86,6 +86,35 @@ describe('MCP library tools', () => {
 		expect(library).toHaveBeenCalledExactlyOnceWith(path, { method: 'POST' })
 	})
 
+	it('routes TVDB language reads and writes to the selected show', async () => {
+		const settings = { language: null, languages: [{ id: 'fra', name: 'French' }] }
+		library.mockResolvedValueOnce(settings).mockResolvedValueOnce({ language: 'fra' })
+		const read = await client.callTool({ name: 'qwb_get_tvdb_languages', arguments: { key: title.key } })
+		const saved = await client.callTool({ name: 'qwb_set_tvdb_language', arguments: { key: title.key, language: 'fra' } })
+		expect(read.structuredContent).toEqual(settings)
+		expect(saved.structuredContent).toEqual({ language: 'fra' })
+		expect(library.mock.calls).toEqual([
+			['/media/titles/tvdb_7/tvdb-language'],
+			['/media/titles/tvdb_7/tvdb-language', { method: 'PUT', body: { language: 'fra' } }],
+		])
+	})
+
+	it('scopes a metadata refresh to Specials and rejects a season on a filesystem refresh', async () => {
+		const invalid = await client.callTool({
+			name: 'qwb_refresh_media_title',
+			arguments: { key: title.key, source: 'filesystem', season: 0 },
+		})
+		expect(invalid.isError).toBe(true)
+		expect(library).not.toHaveBeenCalled()
+		library.mockResolvedValueOnce({ title, files: [], episodes: [] })
+		const refresh = await client.callTool({
+			name: 'qwb_refresh_media_title',
+			arguments: { key: title.key, source: 'metadata', season: 0 },
+		})
+		expect(refresh.structuredContent).toMatchObject({ title })
+		expect(library).toHaveBeenCalledExactlyOnceWith('/media/titles/tvdb_7/refresh-metadata', { method: 'POST', query: { season: 0 } })
+	})
+
 	it('filters full movie and show lists before returning a bounded page', async () => {
 		const review = {
 			...title,

@@ -1,7 +1,7 @@
-import type { QBittorrentPreferences } from '@/types/QBittorrentPreferences'
-import type { RefObject } from 'react'
 import { useGetPreferences } from '@/api/useGetPreferences'
-import { Spinner, Tab, Tabs } from '@heroui/react'
+import type { QBittorrentPreferences } from '@/types/QBittorrentPreferences'
+import { Form, Spinner, Tab, Tabs } from '@heroui/react'
+import type { RefObject } from 'react'
 import { memo, useCallback, useEffect, useState } from 'react'
 import { AdvancedSettingsSection } from './AdvancedSettingsSection.tsx'
 import { BehaviorSettingsSection } from './BehaviorSettingsSection.tsx'
@@ -38,7 +38,7 @@ export const ServerSettingsForm = memo(({ formRef }: { formRef: RefObject<HTMLFo
 	}
 
 	return (
-		<form ref={formRef}>
+		<Form ref={formRef} validationBehavior="native" className="block">
 			<Tabs destroyInactiveTabPanel={false} classNames={{ base: 'w-full', panel: 'flex flex-col gap-3' }}>
 				<Tab title="Behavior">
 					<BehaviorSettingsSection {...serverPreferencesState} />
@@ -65,6 +65,6 @@ export const ServerSettingsForm = memo(({ formRef }: { formRef: RefObject<HTMLFo
 					<AdvancedSettingsSection {...serverPreferencesState} />
 				</Tab>
 			</Tabs>
-		</form>
+		</Form>
 	)
 })

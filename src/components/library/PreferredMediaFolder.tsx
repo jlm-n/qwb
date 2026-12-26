@@ -1,6 +1,23 @@
 import { mediaErrorMessage, requestLibraryMedia, useLibraryMedia, useLibraryMediaAction } from '@/api/libraryMedia'
 import type { MediaTitle, MediaTitleDetail, ShowRelocationPreview, ShowRelocationProgress } from '@/types/library-media'
-import { Button, Checkbox, Input, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Progress } from '@heroui/react'
+import {
+	Button,
+	Checkbox,
+	Form,
+	Input,
+	Modal,
+	ModalBody,
+	ModalContent,
+	ModalFooter,
+	ModalHeader,
+	Progress,
+	Table,
+	TableBody,
+	TableCell,
+	TableColumn,
+	TableHeader,
+	TableRow,
+} from '@heroui/react'
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react'
 import { MediaError } from './mediaStatus.tsx'
 
@@ -56,6 +73,10 @@ function useRelocationPreview(endpoint: string, folder: string | false) {
 	}
 }
 
+// HeroUI gives cells interactive grid roles by default. This preview is read-only.
+const relocationRowHeader = { as: 'th', role: 'rowheader', scope: 'row' } as const
+const relocationPathCell = { role: 'cell' } as const
+
 function RelocationPreview({ torrents }: Pick<ShowRelocationPreview, 'torrents'>) {
 	if (torrents.length === 0) {
 		return <p className="text-default-600">No linked torrents to relocate.</p>
@@ -64,52 +85,50 @@ function RelocationPreview({ torrents }: Pick<ShowRelocationPreview, 'torrents'>
 	return (
 		<div className="flex flex-col gap-2">
 			<p className="font-medium">{moveCount === 1 ? '1 torrent will be moved.' : `${moveCount} torrents will be moved.`}</p>
-			<table
+			<Table
+				// biome-ignore lint/a11y/useSemanticElements: HeroUI defaults to an interactive grid. The relocation preview is read-only.
+				role="table"
 				aria-label="Torrent relocation preview"
-				className="w-full table-fixed border-separate border-spacing-0 rounded-medium border border-divider text-left max-sm:block"
+				removeWrapper={true}
+				isKeyboardNavigationDisabled={true}
+				classNames={{
+					table: 'w-full table-fixed rounded-medium border border-divider text-left max-sm:block',
+					thead: 'max-sm:sr-only',
+					tbody: 'max-sm:block',
+					tr: 'max-sm:grid max-sm:gap-2 max-sm:border-b max-sm:border-divider max-sm:px-3 max-sm:py-2 max-sm:last:border-b-0',
+					td: 'align-top [overflow-wrap:anywhere] max-sm:p-0 sm:border-t sm:border-divider',
+				}}
 			>
-				<thead className="bg-default-100 max-sm:sr-only">
-					<tr>
-						<th scope="col" className="w-2/5 px-3 py-2">
-							Torrent
-						</th>
-						<th scope="col" className="px-3 py-2">
-							Current save path
-						</th>
-						<th scope="col" className="px-3 py-2">
-							New save path
-						</th>
-					</tr>
-				</thead>
-				<tbody className="max-sm:block">
-					{torrents.map(({ hash, name, currentPath, newPath, state, reason }) => (
-						<tr
-							key={hash}
-							className="max-sm:grid max-sm:gap-2 max-sm:border-b max-sm:border-divider max-sm:px-3 max-sm:py-2 max-sm:last:border-b-0"
-						>
-							<th
-								scope="row"
-								className="text-left font-medium align-top [overflow-wrap:anywhere] sm:border-t sm:border-divider sm:px-3 sm:py-2"
-							>
+				<TableHeader>
+					<TableColumn className="w-2/5" isRowHeader={true}>
+						Torrent
+					</TableColumn>
+					<TableColumn>Current save path</TableColumn>
+					<TableColumn>New save path</TableColumn>
+				</TableHeader>
+				<TableBody items={torrents}>
+					{({ hash, name, currentPath, newPath, state, reason }) => (
+						<TableRow key={hash}>
+							<TableCell {...relocationRowHeader} className="text-left font-medium">
 								{name}
 								{reason && <p className={state === 'blocked' ? 'text-warning-700' : 'text-default-600'}>{reason}</p>}
-							</th>
-							<td className="align-top [overflow-wrap:anywhere] sm:border-t sm:border-divider sm:px-3 sm:py-2">
+							</TableCell>
+							<TableCell {...relocationPathCell}>
 								<span aria-hidden="true" className="block text-tiny text-default-600 sm:hidden">
 									Current save path
 								</span>
 								{currentPath ?? '—'}
-							</td>
-							<td className="align-top [overflow-wrap:anywhere] sm:border-t sm:border-divider sm:px-3 sm:py-2">
+							</TableCell>
+							<TableCell {...relocationPathCell}>
 								<span aria-hidden="true" className="block text-tiny text-default-600 sm:hidden">
 									New save path
 								</span>
 								{newPath ?? '—'}
-							</td>
-						</tr>
-					))}
-				</tbody>
-			</table>
+							</TableCell>
+						</TableRow>
+					)}
+				</TableBody>
+			</Table>
 		</div>
 	)
 }
@@ -295,7 +314,7 @@ export function PreferredMediaFolder({
 			<ModalContent>
 				<ModalHeader>Download folder</ModalHeader>
 				<ModalBody className="text-small">
-					<form id={formId} className="flex flex-col gap-3" onSubmit={submit}>
+					<Form id={formId} className="items-stretch gap-3" onSubmit={submit}>
 						<SavePathInput
 							folders={folders}
 							root={root}
@@ -317,7 +336,7 @@ export function PreferredMediaFolder({
 						>
 							Relocate linked torrents
 						</Checkbox>
-					</form>
+					</Form>
 					{folders.length > 1 && !preferred && (
 						<p className="text-warning-700">Choose a download folder before adding torrents for this title.</p>
 					)}

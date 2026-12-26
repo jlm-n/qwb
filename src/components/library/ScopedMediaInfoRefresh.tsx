@@ -1,6 +1,6 @@
 import { getLibraryStatus, startLibraryRefresh } from '@/api/libraryInventory'
 import type { MediaInfoRefreshStatus, MediaInfoShowScope } from '@/types/media-info'
-import { Progress } from '@heroui/react'
+import { Alert, Progress } from '@heroui/react'
 import { useEffect, useRef, useState } from 'react'
 
 interface RefreshState {
@@ -74,11 +74,7 @@ export function ScopedMediaInfoProgress({ job }: { job: RefreshState | undefined
 	}
 	const { status, error, label } = job
 	if (error || status?.error) {
-		return (
-			<p role="alert" className="text-small text-danger">
-				{label} · {error ?? status?.error}
-			</p>
-		)
+		return <Alert color="danger" variant="flat" hideIcon={true} description={`${label} · ${error ?? status?.error}`} />
 	}
 	if (!status || status.running) {
 		const total = status?.total ?? 0

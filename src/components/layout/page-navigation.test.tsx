@@ -4,8 +4,8 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { PageNavigation } from './PageNavigation.tsx'
 
 const groups = [
-	{ label: 'qBittorrent', links: [{ label: 'Torrents', path: '/' }] },
-	{ label: 'Media library', links: [{ label: 'Files', path: '/library/files' }] },
+	{ label: 'qBittorrent', links: [{ label: 'Torrents', path: '/', icon: IconTransfer }] },
+	{ label: 'Media library', links: [{ label: 'Files', path: '/library/files', icon: IconFolders }] },
 ]
 
 function Fixture() {
@@ -46,6 +46,7 @@ afterEach(() => {
 test('shows the links on mouse hover and pins the menu on the first click', () => {
 	vi.useFakeTimers()
 	const button = renderNavigation()
+	expect(within(button).getByText('QWB')).toBeTruthy()
 	expect(button.getAttribute('aria-expanded')).toBe('false')
 	fireEvent.pointerEnter(button, { pointerType: 'mouse' })
 	expect(navigation().getByRole('link', { name: 'Torrents' }).getAttribute('aria-current')).toBe('page')
@@ -106,3 +107,4 @@ test('keeps the menu closed when leaving a page and going back', () => {
 	fireEvent.click(screen.getByRole('button', { name: 'Go back' }))
 	expect(button.getAttribute('aria-expanded')).toBe('false')
 })
+import { IconFolders, IconTransfer } from '@tabler/icons-react'

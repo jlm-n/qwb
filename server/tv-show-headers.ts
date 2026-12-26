@@ -23,6 +23,11 @@ export function createTvShowHeaders(database: DatabaseSync, fetchHeader?: FetchH
 		);
 	`)
 	const select = database.prepare('SELECT header_json, checked_at FROM media_tv_show_headers WHERE tvdb_id = ?')
+	const selectStatuses = database.prepare(`
+		SELECT tvdb_id, json_extract(header_json, '$.status') AS status, checked_at
+		FROM media_tv_show_headers
+		WHERE json_extract(header_json, '$.status') IN ('continuing', 'ended', 'upcoming')
+	`)
 	const upsert = database.prepare(`
 		INSERT INTO media_tv_show_headers (tvdb_id, header_json, checked_at) VALUES (?, ?, ?)
 		ON CONFLICT(tvdb_id) DO UPDATE SET header_json = excluded.header_json, checked_at = excluded.checked_at
@@ -98,10 +103,21 @@ export function createTvShowHeaders(database: DatabaseSync, fetchHeader?: FetchH
 		}
 	}
 
+	function cachedStatuses() {
+		return new Map(
+			selectStatuses
+				.all()
+				.map(({ tvdb_id, status, checked_at }) => [
+					Number(tvdb_id),
+					{ status: status as TvShowHeader['status'], checkedAt: Number(checked_at) },
+				])
+		)
+	}
+
 	async function close() {
 		closed = true
 		await Promise.allSettled([...active.values()].map(({ result }) => result))
 	}
 
-	return { get, reload, save, close }
+	return { get, reload, save, cachedStatuses, close }
 }

@@ -10,6 +10,8 @@ import { useGetTags } from '@/api/useGetTags'
 import type { TorrentAddOutcome, TorrentAddPreview } from '@/types/library-acquisition'
 import type { ModalProps, SelectItemProps, Selection } from '@heroui/react'
 import {
+	Accordion,
+	AccordionItem,
 	Button,
 	Checkbox,
 	Divider,
@@ -20,6 +22,7 @@ import {
 	DrawerHeader,
 	Form,
 	Input,
+	Link,
 	Select,
 	SelectItem,
 	Tab,
@@ -28,7 +31,7 @@ import {
 } from '@heroui/react'
 import type { ChangeEvent, FormEvent } from 'react'
 import { memo, useCallback, useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link as RouterLink } from 'react-router-dom'
 import { useLibraryCapabilities } from './library/LibraryLayout.tsx'
 import { MediaError } from './library/mediaStatus.tsx'
 
@@ -302,19 +305,32 @@ function VerifiedTorrentDetails({ preview, result }: { preview: TorrentAddPrevie
 				<dd className="break-all font-mono text-small">{result?.savePath ?? preview.savePath}</dd>
 			</dl>
 			{preview.paths.length > 0 && (
-				<details className="text-small">
-					<summary>Files ({preview.paths.length})</summary>
-					<ul className="list-inside list-disc break-all font-mono">
-						{preview.paths.map((path) => (
-							<li key={path}>{path}</li>
-						))}
-					</ul>
-				</details>
+				<Accordion
+					isCompact={true}
+					disableAnimation={true}
+					showDivider={false}
+					className="px-0"
+					itemClasses={{ title: 'text-small' }}
+				>
+					<AccordionItem key="files" title={`Files (${preview.paths.length})`}>
+						<ul className="list-inside list-disc break-all font-mono text-small">
+							{preview.paths.map((path) => (
+								<li key={path}>{path}</li>
+							))}
+						</ul>
+					</AccordionItem>
+				</Accordion>
 			)}
 			{(result || preview.existing) && (
 				<>
 					<output className="text-small">{result?.message ?? 'This torrent is already in qBittorrent.'}</output>
-					<Link className="text-small text-primary underline" to={`/library/add-history?job=${encodeURIComponent(preview.id)}`}>
+					<Link
+						as={RouterLink}
+						size="sm"
+						color="primary"
+						underline="always"
+						to={`/library/add-history?job=${encodeURIComponent(preview.id)}`}
+					>
 						Add history
 					</Link>
 				</>

@@ -1,13 +1,17 @@
+import type { DiscoverItem, DiscoverQuery, DiscoverRegion } from '../src/types/library-discover.ts'
 import type { MediaCandidate, ProviderEpisode, TvShowHeader } from '../src/types/library-media.ts'
 
 export interface MediaProvider {
 	search(query: string, year?: number): Promise<MediaCandidate[]>
 	title(id: number, language?: string): Promise<MediaCandidate>
-	episodes?(id: number, language?: string): Promise<ProviderEpisode[]>
+	episodes?(id: number, language?: string, season?: number): Promise<ProviderEpisode[]>
 	languages?(): Promise<ProviderLanguage[]>
 	showHeader?(id: number): Promise<TvShowHeader>
 	seriesTmdbId?(id: number): Promise<number | undefined>
+	seriesTvdbId?(id: number): Promise<number | undefined>
 	movieRelease?(id: number): Promise<MovieRelease>
+	discover?(query: DiscoverQuery): Promise<{ region: string | null; page: number; totalPages: number; items: DiscoverItem[] }>
+	watchRegions?(): Promise<DiscoverRegion[]>
 }
 
 interface ProviderLanguage {
@@ -23,6 +27,12 @@ export interface MovieRelease {
 }
 
 const TMDB_BASE = new URL('https://api.themoviedb.org/3/')
+const TMDB_WEB_BASE = 'https://www.themoviedb.org/'
+const TMDB_MAX_DISCOVER_PAGE = 500
+export const DEFAULT_TMDB_WATCH_REGION = 'US'
+const TMDB_SERIES_ID_TTL_MS = 24 * 60 * 60 * 1000
+const TMDB_MISSING_SERIES_ID_TTL_MS = 10 * 60 * 1000
+const TMDB_SERIES_ID_CACHE_LIMIT = 1_000
 const TVDB_BASE = new URL('https://api4.thetvdb.com/v4/')
 const TMDB_POSTER_BASE = 'https://image.tmdb.org/t/p/w154'
 const TVDB_ARTWORK_ORIGIN = 'https://artworks.thetvdb.com'
@@ -33,6 +43,7 @@ const TVDB_OPERATION_TIMEOUT_MS = 30_000
 const RATE_LIMIT_FALLBACK_MS = 60_000
 const TVDB_EPISODE_PAGE_SIZE = 500
 const TVDB_MAX_EPISODE_PAGES = 200
+const TVDB_EPISODE_TRANSLATION_CONCURRENCY = 6
 const TVDB_LANGUAGES_TTL_MS = 7 * 24 * 60 * 60 * 1000
 const TVDB_LANGUAGE_ID = /^[a-z]{2,8}(?:-[a-z0-9]{2,8})*$/i
 const UNSIGNED_INTEGER = /^\d+$/
@@ -205,6 +216,102 @@ function tmdbCandidate(value: unknown): MediaCandidate | undefined {
 	}
 }
 
+function tmdbDiscoverPath({ feed, kind, period, page, region }: DiscoverQuery, watchRegion: string) {
+	if (!Number.isSafeInteger(page) || page < 1 || page > TMDB_MAX_DISCOVER_PAGE) {
+		throw new Error('Invalid TMDB discovery page')
+	}
+	const params = { page: String(page) }
+	const media = kind === 'movie' ? 'movie' : 'tv'
+	switch (feed) {
+		case 'trending':
+			return { path: queryPath(`trending/${media}/${period}`, params), region: null }
+		case 'on-tv': {
+			if (kind !== 'show') {
+				throw new Error('TMDB On TV requires TV shows')
+			}
+			return { path: queryPath('tv/on_the_air', params), region: null }
+		}
+		case 'rent': {
+			if (kind !== 'movie') {
+				throw new Error('TMDB rentals require movies')
+			}
+			return tmdbWatchPath(media, params.page, region || watchRegion, 'rent')
+		}
+		case 'streaming':
+			return tmdbWatchPath(media, params.page, region || watchRegion, 'flatrate')
+		default:
+			throw new Error('Invalid TMDB discovery feed')
+	}
+}
+
+function tmdbRegionCode(value: unknown): string | undefined {
+	const code = text(value)?.toUpperCase()
+	return code && REGION.test(code) ? code : undefined
+}
+
+function tmdbWatchPath(media: 'movie' | 'tv', page: string, requestedRegion: string, monetization: 'rent' | 'flatrate') {
+	const region = tmdbRegionCode(requestedRegion)
+	if (!region) {
+		throw new Error('Invalid TMDB watch region')
+	}
+	return {
+		path: queryPath(`discover/${media}`, {
+			page,
+			include_adult: 'false',
+			sort_by: 'popularity.desc',
+			watch_region: region,
+			with_watch_monetization_types: monetization,
+		}),
+		region,
+	}
+}
+
+function tmdbWatchRegions(value: unknown): DiscoverRegion[] {
+	const results = asRecord(value)?.results
+	if (!Array.isArray(results)) {
+		throw new Error('TMDB returned an invalid watch region list')
+	}
+	const regions = new Map<string, DiscoverRegion>()
+	for (const result of results) {
+		const entry = asRecord(result)
+		const code = tmdbRegionCode(entry?.iso_3166_1)
+		const name = text(entry?.english_name) ?? text(entry?.native_name)
+		if (code && name && !regions.has(code)) {
+			regions.set(code, { code, name })
+		}
+	}
+	return [...regions.values()].sort((a, b) => a.name.localeCompare(b.name) || a.code.localeCompare(b.code))
+}
+
+function tmdbDiscoverItem(value: unknown, kind: DiscoverQuery['kind']): DiscoverItem | undefined {
+	const entry = asRecord(value)
+	const id = nonnegativeInteger(entry?.id)
+	const movie = kind === 'movie'
+	const title = movie ? (text(entry?.title) ?? text(entry?.original_title)) : (text(entry?.name) ?? text(entry?.original_name))
+	if (!(entry && id && title) || entry.adult === true) {
+		return
+	}
+	const date = readDate(movie ? entry.release_date : entry.first_air_date)
+	return {
+		id,
+		kind,
+		title,
+		year: readYear(date?.slice(0, 4)),
+		posterUrl: tmdbPosterUrl(entry.poster_path),
+		tmdbUrl: new URL(itemPath(movie ? 'movie' : 'tv', id), TMDB_WEB_BASE).href,
+	}
+}
+
+function tmdbDiscoverResults(value: unknown, { kind, page }: DiscoverQuery) {
+	const result = asRecord(value)
+	const totalPages = nonnegativeInteger(result?.total_pages)
+	if (result?.page !== page || totalPages === undefined || !Array.isArray(result.results)) {
+		throw new Error('TMDB returned an invalid discovery page')
+	}
+	const items = result.results.map((item) => tmdbDiscoverItem(item, kind)).filter((item): item is DiscoverItem => item !== undefined)
+	return { page, totalPages: Math.min(totalPages, TMDB_MAX_DISCOVER_PAGE), items }
+}
+
 const MOVIE_RELEASE_TYPES = [
 	[4, 'Digital'],
 	[5, 'Physical'],
@@ -233,9 +340,10 @@ function regionalRelease(details: Record<string, unknown>, region: string) {
 function createTmdbProvider(accessToken: string, region?: string): MediaProvider {
 	const request = createRequest(TMDB_BASE, 'TMDB')
 	const get = (path: string) => request(path, { headers: { Authorization: `Bearer ${accessToken}` } })
+	const seriesIds = new Map<number, { tvdbId: number | undefined; expiresAt: number }>()
 	return {
 		search: shareActiveRequests(async (query: string, year?: number) => {
-			const { results } = asRecord(await get(queryPath('search/movie', { query }, year))) ?? {}
+			const { results } = asRecord(await get(queryPath('search/movie', { query: query.normalize('NFC') }, year))) ?? {}
 			if (!Array.isArray(results)) {
 				throw new Error('TMDB returned an invalid movie search result')
 			}
@@ -248,6 +356,28 @@ function createTmdbProvider(accessToken: string, region?: string): MediaProvider
 			}
 			return candidate
 		}),
+		seriesTvdbId: shareActiveRequests(async (id: number) => {
+			const cached = seriesIds.get(id)
+			if (cached && Date.now() < cached.expiresAt) {
+				return cached.tvdbId
+			}
+			seriesIds.delete(id)
+			const response = await get(`${itemPath('tv', id)}/external_ids`).catch(ignoreNotFound)
+			const externalIds = asRecord(response)
+			if (response !== undefined && externalIds?.id !== id) {
+				throw new Error('TMDB returned invalid TV external IDs')
+			}
+			const tvdbId = nonnegativeInteger(externalIds?.tvdb_id) || undefined
+			const ttl = tvdbId === undefined ? TMDB_MISSING_SERIES_ID_TTL_MS : TMDB_SERIES_ID_TTL_MS
+			if (seriesIds.size >= TMDB_SERIES_ID_CACHE_LIMIT) {
+				const oldest = seriesIds.keys().next().value
+				if (oldest !== undefined) {
+					seriesIds.delete(oldest)
+				}
+			}
+			seriesIds.set(id, { tvdbId, expiresAt: Date.now() + ttl })
+			return tvdbId
+		}),
 		movieRelease: shareActiveRequests(async (id: number) => {
 			const path = itemPath('movie', id)
 			const details = asRecord(await get(region ? `${path}?append_to_response=release_dates` : path))
@@ -258,6 +388,11 @@ function createTmdbProvider(accessToken: string, region?: string): MediaProvider
 			const release = region ? regionalRelease(details, region) : undefined
 			return { metadata, ...(release ?? { releaseDate: readDate(details.release_date) }) }
 		}),
+		async discover(query) {
+			const browse = tmdbDiscoverPath(query, region || DEFAULT_TMDB_WATCH_REGION)
+			return { region: browse.region, ...tmdbDiscoverResults(await get(browse.path), query) }
+		},
+		watchRegions: shareActiveRequests(async () => tmdbWatchRegions(await get('watch/providers/regions'))),
 	}
 }
 
@@ -333,7 +468,7 @@ function tvdbLanguages(value: unknown): ProviderLanguage[] {
 	return [...languages].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
 }
 
-function missingTranslation(error: unknown): undefined {
+function ignoreNotFound(error: unknown): undefined {
 	if (!(error instanceof MediaProviderError && error.status === 404)) {
 		throw error
 	}
@@ -378,16 +513,24 @@ function episodeRecord(value: unknown) {
 		throw new Error('TVDB returned an invalid episode record')
 	}
 	const absoluteNumber = nonnegativeInteger(entry?.absoluteNumber)
-	return { ...name, season, number, ...(absoluteNumber ? { absoluteNumber } : {}), airDate: readDate(entry?.aired) }
+	return {
+		...name,
+		season,
+		number,
+		...(absoluteNumber ? { absoluteNumber } : {}),
+		airDate: readDate(entry?.aired),
+		language: tvdbLanguageId(entry?.language),
+	}
 }
 
 function episodePage(envelope: Record<string, unknown> | undefined) {
 	const data = asRecord(envelope?.data)
-	const rows = data?.episodes ?? asRecord(data?.series)?.episodes
+	const series = asRecord(data?.series)
+	const rows = data?.episodes ?? series?.episodes
 	if (!Array.isArray(rows)) {
 		throw new Error('TVDB returned an invalid episode page')
 	}
-	return { rows, links: asRecord(envelope?.links) }
+	return { rows, links: asRecord(envelope?.links), originalLanguage: tvdbLanguageId(series?.originalLanguage) }
 }
 
 function nextEpisodePage(links: Record<string, unknown> | undefined, page: number, size: number, records: number): number | undefined {
@@ -468,9 +611,15 @@ function createTvdbProvider(apiKey: string, pin?: string): MediaProvider {
 		}
 	}
 
-	const readSeries = shareActiveRequests(async (id: number) => (await get(itemPath('series', id)))?.data)
+	const readSeries = shareActiveRequests(async (id: number) => {
+		const record = asRecord((await get(itemPath('series', id)))?.data)
+		if (!record || numericValue(record.tvdb_id ?? record.id) !== id) {
+			throw new Error('TVDB returned an invalid series record')
+		}
+		return record
+	})
 	const readTranslation = shareActiveRequests(async (id: number, language: string) => {
-		const envelope = await get(`${itemPath('series', id)}/translations/${language}`).catch(missingTranslation)
+		const envelope = await get(`${itemPath('series', id)}/translations/${language}`).catch(ignoreNotFound)
 		return asRecord(envelope?.data)
 	})
 
@@ -481,15 +630,19 @@ function createTvdbProvider(apiKey: string, pin?: string): MediaProvider {
 		return entries
 	})
 
-	async function readEpisodes<Row extends { id: number }>(path: string, readRecord: (value: unknown) => Row) {
+	async function readEpisodes<Row extends { id: number }>(path: string, readRecord: (value: unknown) => Row, season?: number) {
 		const signal = AbortSignal.timeout(TVDB_OPERATION_TIMEOUT_MS)
 		const byId = new Map<number, Row>()
+		let originalLanguage: string | undefined
 		let page: number | undefined = 0
 		while (page !== undefined) {
 			if (page >= TVDB_MAX_EPISODE_PAGES) {
 				throw new Error('TVDB returned too many episode pages')
 			}
-			const { rows, links } = episodePage(await get(queryPath(path, { page: String(page) }), signal))
+			const query = { page: String(page), ...(season !== undefined && { season: String(season) }) }
+			const result = episodePage(await get(queryPath(path, query), signal))
+			const { rows, links } = result
+			originalLanguage ??= result.originalLanguage
 			for (const row of rows) {
 				const episode = readRecord(row)
 				if (byId.has(episode.id)) {
@@ -499,14 +652,45 @@ function createTvdbProvider(apiKey: string, pin?: string): MediaProvider {
 			}
 			page = nextEpisodePage(links, page, rows.length, byId.size)
 		}
-		return byId
+		return { byId, originalLanguage }
 	}
 
-	const officialEpisodes = shareActiveRequests((id: number) => readEpisodes(`${itemPath('series', id)}/episodes/official`, episodeRecord))
+	const officialEpisodes = shareActiveRequests((id: number, season?: number) =>
+		readEpisodes(
+			`${itemPath('series', id)}/episodes/official`,
+			(value) => {
+				const episode = episodeRecord(value)
+				if (season !== undefined && episode.season !== season) {
+					throw new Error('TVDB returned an episode outside the requested season')
+				}
+				return episode
+			},
+			season
+		)
+	)
 
 	const translatedEpisodeNames = shareActiveRequests((id: number, language: string) =>
-		readEpisodes(`${itemPath('series', id)}/episodes/official/${language}`, episodeName).catch(missingTranslation)
+		readEpisodes(`${itemPath('series', id)}/episodes/official/${language}`, episodeName).catch(ignoreNotFound)
 	)
+
+	async function seasonEpisodeTranslations(ids: number[], language: string) {
+		// TVDB documents the season filter only on the unlocalized list, so translate the selected season's IDs.
+		const signal = AbortSignal.timeout(TVDB_OPERATION_TIMEOUT_MS)
+		const names = new Map<number, ReturnType<typeof episodeName>>()
+		for (let offset = 0; offset < ids.length; offset += TVDB_EPISODE_TRANSLATION_CONCURRENCY) {
+			const batch = ids.slice(offset, offset + TVDB_EPISODE_TRANSLATION_CONCURRENCY)
+			const translations = await Promise.all(
+				batch.map(async (id) => {
+					const response = await get(`${itemPath('episodes', id)}/translations/${language}`, signal).catch(ignoreNotFound)
+					return { id, title: text(asRecord(response?.data)?.name) }
+				})
+			)
+			for (const translation of translations) {
+				names.set(translation.id, translation)
+			}
+		}
+		return names
+	}
 
 	return {
 		search: shareActiveRequests(async (query: string, year?: number) => {
@@ -517,20 +701,21 @@ function createTvdbProvider(apiKey: string, pin?: string): MediaProvider {
 			return envelope.data.map(tvdbCandidate).filter((candidate): candidate is MediaCandidate => candidate !== undefined)
 		}),
 		async title(id: number, language?: string) {
-			const languagePath = language === undefined ? undefined : tvdbLanguagePath(language)
-			const candidate = tvdbCandidate(await readSeries(id))
-			if (candidate?.id !== id) {
+			const requested = language === undefined ? undefined : tvdbLanguagePath(language)
+			const record = await readSeries(id)
+			const original = tvdbLanguageId(record.originalLanguage)
+			const target = requested ?? original
+			const baseLanguage = tvdbLanguageId(record.language) ?? original
+			const baseTitle = text(record.name) ?? text(record.title)
+			const translation = target && (!baseTitle || baseLanguage !== target) ? await readTranslation(id, target) : undefined
+			const candidate = tvdbCandidate({ ...record, name: text(translation?.name) ?? baseTitle })
+			if (!candidate) {
 				throw new Error('TVDB returned an invalid series record')
 			}
-			if (!languagePath) {
-				return candidate
-			}
-			const translation = await readTranslation(id, languagePath)
-			const title = text(translation?.name) ?? candidate.title
 			return {
 				...candidate,
-				title,
-				aliases: uniqueAliases([...candidate.aliases, candidate.title, ...aliases(translation?.aliases)], title),
+				aliases: uniqueAliases([...candidate.aliases, baseTitle, ...aliases(translation?.aliases)], candidate.title),
+				...(record.status !== undefined && { showStatus: tvdbSeriesStatus(record.status) }),
 			}
 		},
 		async showHeader(id: number) {
@@ -547,14 +732,30 @@ function createTvdbProvider(apiKey: string, pin?: string): MediaProvider {
 		languages() {
 			return languageCache && Date.now() < languageCache.expiresAt ? Promise.resolve(languageCache.entries) : readLanguages()
 		},
-		episodes: shareActiveRequests(async (id: number, language?: string) => {
-			const languagePath = language === undefined ? undefined : tvdbLanguagePath(language)
-			const [official, translated] = await Promise.all([
-				officialEpisodes(id),
-				languagePath && translatedEpisodeNames(id, languagePath),
-			])
-			const episodes: ProviderEpisode[] = [...official.values()].map(({ title: original, ...episode }) => {
-				const localized = translated ? translated.get(episode.id)?.title : undefined
+		episodes: shareActiveRequests(async (id: number, language?: string, season?: number) => {
+			const requested = language === undefined ? undefined : tvdbLanguagePath(language)
+			if (season !== undefined && (!Number.isSafeInteger(season) || season < 0)) {
+				throw new Error('Invalid TVDB season')
+			}
+			const { byId, originalLanguage } = await officialEpisodes(id, season)
+			const official = [...byId.values()]
+			const target = requested ?? originalLanguage
+			const needsTranslation = target
+				? new Set(
+						official
+							.filter((episode) => !episode.title || (episode.language ?? originalLanguage) !== target)
+							.map(({ id }) => id)
+					)
+				: new Set<number>()
+			let translated: Map<number, ReturnType<typeof episodeName>> | undefined
+			if (target && needsTranslation.size > 0) {
+				translated =
+					season === undefined
+						? (await translatedEpisodeNames(id, target))?.byId
+						: await seasonEpisodeTranslations([...needsTranslation], target)
+			}
+			const episodes: ProviderEpisode[] = official.map(({ title: original, language: _, ...episode }) => {
+				const localized = needsTranslation.has(episode.id) ? translated?.get(episode.id)?.title : undefined
 				const title = localized ?? original ?? `Episode ${episode.number}`
 				return { ...episode, title, ...(original && original !== title ? { aliases: [original] } : {}) }
 			})

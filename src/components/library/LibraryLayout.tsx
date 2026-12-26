@@ -1,29 +1,43 @@
+import { GlobalSearch } from '@/components/layout/GlobalSearch'
 import { PageNavigation } from '@/components/layout/PageNavigation'
+import { AppAndServerSettingsButton } from '@/components/torrentTable/top/AppAndServerSettingsButton'
 import type { LibraryStatus } from '@/types/library-inventory'
-import { Button, Spinner } from '@heroui/react'
-import { type ReactNode, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { Alert, Button, Spinner } from '@heroui/react'
+import {
+	IconActivity,
+	IconBookmark,
+	IconBooks,
+	IconCalendar,
+	IconCompass,
+	IconDeviceTv,
+	IconFolders,
+	IconHistory,
+	IconInfoCircle,
+	IconMovie,
+	IconTransfer,
+	IconUserCircle,
+} from '@tabler/icons-react'
+import type { ReactNode } from 'react'
 import { Outlet, useLocation, useMatch, useOutletContext } from 'react-router-dom'
 import { LibraryRefreshControls } from './LibraryRefreshControls.tsx'
 import { useLibraryConnection } from './useLibraryConnection.ts'
 
+const discoverSection = { label: 'Discover', path: '/library/discover', icon: IconCompass }
 const librarySections = [
-	{ label: 'Files', path: '/library/files' },
-	{ label: 'TV Shows', path: '/library/tv' },
-	{ label: 'Movies', path: '/library/movies' },
-	{ label: 'Calendar', path: '/library/calendar' },
-	{ label: 'Watchlist', path: '/library/watchlist' },
+	{ label: 'Files', path: '/library/files', icon: IconFolders },
+	{ label: 'TV Shows', path: '/library/tv', icon: IconDeviceTv },
+	{ label: 'Movies', path: '/library/movies', icon: IconMovie },
+	{ label: 'Calendar', path: '/library/calendar', icon: IconCalendar },
+	discoverSection,
+	{ label: 'Watchlist', path: '/library/watchlist', icon: IconBookmark },
 ]
-const libraryTools = [
-	{ label: 'Cross-seed', path: '/library/cross-seed' },
-	{ label: 'Add history', path: '/library/add-history' },
-]
-const libraryViews = [...librarySections, ...libraryTools]
-const torrentSection = { label: 'Torrents', path: '/' }
-const monitoringSection = { label: 'Monitoring', path: '/monitoring' }
-const librarySection = { label: 'Library', path: '/library' }
-const aboutSection = { label: 'About', path: '/about' }
-const accountSection = { label: 'Account', path: '/account' }
+const addHistorySection = { label: 'Add history', path: '/library/add-history', icon: IconHistory }
+const libraryViews = [...librarySections, addHistorySection]
+const torrentSection = { label: 'Torrents', path: '/', icon: IconTransfer }
+const monitoringSection = { label: 'Monitoring', path: '/monitoring', icon: IconActivity }
+const librarySection = { label: 'Library', path: '/library', icon: IconBooks }
+const aboutSection = { label: 'About', path: '/about', icon: IconInfoCircle }
+const accountSection = { label: 'Account', path: '/account', icon: IconUserCircle }
 const trailingSlashes = /\/+$/
 
 interface LibraryCapabilities {
@@ -36,43 +50,35 @@ interface LibraryCapabilities {
 
 interface LibraryOutletContext extends LibraryCapabilities {
 	revision: number
-	searchTarget: HTMLDivElement | null
 }
 
 const unavailableCapabilities: LibraryCapabilities = { sharedClient: false, trackers: false, tmdb: false, tvdb: false }
 
 function LibraryHeader({
-	title,
 	libraryAvailable,
-	isLibraryPage,
+	isTorrentPage,
 	refreshMenu,
-	setSearchTarget,
 }: {
-	title?: string
 	libraryAvailable: boolean
-	isLibraryPage: boolean
+	isTorrentPage: boolean
 	refreshMenu?: ReactNode
-	setSearchTarget: (target: HTMLDivElement | null) => void
 }) {
 	const groups = [
-		{ label: 'qBittorrent', links: [torrentSection, monitoringSection] },
-		{ label: 'Media library', links: libraryAvailable ? librarySections : [librarySection] },
-		...(libraryAvailable ? [{ label: 'Torrent tools', links: libraryTools }] : []),
+		{
+			label: 'qBittorrent',
+			links: libraryAvailable ? [torrentSection, monitoringSection, addHistorySection] : [torrentSection, monitoringSection],
+		},
+		{ label: 'Media library', links: libraryAvailable ? librarySections : [librarySection, discoverSection] },
 		{ label: 'QWB', links: [accountSection, aboutSection] },
 	]
 	return (
-		<header className="relative z-30 flex shrink-0 items-start gap-2 border-b border-divider bg-content1 px-3 py-2 text-small">
-			{title && <h1 className="sr-only">{title}</h1>}
+		<header className="relative z-30 flex min-w-0 shrink-0 items-center gap-2 border-b border-divider bg-content1 px-3 py-2 text-small">
 			<PageNavigation groups={groups} />
-			<div ref={setSearchTarget} className={`min-w-0 flex-1 empty:hidden ${isLibraryPage ? 'max-w-sm' : ''}`} />
+			<GlobalSearch />
 			{refreshMenu}
+			{isTorrentPage && <AppAndServerSettingsButton className="shrink-0" />}
 		</header>
 	)
-}
-
-function getPageTitle(pathname: string, isLibraryPage: boolean) {
-	const section = libraryViews.find(({ path }) => pathname === path || pathname.startsWith(`${path}/`))
-	return section?.label ?? (isLibraryPage ? 'Library' : 'Torrents')
 }
 
 function getCapabilities(status: LibraryStatus | undefined): LibraryCapabilities {
@@ -88,6 +94,10 @@ function getCapabilities(status: LibraryStatus | undefined): LibraryCapabilities
 export function LibraryLayout() {
 	const { pathname } = useLocation()
 	const isLibraryPage = Boolean(useMatch('/library/*'))
+	const isDiscoverPage = Boolean(useMatch(discoverSection.path))
+	const isOldDiscoverPage = Boolean(useMatch('/library/trending'))
+	const needsLibrary = isLibraryPage && !(isDiscoverPage || isOldDiscoverPage)
+	const isTorrentPage = Boolean(useMatch('/'))
 	const pagePath = pathname.replace(trailingSlashes, '').toLowerCase()
 	const isLibraryTablePage = libraryViews.some(({ path }) => path === pagePath)
 	const isAboutPage = Boolean(useMatch(aboutSection.path))
@@ -95,40 +105,44 @@ export function LibraryLayout() {
 	const isMonitoringPage = Boolean(useMatch(monitoringSection.path))
 	const isTvShowDetail = Boolean(useMatch('/library/tv/:key'))
 	const isMovieDetail = Boolean(useMatch('/library/movies/:key'))
-	const [searchTarget, setSearchTarget] = useState<HTMLDivElement | null>(null)
-	const { status, revision, readError, actions, refresh, retry } = useLibraryConnection(isLibraryPage)
-	const context = { ...getCapabilities(status), revision, searchTarget } satisfies LibraryOutletContext
-	const hasContentHeading = isAboutPage || isAccountPage || isMonitoringPage || isTvShowDetail || isMovieDetail
-	const pageTitle = hasContentHeading ? undefined : getPageTitle(pathname, isLibraryPage)
+	const { status, revision, readError, actions, refresh, retry } = useLibraryConnection(needsLibrary)
+	const context = { ...getCapabilities(status), revision } satisfies LibraryOutletContext
+	const hasContentHeading = isAboutPage || isAccountPage || isMonitoringPage || isTvShowDetail || isMovieDetail || isDiscoverPage
 	const scrolls = isLibraryPage || isAboutPage || isAccountPage || isMonitoringPage
 
 	return (
 		<>
 			<LibraryHeader
-				title={pageTitle}
 				libraryAvailable={Boolean(status)}
-				isLibraryPage={isLibraryPage}
-				refreshMenu={isLibraryPage && status && <LibraryRefreshControls status={status} actions={actions} onRefresh={refresh} />}
-				setSearchTarget={setSearchTarget}
+				isTorrentPage={isTorrentPage}
+				refreshMenu={needsLibrary && status && <LibraryRefreshControls status={status} actions={actions} onRefresh={refresh} />}
 			/>
 			<main
 				data-library-root-table={isLibraryTablePage ? '' : undefined}
 				className={`min-h-0 flex-1 ${scrolls ? 'overflow-auto' : ''} ${isLibraryTablePage ? 'flex flex-col' : ''}`}
 			>
-				{isLibraryPage && status && readError && (
-					<p role="alert" className="border-b border-divider bg-warning-50 px-3 py-2 text-small text-warning-700">
-						{readError} Showing the last loaded data.
-					</p>
+				{!hasContentHeading &&
+					(isLibraryPage ? !status && <h1 className="sr-only">Library</h1> : <h1 className="sr-only">Torrents</h1>)}
+				{needsLibrary && status && readError && (
+					<Alert
+						color="warning"
+						variant="flat"
+						hideIcon={true}
+						radius="none"
+						className="shrink-0"
+						description={`${readError} Showing the last loaded data.`}
+					/>
 				)}
-				{!isLibraryPage || status ? <Outlet context={context} /> : <LibraryConnection loading={!readError} retry={retry} />}
+				{!needsLibrary || status ? <Outlet context={context} /> : <LibraryConnection loading={!readError} retry={retry} />}
 			</main>
 		</>
 	)
 }
 
-export function LibraryTablePage({ label, children }: { label: string; children: ReactNode }) {
+export function LibraryTablePage({ label, title, children }: { label: string; title: string; children: ReactNode }) {
 	return (
 		<section className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 p-3 sm:p-5" aria-label={label}>
+			<h1 className="shrink-0 text-xl font-semibold text-foreground sm:text-2xl">{title}</h1>
 			{children}
 		</section>
 	)
@@ -149,11 +163,6 @@ function LibraryConnection({ loading, retry }: { loading: boolean; retry: () => 
 
 export function useLibraryCapabilities(): LibraryCapabilities {
 	return useOutletContext<LibraryOutletContext | null>() ?? unavailableCapabilities
-}
-
-export function PageSearch({ children }: { children: ReactNode }) {
-	const target = useOutletContext<LibraryOutletContext | null>()?.searchTarget
-	return target ? createPortal(children, target) : children
 }
 
 export function useLibraryRefreshes() {

@@ -131,14 +131,19 @@ export function readFolderQuery(params: URLSearchParams) {
 	const search = pattern ? q : q.trim().normalize('NFC').toLowerCase()
 	const order = `${params.get('sort') ?? 'path'}:${params.get('direction') ?? 'asc'}`
 	const offset = Number(params.get('offset') ?? '0')
-	const limit = Number(params.get('limit') ?? '50')
+	const requestedLimit = params.get('limit') ?? '50'
+	const allRows = requestedLimit === 'all'
+	// SQLite treats a negative LIMIT as unlimited. The public input uses the exact "all" option.
+	const limit = allRows ? -1 : Number(requestedLimit)
 	const validFilters =
 		['all', 'linked', 'unknown', 'unassociated', 'mixed'].includes(association) &&
 		['all', 'movies', 'tvshows'].includes(root) &&
 		['all', 'video', 'subtitle', 'other'].includes(type) &&
 		search.length <= 200 &&
 		FOLDER_ORDERS.has(order)
-	const validPage = Number.isSafeInteger(offset) && offset >= 0 && Number.isSafeInteger(limit) && limit >= 1 && limit <= 200
+	const validPage = allRows
+		? offset === 0
+		: Number.isSafeInteger(offset) && offset >= 0 && Number.isSafeInteger(limit) && limit >= 1 && limit <= 200
 	if (validFilters && validPage) {
 		return { association, root, type, q: search, pattern, order, offset, limit }
 	}

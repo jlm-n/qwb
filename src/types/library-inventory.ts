@@ -14,6 +14,7 @@ export interface LibraryRefreshStatus {
 	lastRefreshedAt: string | null
 	stale: boolean
 	error: string | null
+	progress?: LibraryScanProgress
 }
 
 export interface LibraryFileFilters {

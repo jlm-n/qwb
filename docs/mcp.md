@@ -74,6 +74,8 @@ Pass `source: "movies"` or `source: "tvshows"` to `qwb_refresh_library` to scan 
 
 Use `source: "tvdb"` for TV show metadata or `source: "tmdb"` for movie and watchlist metadata. `qwb_library_status` reports each provider's refresh state.
 
+Pass the matched show’s QWB key to `qwb_get_tvdb_languages` and `qwb_set_tvdb_language` to manage its language. Use `null` for the original language. For `qwb_refresh_media_title` with `source: "metadata"`, pass a `season` number to refresh only that TV season. Use `0` for Specials.
+
 To check an unmatched movie against its existing torrent, pass its QWB media key to `qwb_match_movie_from_trackers`. To look for a missing episode, use `qwb_list_media_episodes` to get its episode ID, then call `qwb_search_trackers` with the episode target. Release and continuation IDs come from that search. For movies, pass the release ID directly to `qwb_add_tracker_release` to add it stopped. Episode releases also support a preview. Cross-seeds require the preview flow and a file recheck. The add-history tools report progress and available recovery actions.
 
 File and folder deletion uses the existing preview and confirmation IDs. Movie and TV show deletion can also preview associated torrent entries. Torrent controls operate on explicit hashes.

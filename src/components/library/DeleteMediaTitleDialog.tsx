@@ -3,7 +3,7 @@ import { TrackerChip } from '@/components/trackerChips/TrackerChip'
 import type { LibraryShowDeletePreview, LibraryShowDeleteResult } from '@/types/library-folder-actions'
 import type { LibraryRootId } from '@/types/library-inventory'
 import type { MediaTitle } from '@/types/library-media'
-import { Button, Checkbox, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Spinner } from '@heroui/react'
+import { Alert, Button, Checkbox, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Spinner } from '@heroui/react'
 import { useState } from 'react'
 import { MediaError } from './mediaStatus.tsx'
 
@@ -83,7 +83,7 @@ function DeleteTorrentsPreview({ torrents = [] }: Pick<LibraryShowDeletePreview,
 
 function DeleteErrors({ root, result }: { root: LibraryRootId; result: LibraryShowDeleteResult }) {
 	return (
-		<div role="alert" className="space-y-2">
+		<Alert color="danger" variant="flat" hideIcon={true} classNames={{ mainWrapper: 'space-y-2' }}>
 			{result.errors.length > 0 && <p>Some files or folders could not be deleted.</p>}
 			{(result.torrentErrors?.length ?? 0) > 0 && <p>Some torrents could not be removed from qBittorrent.</p>}
 			<ul className="max-h-60 list-inside list-disc space-y-1 overflow-auto break-all text-small">
@@ -98,7 +98,7 @@ function DeleteErrors({ root, result }: { root: LibraryRootId; result: LibrarySh
 					</li>
 				))}
 			</ul>
-		</div>
+		</Alert>
 	)
 }
 

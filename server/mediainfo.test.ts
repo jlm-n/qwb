@@ -1,6 +1,6 @@
 // @vitest-environment node
 
-import { lstat, mkdir, mkdtemp, rm, symlink, utimes, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -11,7 +11,9 @@ import type { LibraryFilePage, LibraryStatus } from '../src/types/library-invent
 import type { MediaTitleDetail } from '../src/types/library-media.ts'
 import type { MediaInfoRefreshStatus } from '../src/types/media-info.ts'
 import { createLibraryService } from './library-service.ts'
+import { MediaCatalogError } from './media-catalog.ts'
 import { legacyShowFolder } from './media-matching.ts'
+import { type MediaInfoIndexedFile, createMediaInfoRefresh } from './mediainfo-refresh.ts'
 
 const hash = 'a'.repeat(40)
 const movie = 'Example Movie.2024.mkv'
@@ -260,8 +262,13 @@ it('refreshes tags from compatible indexed files, persists them, and hides obsol
 		audio: ['en', 'fr'],
 		subtitles: ['pt-BR', 'fr', 'und'],
 	}
-	const subtitle = 'Example Movie.2024.fr.srt'
+	const movieFolder = 'Example Movie (2024)'
+	const moviePath = `${movieFolder}/${movie}`
+	const subtitle = `${movieFolder}/Example Movie.2024.fr.srt`
+	await mkdir(join(movies, movieFolder))
+	await rename(join(movies, movie), join(movies, moviePath))
 	const database = new DatabaseSync(env.QWB_LIBRARY_DATABASE ?? '')
+	database.prepare('UPDATE files SET path = ? WHERE root = ? AND path = ?').run(moviePath, 'movies', movie)
 	const insert = database.prepare(
 		'INSERT INTO files (root, path, size, modified_at, identity, association, torrents) VALUES (?, ?, ?, ?, ?, ?, ?)'
 	)
@@ -281,18 +288,23 @@ it('refreshes tags from compatible indexed files, persists them, and hides obsol
 		})
 	})
 	const files = () => requestMediaInfo<LibraryFilePage>('/files?type=video', 'GET')
-	expect((await files()).result?.files).toMatchObject([{ path: movie, mediaInfo: expected }])
+	expect((await files()).result?.files).toMatchObject([{ path: moviePath, mediaInfo: expected }])
 	const titles = await requestMediaInfo<{ titles: { key: string }[] }>('/media/titles?kind=movie', 'GET')
 	const key = titles.result?.titles[0]?.key
 	expect(key).toBeTruthy()
-	expect((await requestMediaInfo(`/media/titles/${key}`, 'GET')).result).toMatchObject({ files: [{ path: movie, mediaInfo: expected }] })
-	expect((await requestMediaInfo('/folders/children?root=movies&path=', 'GET')).result).toMatchObject({
-		entries: expect.arrayContaining([expect.objectContaining({ file: expect.objectContaining({ path: movie, mediaInfo: expected }) })]),
+	expect((await requestMediaInfo(`/media/titles/${key}`, 'GET')).result).toMatchObject({
+		files: [{ path: moviePath, mediaInfo: expected }],
+	})
+	const params = new URLSearchParams({ root: 'movies', path: movieFolder })
+	expect((await requestMediaInfo(`/folders/children?${params}`, 'GET')).result).toMatchObject({
+		entries: expect.arrayContaining([
+			expect.objectContaining({ file: expect.objectContaining({ path: moviePath, mediaInfo: expected }) }),
+		]),
 	})
 
 	await service?.close()
 	service = undefined
-	expect((await files()).result?.files).toMatchObject([{ path: movie, mediaInfo: expected }])
+	expect((await files()).result?.files).toMatchObject([{ path: moviePath, mediaInfo: expected }])
 	const second = await requestMediaInfo<LibraryStatus>('/refresh/mediainfo', 'POST', {})
 	expect(second).toMatchObject({ status: 202 })
 	await vi.waitFor(async () => {
@@ -304,7 +316,7 @@ it('refreshes tags from compatible indexed files, persists them, and hides obsol
 	})
 
 	const changed = new DatabaseSync(env.QWB_LIBRARY_DATABASE ?? '')
-	changed.prepare('UPDATE files SET modified_at = ? WHERE root = ? AND path = ?').run('2027-01-01T00:00:00.000Z', 'movies', movie)
+	changed.prepare('UPDATE files SET modified_at = ? WHERE root = ? AND path = ?').run('2027-01-01T00:00:00.000Z', 'movies', moviePath)
 	changed.close()
 	expect((await files()).result?.files[0].mediaInfo).toBeUndefined()
 })
@@ -378,4 +390,117 @@ it('limits a show, season, or episode MediaInfo refresh to its indexed video fil
 	await start({}, 3)
 	expect(await readTagged()).toEqual(paths.map((path) => ({ path, mediaInfo: mediaTags })))
 	expect(await requestMediaInfo('/refresh/mediainfo', 'POST', { showKey, season: 3 })).toMatchObject({ status: 404 })
+})
+
+it('only probes newly indexed files and invalid or changed cached analyses across refreshes and a restart', async () => {
+	const databasePath = join(scratch, 'media-cache.sqlite')
+	const file = (path: string): MediaInfoIndexedFile => ({
+		root: 'movies',
+		path,
+		rootIdentity: 'root',
+		identity: path,
+		size: 1024,
+		modifiedAt: '2026-01-01T00:00:00Z',
+	})
+	const unchanged = file('unchanged.mkv')
+	const changedIdentity = file('changed-identity.mkv')
+	const changedRoot = file('changed-root.mkv')
+	const changedSize = file('changed-size.mkv')
+	const changedTime = file('changed-time.mkv')
+	const invalidTags = file('invalid-tags.mkv')
+	const reportOnly = file('report-only.mkv')
+	const newlyIndexed = file('new.mkv')
+	let files = [unchanged, changedIdentity, changedRoot, changedSize, changedTime, invalidTags]
+	const tags = { videoCodecs: [], hdr: [], audio: [], subtitles: [] }
+	const probe = vi.fn(async (_file: Pick<MediaInfoIndexedFile, 'root' | 'path'>) => tags)
+	const createRefresh = (database: DatabaseSync) =>
+		createMediaInfoRefresh({
+			database,
+			listFiles: () => files,
+			currentFile: ({ root, path }) => files.find((entry) => entry.root === root && entry.path === path),
+			probe,
+		})
+	const firstDatabase = new DatabaseSync(databasePath)
+	const first = createRefresh(firstDatabase)
+	try {
+		first.start(null)
+		await vi.waitFor(() => expect(first.status()).toMatchObject({ running: false, processed: files.length, skipped: 0, failed: 0 }))
+		expect(probe).toHaveBeenCalledTimes(files.length)
+		files.push(reportOnly)
+		expect(first.save(reportOnly, { report: 'Saved text report with no tags' })).toBe(true)
+		firstDatabase
+			.prepare('UPDATE media_info_tags SET tags = ? WHERE root = ? AND path = ?')
+			.run('invalid-json', 'movies', invalidTags.path)
+	} finally {
+		await first.close()
+		firstDatabase.close()
+	}
+	const staleOrNew = [
+		{ ...changedIdentity, identity: 'new-id' },
+		{ ...changedRoot, rootIdentity: 'new-root' },
+		{ ...changedSize, size: 2048 },
+		{ ...changedTime, modifiedAt: '2026-01-02T00:00:00Z' },
+		invalidTags,
+		reportOnly,
+		newlyIndexed,
+	]
+	files = [unchanged, ...staleOrNew]
+	probe.mockClear()
+	const restartedDatabase = new DatabaseSync(databasePath)
+	const restarted = createRefresh(restartedDatabase)
+	try {
+		restarted.start(null)
+		await vi.waitFor(() =>
+			expect(restarted.status()).toMatchObject({
+				running: false,
+				total: files.length,
+				processed: files.length,
+				skipped: 1,
+				failed: 0,
+			})
+		)
+		expect(probe.mock.calls.map(([file]) => file.path)).toEqual(staleOrNew.map(({ path }) => path))
+		expect(restarted.report(reportOnly)).toBe('Saved text report with no tags')
+		probe.mockClear()
+		restarted.start(null)
+		await vi.waitFor(() =>
+			expect(restarted.status()).toMatchObject({
+				running: false,
+				total: files.length,
+				processed: files.length,
+				skipped: files.length,
+			})
+		)
+		expect(probe).not.toHaveBeenCalled()
+	} finally {
+		await restarted.close()
+		restartedDatabase.close()
+	}
+})
+
+it('does not re-probe a file when an on-demand analysis saves its tags during a busy retry', async () => {
+	const database = new DatabaseSync(':memory:')
+	const indexed: MediaInfoIndexedFile = {
+		root: 'movies',
+		path: movie,
+		rootIdentity: 'root',
+		identity: 'file',
+		size: 1,
+		modifiedAt: '2026-01-01T00:00:00Z',
+	}
+	const tags = { videoCodecs: ['AV1'], hdr: [], audio: [], subtitles: [] }
+	const probe = vi.fn(() => {
+		refresh.save(indexed, { tags })
+		return Promise.reject(new MediaCatalogError(429, 'MediaInfo is busy.'))
+	})
+	const refresh = createMediaInfoRefresh({ database, listFiles: () => [indexed], currentFile: () => indexed, probe })
+	try {
+		refresh.start(null)
+		await vi.waitFor(() => expect(refresh.status()).toMatchObject({ running: false, processed: 1, skipped: 1, failed: 0 }))
+		expect(probe).toHaveBeenCalledTimes(1)
+		expect(refresh.tags(indexed)).toEqual(tags)
+	} finally {
+		await refresh.close()
+		database.close()
+	}
 })

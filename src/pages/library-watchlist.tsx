@@ -1,6 +1,7 @@
 import { useLibraryMedia, useLibraryMediaAction } from '@/api/libraryMedia'
 import { AddShowControl } from '@/components/library/AddShowControl'
 import { LibraryTablePage, useLibraryCapabilities, useLibraryRefreshes } from '@/components/library/LibraryLayout'
+import { LibraryPosterCard, LibraryPresentationSwitch, useLibraryPresentation } from '@/components/library/LibraryPresentation'
 import { MediaPoster } from '@/components/library/MediaPoster'
 import { type MediaColumn, MediaTable } from '@/components/library/MediaTable'
 import { TrackerSearchButton } from '@/components/library/TrackerSearchButton'
@@ -20,10 +21,10 @@ import { useLibraryTablePreference } from '@/hooks/useLibraryTablePreference'
 import { compileSearchPattern } from '@/lib/search'
 import type { MovieWatchlistResponse, ShowWatchlistResponse, WatchlistMovie, WatchlistShow } from '@/types/library-acquisition'
 import type { MediaCandidate } from '@/types/library-media'
-import { Button, Chip, Input, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader } from '@heroui/react'
+import { Button, Chip, Form, Input, Link, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader } from '@heroui/react'
 import { IconPlus } from '@tabler/icons-react'
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link as RouterLink, useSearchParams } from 'react-router-dom'
 
 function movieTitle(movie: MediaCandidate): string {
 	return movie.year === null ? movie.title : `${movie.title} (${movie.year})`
@@ -62,8 +63,9 @@ function MovieLookupDialog({ onClose, onSaved }: { onClose: () => void; onSaved:
 			<ModalContent>
 				<ModalHeader>Add movie to watchlist</ModalHeader>
 				<ModalBody>
-					<form
-						className="flex items-end gap-2"
+					<Form
+						className="flex-row items-end gap-2"
+						validationBehavior="native"
 						onSubmit={(event) => {
 							event.preventDefault()
 							if (query.trim() && !regex && !save.pending) {
@@ -89,7 +91,7 @@ function MovieLookupDialog({ onClose, onSaved }: { onClose: () => void; onSaved:
 						>
 							Search TMDB
 						</Button>
-					</form>
+					</Form>
 					<MediaError message={lookup.error ?? save.error} />
 					{visible?.length === 0 && !regex?.error && (
 						<p className="text-small text-default-600">
@@ -100,14 +102,16 @@ function MovieLookupDialog({ onClose, onSaved }: { onClose: () => void; onSaved:
 						<ul className="divide-y divide-divider">
 							{visible.map((candidate) => (
 								<li key={candidate.id} className="flex items-center justify-between gap-3 py-2">
-									<a
-										className="break-words text-small font-medium text-primary hover:underline"
+									<Link
+										className="break-words font-medium"
+										size="sm"
+										underline="hover"
 										href={movieUrl(candidate.id)}
 										target="_blank"
 										rel="noreferrer"
 									>
 										{movieTitle(candidate)}
-									</a>
+									</Link>
 									<Button
 										size="sm"
 										variant="flat"
@@ -157,26 +161,32 @@ function WatchlistTitle({ movie }: { movie: WatchlistMovie }) {
 			<div className="flex flex-col items-start">
 				{libraryTitleKey && (
 					<Link
-						className="font-medium text-primary hover:underline"
+						as={RouterLink}
+						className="font-medium"
+						size="sm"
+						underline="hover"
 						to={`/library/movies/${encodeURIComponent(libraryTitleKey)}`}
 					>
 						{movieTitle(metadata)}
 					</Link>
 				)}
-				<a
-					className={`text-primary hover:underline ${libraryTitleKey ? 'text-tiny' : 'font-medium'}`}
+				<Link
+					className={libraryTitleKey ? 'text-tiny' : 'font-medium'}
+					size="sm"
+					underline="hover"
 					href={movieUrl(metadata.id)}
 					target="_blank"
 					rel="noreferrer"
 				>
 					{libraryTitleKey ? 'View on TMDB' : movieTitle(metadata)}
-				</a>
+				</Link>
 			</div>
 		</div>
 	)
 }
 
-function MovieWatchlist() {
+function MovieWatchlist({ selectedMovie }: { selectedMovie: number | null }) {
+	const [presentation, setPresentation] = useLibraryPresentation('watchlist')
 	const [revision, setRevision] = useState(0)
 	const [addOpen, setAddOpen] = useState(false)
 	const [removingId, setRemovingId] = useState<number>()
@@ -207,18 +217,21 @@ function MovieWatchlist() {
 			key: 'title',
 			label: 'Movie',
 			rowHeader: true,
+			compact: { span: 'full' },
 			sort: (movie) => movie.metadata.title,
 			cell: (movie) => <WatchlistTitle movie={movie} />,
 		},
 		{
 			key: 'release',
 			label: 'Release date',
+			compact: { span: 'half', showLabel: true },
 			sort: (movie) => movie.releaseDate,
 			cell: (movie) => <WatchlistRelease movie={movie} today={today} />,
 		},
 		{
 			key: 'local',
 			label: 'Local files',
+			compact: { showLabel: true },
 			sort: (movie) => movie.localStatus,
 			cell: (movie) => (
 				<LocalFileStatus
@@ -231,17 +244,19 @@ function MovieWatchlist() {
 		{
 			key: 'torrent',
 			label: 'Torrents',
+			compact: { showLabel: true },
 			sort: (movie) => movie.torrentStatus,
 			cell: (movie) => <MediaTorrentStatusChip status={movie.torrentStatus} stale={movie.torrentEvidenceStale} />,
 		},
 		{
 			key: 'actions',
 			label: 'Actions',
+			compact: { span: 'full' },
 			cell: (movie) => {
 				const { id } = movie.metadata
 				const label = movieTitle(movie.metadata)
 				return (
-					<div className="flex items-center gap-2">
+					<div className="flex min-w-0 flex-wrap items-center gap-2">
 						{movie.localStatus !== 'present' && canSearch && (
 							<TrackerSearchButton target={{ kind: 'movie', tmdbId: id }} label={label} />
 						)}
@@ -268,24 +283,48 @@ function MovieWatchlist() {
 			{data && <TrackerAvailability available={canSearch} />}
 			<MediaTable
 				fillViewport={true}
+				fillColumn="title"
+				compactCards={true}
 				tableId="watchlist"
 				label="Movie watchlist"
 				columns={columns}
-				rows={(data?.movies ?? []).filter((movie) => matchesAvailability(movie, availability))}
+				rows={(data?.movies ?? []).filter((movie) =>
+					selectedMovie === null ? matchesAvailability(movie, availability) : movie.metadata.id === selectedMovie
+				)}
 				rowKey={(movie) => movie.metadata.id}
-				pageSearch={true}
-				searchLabel="Search watchlist"
-				searchFields={(movie) => [
-					movie.metadata.title,
-					movieTitle(movie.metadata),
-					...movie.metadata.aliases,
-					movie.releaseDate ?? '',
-				]}
+				searchLabel={selectedMovie === null ? 'Search watchlist' : undefined}
+				searchFields={
+					selectedMovie === null
+						? (movie) => [movie.metadata.title, movieTitle(movie.metadata), ...movie.metadata.aliases, movie.releaseDate ?? '']
+						: undefined
+				}
 				initialSort={{ column: 'release', direction: 'ascending' }}
 				loading={loading}
+				renderCard={
+					presentation === 'posters'
+						? (movie) => (
+								<LibraryPosterCard
+									kind="movie"
+									title={movieTitle(movie.metadata)}
+									posterUrl={movie.metadata.posterUrl}
+									to={movie.libraryTitleKey ? `/library/movies/${encodeURIComponent(movie.libraryTitleKey)}` : undefined}
+									href={movie.libraryTitleKey ? undefined : movieUrl(movie.metadata.id)}
+									actions={columns.find((column) => column.key === 'actions')?.cell(movie)}
+								>
+									<WatchlistRelease movie={movie} today={today} />
+									<LocalFileStatus
+										status={movie.localStatus}
+										past={movie.releaseDate !== null && movie.releaseDate <= today}
+										stale={movie.localEvidenceStale}
+									/>
+									<MediaTorrentStatusChip status={movie.torrentStatus} stale={movie.torrentEvidenceStale} />
+								</LibraryPosterCard>
+							)
+						: undefined
+				}
 				controls={
 					<div className="flex flex-wrap items-center gap-2">
-						<MediaAvailabilityFilter value={availability} onChange={setAvailability} />
+						{selectedMovie === null && <MediaAvailabilityFilter value={availability} onChange={setAvailability} />}
 						<Button
 							color="primary"
 							size="sm"
@@ -295,9 +334,16 @@ function MovieWatchlist() {
 						>
 							Add movie
 						</Button>
+						<LibraryPresentationSwitch value={presentation} onChange={setPresentation} />
 					</div>
 				}
-				emptyContent={error ? 'Movie watchlist unavailable.' : 'No movies on your watchlist.'}
+				emptyContent={
+					error
+						? 'Movie watchlist unavailable.'
+						: selectedMovie !== null
+							? 'This movie is no longer on the watchlist.'
+							: 'No movies on your watchlist.'
+				}
 			/>
 			{addOpen && (
 				<MovieLookupDialog
@@ -313,6 +359,7 @@ function MovieWatchlist() {
 }
 
 function ShowWatchlist() {
+	const [presentation, setPresentation] = useLibraryPresentation('watchlist-shows')
 	const [revision, setRevision] = useState(0)
 	const [removingId, setRemovingId] = useState<number>()
 	const [availability, setAvailability] = useLibraryTablePreference<MediaAvailability>(
@@ -342,11 +389,18 @@ function ShowWatchlist() {
 			key: 'title',
 			label: 'TV show',
 			rowHeader: true,
+			compact: { span: 'full' },
 			sort: (show) => show.title,
 			cell: (show) => (
 				<div className="flex items-center gap-3">
 					<MediaPoster kind="show" url={show.metadata.posterUrl} />
-					<Link className="font-medium text-primary hover:underline" to={`/library/tv/${encodeURIComponent(show.key)}`}>
+					<Link
+						as={RouterLink}
+						className="font-medium"
+						size="sm"
+						underline="hover"
+						to={`/library/tv/${encodeURIComponent(show.key)}`}
+					>
 						{show.title}
 					</Link>
 				</div>
@@ -355,6 +409,7 @@ function ShowWatchlist() {
 		{
 			key: 'next-episode',
 			label: 'Next episode',
+			compact: { span: 'half', showLabel: true },
 			sort: (show) => show.nextEpisode?.airDate ?? null,
 			cell: ({ nextEpisode }) =>
 				nextEpisode ? (
@@ -371,20 +426,23 @@ function ShowWatchlist() {
 		{
 			key: 'missing',
 			label: 'Missing episodes',
+			compact: { showLabel: true },
 			sort: (show) => show.missingEpisodeCount ?? null,
 			cell: (show) => show.missingEpisodeCount ?? '—',
 		},
 		{
 			key: 'torrent',
 			label: 'Torrents',
+			compact: { showLabel: true },
 			sort: (show) => show.torrentStatus,
 			cell: (show) => <MediaTorrentStatusChip status={show.torrentStatus} stale={show.torrentEvidenceStale} />,
 		},
 		{
 			key: 'actions',
 			label: 'Actions',
+			compact: { span: 'full' },
 			cell: (show) => (
-				<div className="flex items-center gap-2">
+				<div className="flex min-w-0 flex-wrap items-center gap-2">
 					{canSearch && <TrackerSearchButton target={{ kind: 'show', showKey: show.key }} label={show.title} />}
 					<Button
 						size="sm"
@@ -408,12 +466,13 @@ function ShowWatchlist() {
 			{data && <TrackerAvailability available={canSearch} />}
 			<MediaTable
 				fillViewport={true}
+				fillColumn="title"
+				compactCards={true}
 				tableId="watchlist-shows"
 				label="TV show watchlist"
 				columns={columns}
 				rows={(data?.shows ?? []).filter((show) => matchesAvailability(show, availability))}
 				rowKey={(show) => show.metadata.id}
-				pageSearch={true}
 				searchLabel="Search watchlist"
 				searchFields={(show) => [
 					show.title,
@@ -423,10 +482,36 @@ function ShowWatchlist() {
 				]}
 				initialSort={{ column: 'title', direction: 'ascending' }}
 				loading={loading}
+				renderCard={
+					presentation === 'posters'
+						? (show) => (
+								<LibraryPosterCard
+									kind="show"
+									title={show.title}
+									posterUrl={show.metadata.posterUrl}
+									to={`/library/tv/${encodeURIComponent(show.key)}`}
+									subtitle={
+										show.nextEpisode
+											? `${episodeCode(show.nextEpisode)} · ${formatAirDate(show.nextEpisode.airDate)}`
+											: undefined
+									}
+									actions={columns.find((column) => column.key === 'actions')?.cell(show)}
+								>
+									{show.missingEpisodeCount != null && (
+										<span className="text-tiny text-default-600">
+											{show.missingEpisodeCount.toLocaleString()} missing
+										</span>
+									)}
+									<MediaTorrentStatusChip status={show.torrentStatus} stale={show.torrentEvidenceStale} />
+								</LibraryPosterCard>
+							)
+						: undefined
+				}
 				controls={
 					<div className="flex flex-wrap items-center gap-2">
 						<MediaAvailabilityFilter value={availability} onChange={setAvailability} />
 						<AddShowControl enabled={canAdd} onAdded={refresh} />
+						<LibraryPresentationSwitch value={presentation} onChange={setPresentation} />
 					</div>
 				}
 				emptyContent={error ? 'TV show watchlist unavailable.' : 'No TV shows on your watchlist.'}
@@ -442,30 +527,49 @@ export function LibraryWatchlistPage() {
 		'movies',
 		(value): value is 'movies' | 'shows' => value === 'movies' || value === 'shows'
 	)
+	const [params, setParams] = useSearchParams()
+	const movieId = Number(params.get('movie'))
+	const selectedMovie = Number.isSafeInteger(movieId) && movieId > 0 ? movieId : null
+	const activeKind = selectedMovie === null ? kind : 'movies'
+
+	function selectKind(nextKind: 'movies' | 'shows') {
+		setKind(nextKind)
+		if (params.has('movie')) {
+			const nextParams = new URLSearchParams(params)
+			nextParams.delete('movie')
+			setParams(nextParams)
+		}
+	}
+
 	return (
-		<LibraryTablePage label="Watchlist">
+		<LibraryTablePage label="Watchlist" title="Watchlist">
 			<fieldset className="flex shrink-0 gap-2">
 				<legend className="sr-only">Watchlist type</legend>
 				<Button
 					size="sm"
 					variant="flat"
-					aria-pressed={kind === 'movies'}
-					color={kind === 'movies' ? 'primary' : 'default'}
-					onPress={() => setKind('movies')}
+					aria-pressed={activeKind === 'movies'}
+					color={activeKind === 'movies' ? 'primary' : 'default'}
+					onPress={() => selectKind('movies')}
 				>
 					Movies
 				</Button>
 				<Button
 					size="sm"
 					variant="flat"
-					aria-pressed={kind === 'shows'}
-					color={kind === 'shows' ? 'primary' : 'default'}
-					onPress={() => setKind('shows')}
+					aria-pressed={activeKind === 'shows'}
+					color={activeKind === 'shows' ? 'primary' : 'default'}
+					onPress={() => selectKind('shows')}
 				>
 					TV shows
 				</Button>
 			</fieldset>
-			{kind === 'shows' ? <ShowWatchlist /> : <MovieWatchlist />}
+			{selectedMovie !== null && (
+				<Button size="sm" className="self-start" variant="light" onPress={() => selectKind('movies')}>
+					Show full movie watchlist
+				</Button>
+			)}
+			{activeKind === 'shows' ? <ShowWatchlist /> : <MovieWatchlist selectedMovie={selectedMovie} />}
 		</LibraryTablePage>
 	)
 }
