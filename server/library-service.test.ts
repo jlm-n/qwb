@@ -585,6 +585,48 @@ it('queues a requested filesystem refresh behind a running torrent refresh and p
 	}
 })
 
+it('publishes the new root identity after verifying a device change against the saved inventory', async () => {
+	const scratch = await mkdtemp(join(tmpdir(), 'qwb-remounted-root-'))
+	const tv = join(scratch, 'tv')
+	const movies = join(scratch, 'movies')
+	const databasePath = join(scratch, 'inventory.sqlite')
+	await Promise.all([mkdir(tv), mkdir(movies)])
+	await writeFile(join(movies, 'Existing.mkv'), 'existing media')
+	const service = createLibraryService(new URL('http://127.0.0.1:8080'), 'fixture-credential', {
+		QWB_LIBRARY_TVSHOWS_DIR: tv,
+		QWB_LIBRARY_MOVIES_DIR: movies,
+		QWB_LIBRARY_DATABASE: databasePath,
+		QWB_LIBRARY_SCAN_INTERVAL_SECONDS: '0',
+	})
+	const db = new DatabaseSync(databasePath)
+	const identity = db.prepare("SELECT identity FROM roots WHERE id = 'movies'")
+	const waitForIdle = () => vi.waitFor(() => expect(query<LibraryStatus>(service, '/status').scanning).toBe(false))
+	try {
+		query(service, '/refresh/filesystem/movies', 'POST')
+		await waitForIdle()
+		const { dev, ino } = await lstat(movies, { bigint: true })
+		expect(identity.get()).toMatchObject({ identity: `${dev}:${ino}` })
+		db.prepare("UPDATE roots SET identity = ? WHERE id = 'movies'").run(`${dev + 1n}:${ino}`)
+		await writeFile(join(movies, 'Added.mkv'), 'new media')
+
+		vi.mocked(opendir).mockClear()
+		query(service, '/refresh/filesystem/movies', 'POST')
+		await waitForIdle()
+		expect(vi.mocked(opendir).mock.calls.map(([path]) => path)).toEqual([await realpath(movies)])
+		expect(identity.get()).toMatchObject({ identity: `${dev}:${ino}` })
+		const { files } = query<LibraryFilePage>(service, '/files')
+		expect(files.map(({ path }) => path).sort()).toEqual(['Added.mkv', 'Existing.mkv'])
+		expect(query<LibraryStatus>(service, '/status').roots.find(({ id }) => id === 'movies')).toMatchObject({
+			stale: false,
+			error: null,
+		})
+	} finally {
+		db.close()
+		await service.close()
+		await rm(scratch, { recursive: true, force: true })
+	}
+})
+
 it('refreshes only the requested media root and retains the other inventory and hardlink evidence', async () => {
 	const scratch = await mkdtemp(join(tmpdir(), 'qwb-scoped-root-refresh-'))
 	const tv = join(scratch, 'tv')

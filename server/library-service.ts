@@ -381,6 +381,11 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 	const folderChildren = createInventoryFolderChildren(database)
 
 	const rootSelect = database.prepare('SELECT identity, last_scan_at, generation FROM roots WHERE id = ?')
+	const rootIdentitySamples = database.prepare(`
+		SELECT path, size, modified_at AS modifiedAt, identity FROM (${ACTIVE_LIBRARY_FILES})
+		WHERE root = ? AND stale = 0 AND incomplete = 0 AND size > 0
+		ORDER BY size DESC, path LIMIT 12
+	`)
 	const cachedFileColumns = 'root, path, size, modified_at AS modifiedAt, identity, association, torrents, stale, incomplete'
 	const rootFiles = database.prepare(`SELECT ${cachedFileColumns} FROM (${ACTIVE_LIBRARY_FILES}) WHERE root = ?`)
 	const cachedFiles = database.prepare(`SELECT ${cachedFileColumns} FROM (${ACTIVE_LIBRARY_FILES}) ORDER BY root, path`)
@@ -862,14 +867,23 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 		}
 	}
 
+	function readRootIdentitySamples(root: LibraryRootId) {
+		return rootIdentitySamples.all(root) as unknown as ObservedFile[]
+	}
+
 	async function scanLibraryRoot(root: LibraryRoot, scan: ScanRun): Promise<RootScan> {
 		const startedAt = performance.now()
 		logScan(scan, `Scanning /${root.id} at ${root.localPath}`)
 		const previous = rootSelect.get(root.id) as StoredRoot | undefined
 		try {
-			const snapshot = await scanRoot(root, previous?.identity, () => {
-				scan.progress.filesFound += 1
-			})
+			const snapshot = await scanRoot(
+				root,
+				previous?.identity,
+				() => {
+					scan.progress.filesFound += 1
+				},
+				() => readRootIdentitySamples(root.id)
+			)
 			const count = snapshot.files.length
 			const elapsed = Math.round(performance.now() - startedAt)
 			const unreadable = snapshot.unreadablePaths ?? []
@@ -1148,9 +1162,15 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 	async function runTitleRefresh(root: LibraryRoot, previous: StoredRoot, folders: string[]): Promise<ShowFilesystemRefreshResult> {
 		const scan = newScan('discovering')
 		logScan(scan, `Refreshing ${folders.map((folder) => `/${root.id}/${folder}`).join(', ')}`)
-		const snapshot = await scanLibrarySubfolders(root, folders, previous.identity, () => {
-			scan.progress.filesFound += 1
-		}).catch((error: Error) => {
+		const snapshot = await scanLibrarySubfolders(
+			root,
+			folders,
+			previous.identity,
+			() => {
+				scan.progress.filesFound += 1
+			},
+			() => readRootIdentitySamples(root.id)
+		).catch((error: Error) => {
 			logScan(scan, `Could not refresh title folders (${error.message})`, 'warn')
 			throw new MediaCatalogError(409, 'Could not verify the title folders. The cached inventory is still available.')
 		})

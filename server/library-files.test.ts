@@ -156,6 +156,43 @@ describe('media file inventory', () => {
 		})
 	})
 
+	it('revalidates a changed device from cached files before a full or scoped scan', async () => {
+		const episode = 'Season/episode.mkv'
+		await writeFile(join(tv.localPath, episode), 'movie')
+		const snapshot = await scanRoot(tv)
+		const [device, inode] = snapshot.identity.split(':')
+		const previousIdentity = `${BigInt(device) + 1n}:${inode}`
+		const samples = vi.fn(() => snapshot.files)
+		await expect(scanRoot(tv, previousIdentity, undefined, samples)).resolves.toEqual(snapshot)
+
+		vi.mocked(opendir).mockClear()
+		await expect(scanLibrarySubfolders(tv, ['Season'], previousIdentity, undefined, samples)).resolves.toEqual(snapshot)
+		expect(vi.mocked(opendir).mock.calls.map(([path]) => path)).toEqual([await realpath(join(tv.localPath, 'Season'))])
+		expect(samples).toHaveBeenCalledTimes(2)
+	})
+
+	it('keeps blocking a device change when the saved root or file evidence cannot be verified', async () => {
+		const episode = join(tv.localPath, 'Season', 'episode.mkv')
+		await writeFile(episode, 'movie')
+		const snapshot = await scanRoot(tv)
+		const [device, inode] = snapshot.identity.split(':')
+		const previousDevice = BigInt(device) + 1n
+		const previousIdentity = `${previousDevice}:${inode}`
+		const samples = vi.fn(() => snapshot.files)
+		vi.mocked(opendir).mockClear()
+
+		await expect(scanRoot(tv, `${previousDevice}:${BigInt(inode) + 1n}`, undefined, samples)).rejects.toThrow(
+			'Library root identity changed'
+		)
+		expect(samples).not.toHaveBeenCalled()
+		await expect(scanRoot(tv, previousIdentity)).rejects.toThrow('Library root identity changed')
+		await writeFile(episode, 'replacement')
+		await expect(scanLibrarySubfolders(tv, ['Season'], previousIdentity, undefined, samples)).rejects.toThrow(
+			'Library root identity changed'
+		)
+		expect(opendir).not.toHaveBeenCalled()
+	})
+
 	it('opens only the selected directory trees and keeps root-relative paths', async () => {
 		const selected = join(tv.localPath, 'Season', 'Selected')
 		const nested = join(selected, 'Nested')

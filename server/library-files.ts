@@ -30,6 +30,8 @@ export interface RootSnapshot {
 	unreadablePaths?: string[]
 }
 
+type ReadRootSamples = () => readonly ObservedFile[]
+
 interface ScannedRoot {
 	root: LibraryRoot
 	snapshot: RootSnapshot
@@ -279,14 +281,67 @@ export async function libraryScanLocation(root: Pick<LibraryRoot, 'localPath' | 
 	return { localPath, rootPath, rootIdentity, markerPath }
 }
 
+async function matchesRootSample(file: ObservedFile, rootPath: string, previousDevice: string, currentDevice: string) {
+	if (!isLibraryFolderPath(file.path) || file.size <= 0) {
+		return false
+	}
+	const path = join(rootPath, file.path)
+	try {
+		const stats = await lstat(path, { bigint: true })
+		return (
+			stats.isFile() &&
+			String(stats.dev) === currentDevice &&
+			Number(stats.size) === file.size &&
+			stats.mtime.toISOString() === file.modifiedAt &&
+			(!file.identity || file.identity === `${previousDevice}:${stats.ino}`) &&
+			(await realpath(path)) === path
+		)
+	} catch (error) {
+		if (!(error as NodeJS.ErrnoException).code) {
+			throw error
+		}
+		return false
+	}
+}
+
+async function canRevalidateMount(
+	{ rootPath, rootIdentity, markerPath }: Awaited<ReturnType<typeof libraryScanLocation>>,
+	previousIdentity: string,
+	readSamples?: ReadRootSamples
+) {
+	const [previousDevice, previousInode] = previousIdentity.split(':')
+	const [currentDevice, currentInode] = rootIdentity.split(':')
+	if (previousDevice === currentDevice || previousInode !== currentInode || currentInode === '0') {
+		return false
+	}
+	if (markerPath) {
+		return true
+	}
+	const samples = readSamples?.() ?? []
+	if (samples.length === 0) {
+		return false
+	}
+	// Linux can allocate a new device number for the same FUSE tree. Check saved
+	// file observations before accepting it, since different roots can share an inode number.
+	const checks = await Promise.all(samples.map((file) => matchesRootSample(file, rootPath, previousDevice, currentDevice)))
+	return checks.filter(Boolean).length >= Math.min(samples.length, 2)
+}
+
 async function scanLibraryPaths(
 	root: LibraryRoot,
 	previousIdentity: string | undefined,
 	onFileFound: (() => void) | undefined,
-	subfolders?: readonly string[]
+	subfolders: readonly string[] | undefined,
+	readSamples?: ReadRootSamples
 ): Promise<RootSnapshot> {
-	const { localPath, rootPath, rootIdentity, markerPath } = await libraryScanLocation(root)
-	if (previousIdentity && rootIdentity !== previousIdentity && (subfolders || !markerPath)) {
+	const location = await libraryScanLocation(root)
+	const { localPath, rootPath, rootIdentity, markerPath } = location
+	if (
+		previousIdentity &&
+		rootIdentity !== previousIdentity &&
+		(subfolders || !markerPath) &&
+		!(await canRevalidateMount(location, previousIdentity, readSamples))
+	) {
 		throw new Error('Library root identity changed')
 	}
 
@@ -316,15 +371,21 @@ async function scanLibraryPaths(
 	}
 }
 
-export function scanRoot(root: LibraryRoot, previousIdentity?: string, onFileFound?: () => void): Promise<RootSnapshot> {
-	return scanLibraryPaths(root, previousIdentity, onFileFound)
+export function scanRoot(
+	root: LibraryRoot,
+	previousIdentity?: string,
+	onFileFound?: () => void,
+	readSamples?: ReadRootSamples
+): Promise<RootSnapshot> {
+	return scanLibraryPaths(root, previousIdentity, onFileFound, undefined, readSamples)
 }
 
 export async function scanLibrarySubfolders(
 	root: LibraryRoot,
 	folders: readonly string[],
 	previousIdentity?: string,
-	onFileFound?: () => void
+	onFileFound?: () => void,
+	readSamples?: ReadRootSamples
 ): Promise<RootSnapshot> {
 	if (folders.length === 0 || folders.some((folder) => !(folder && isLibraryFolderPath(folder)))) {
 		throw new Error('Select a folder inside the library root')
@@ -332,7 +393,7 @@ export async function scanLibrarySubfolders(
 	const selected = new Set(folders)
 	// Scan each subtree once when a selection contains both a folder and a descendant.
 	const subfolders = [...selected].filter((folder) => !isUnreadablePath(posix.dirname(folder), selected))
-	return scanLibraryPaths(root, previousIdentity, onFileFound, subfolders)
+	return scanLibraryPaths(root, previousIdentity, onFileFound, subfolders, readSamples)
 }
 
 interface MappedPath {
