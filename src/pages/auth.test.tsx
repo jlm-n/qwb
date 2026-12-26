@@ -1,5 +1,6 @@
 import App from '@/App'
 import { qwbFetch } from '@/api/qwbFetch'
+import { checkSessionResponse } from '@/lib/sessionDiagnostics'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router-dom'
@@ -35,6 +36,27 @@ afterEach(() => {
 	cleanup()
 	vi.resetAllMocks()
 	vi.unstubAllGlobals()
+	checkSessionResponse('/api/auth/get-session', Response.json(null))
+})
+
+it('offers only passkeys when the Go server disables password sign-in', () => {
+	checkSessionResponse('/api/auth/get-session', Response.json(null, { headers: { 'X-QWB-Password-Signin': 'disabled' } }))
+	renderAt('/login', <LoginPage />)
+	expect(screen.getByRole('button', { name: 'Sign in with a passkey' })).toBeTruthy()
+	expect(screen.queryByRole('button', { name: 'Administrator sign-in' })).toBeNull()
+})
+
+it('shows the local development session without account credential controls', () => {
+	auth.useSession.mockReturnValue({
+		data: { user: { username: 'local-dev', role: 'admin', localDevelopment: true } },
+		isPending: false,
+		error: null,
+		refetch,
+	})
+	renderAt('/account', <AccountPage />)
+	expect(screen.getByText('Authentication is disabled for local development.')).toBeTruthy()
+	expect(screen.queryByRole('button', { name: 'Add a passkey' })).toBeNull()
+	expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull()
 })
 
 it('gates private library routes before reading torrent or media data', async () => {

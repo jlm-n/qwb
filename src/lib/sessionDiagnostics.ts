@@ -1,6 +1,11 @@
 export const authBasePath = '/api/auth'
 
 const missingSessionApi = 'QWB_SESSION_API_UNAVAILABLE'
+let passwordSignIn = true
+
+export function allowsPasswordSignIn() {
+	return passwordSignIn
+}
 
 export function checkSessionResponse(url: URL | string, response: Response): Response | undefined {
 	if (new URL(url, window.location.origin).pathname !== `${authBasePath}/get-session`) {
@@ -9,6 +14,9 @@ export function checkSessionResponse(url: URL | string, response: Response): Res
 	const contentType = response.headers.get('content-type')?.toLowerCase()
 	if (response.status === 404 || (response.ok && !contentType?.startsWith('application/json'))) {
 		return Response.json({ code: missingSessionApi }, { status: 502 })
+	}
+	if (response.ok) {
+		passwordSignIn = response.headers.get('x-qwb-password-signin') !== 'disabled'
 	}
 }
 

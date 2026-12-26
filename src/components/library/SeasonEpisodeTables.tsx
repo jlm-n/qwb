@@ -4,15 +4,17 @@ import { useLibraryTablePreference } from '@/hooks/useLibraryTablePreference'
 import { indexedFileSize } from '@/lib/libraryFileSize'
 import type { MediaEpisode, MediaTitleDetail } from '@/types/library-media'
 import { Accordion, AccordionItem, Alert, Button, type Selection } from '@heroui/react'
-import { IconRefresh } from '@tabler/icons-react'
+import { IconChevronDown, IconChevronRight, IconRefresh } from '@tabler/icons-react'
 import prettyBytes from 'pretty-bytes'
-import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { type ReactNode, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { EpisodeFilesDrawer } from './EpisodeFilesDrawer.tsx'
+import { folderLocation } from './FolderDeleteDialog.tsx'
+import { MediaFileTags } from './MediaFileTags.tsx'
 import { type MediaColumn, MediaTable, compileMediaSearch } from './MediaTable.tsx'
 import { RefreshProgress } from './RefreshStatus.tsx'
 import { ScopedMediaInfoProgress, type ScopedMediaInfoRefresh } from './ScopedMediaInfoRefresh.tsx'
 import { TrackerSearchButton } from './TrackerSearchButton.tsx'
-import { type EpisodeEvidenceTab, episodeColumns, episodeSearchFields, episodeTrackerColumn } from './mediaEvidence.tsx'
+import { type EpisodeEvidenceTab, episodeCode, episodeColumns, episodeSearchFields, episodeTrackerColumn } from './mediaEvidence.tsx'
 import { type MediaAvailability, MediaAvailabilityFilter, isMediaAvailability, matchesAvailability } from './mediaStatus.tsx'
 
 function episodeFileSize(episode: MediaEpisode) {
@@ -37,6 +39,24 @@ function SeasonFileSize({ episodes }: { episodes: MediaEpisode[] }) {
 }
 
 export type EpisodeLink = { id: string; navigationKey: string }
+
+function EpisodeFileList({ id, episode }: { id: string; episode: MediaEpisode }) {
+	return (
+		<ul id={id} aria-label={`Files for ${episodeCode(episode)}`} className="min-w-0 divide-y divide-divider px-3 text-small lg:ps-10">
+			{episode.files.map((file) => (
+				<li key={folderLocation(file)} className="flex min-w-0 items-start gap-3 py-2">
+					<div className="min-w-0 flex-1">
+						<p className="font-medium [overflow-wrap:anywhere]" title={folderLocation(file)}>
+							{file.path.slice(file.path.lastIndexOf('/') + 1)}
+						</p>
+						<MediaFileTags tags={file.mediaInfo} />
+					</div>
+					<span className="shrink-0 whitespace-nowrap tabular-nums text-default-600">{prettyBytes(file.size)}</span>
+				</li>
+			))}
+		</ul>
+	)
+}
 
 function LinkedEpisodeLabel({ children }: { children: ReactNode }) {
 	const targetRef = useRef<HTMLSpanElement>(null)
@@ -67,19 +87,44 @@ function showEpisodeColumns(
 	show: MediaTitleDetail['title'],
 	searchEnabled: boolean,
 	onViewEvidence: (episode: MediaEpisode, tab: EpisodeEvidenceTab) => void,
-	link: EpisodeLink | undefined
+	link: EpisodeLink | undefined,
+	files: { expanded: ReadonlySet<number>; listId: (episode: MediaEpisode) => string; toggle: (episode: MediaEpisode) => void }
 ): MediaColumn<MediaEpisode>[] {
 	const [nameColumn, ...evidenceColumns] = episodeColumns<MediaEpisode>(onViewEvidence)
 	const columns: MediaColumn<MediaEpisode>[] = [
 		{
 			...nameColumn,
 			compact: { span: 'full' },
-			cell: (episode) =>
-				link && String(episode.id) === link.id ? (
-					<LinkedEpisodeLabel key={link.navigationKey}>{nameColumn.cell(episode)}</LinkedEpisodeLabel>
-				) : (
-					nameColumn.cell(episode)
-				),
+			cell: (episode) => {
+				const label = nameColumn.cell(episode)
+				const expanded = files.expanded.has(episode.id)
+				const Chevron = expanded ? IconChevronDown : IconChevronRight
+				return (
+					<div className="flex min-w-0 items-center gap-1">
+						{episode.files.length > 0 ? (
+							<Button
+								isIconOnly={true}
+								size="sm"
+								variant="light"
+								className="size-6 min-w-0 shrink-0 text-default-600"
+								aria-label={`${expanded ? 'Hide' : 'Show'} files for ${episodeCode(episode)}`}
+								aria-expanded={expanded}
+								aria-controls={expanded ? files.listId(episode) : undefined}
+								onPress={() => files.toggle(episode)}
+							>
+								<Chevron size={16} aria-hidden={true} />
+							</Button>
+						) : (
+							<span className="w-6 shrink-0" aria-hidden={true} />
+						)}
+						{link && String(episode.id) === link.id ? (
+							<LinkedEpisodeLabel key={link.navigationKey}>{label}</LinkedEpisodeLabel>
+						) : (
+							label
+						)}
+					</div>
+				)
+			},
 		},
 		...evidenceColumns.map((column): MediaColumn<MediaEpisode> => ({ ...column, compact: { span: 'half', showLabel: true } })),
 		episodeSizeColumn,
@@ -169,6 +214,8 @@ export function SeasonEpisodeTables({
 }) {
 	const filterId = `show-${detail.title.key}-episodes`
 	const [viewed, setViewed] = useState<{ episodeId: number; tab: EpisodeEvidenceTab }>()
+	const [expanded, setExpanded] = useState<ReadonlySet<number>>(() => new Set())
+	const fileListPrefix = useId()
 	const [search, setSearch] = useLibraryTablePreference(filterId, 'search', '', (value): value is string => typeof value === 'string')
 	const [availability, setAvailability] = useLibraryTablePreference<MediaAvailability>(
 		filterId,
@@ -196,11 +243,13 @@ export function SeasonEpisodeTables({
 
 	const { key: showKey, title, metadata } = detail.title
 	const searchEnabled = canSearch && Boolean(metadata)
+	const listId = (episode: MediaEpisode) => `${fileListPrefix}-files-${episode.id}`
 	const columns = showEpisodeColumns(
 		detail.title,
 		searchEnabled,
 		(episode, tab) => setViewed({ episodeId: episode.id, tab }),
-		visibleLink
+		visibleLink,
+		{ expanded, listId, toggle: toggleEpisodeFiles }
 	)
 	const seasons = episodesBySeason(detail.episodes)
 	const regularSeasons = [...seasons].filter(([number]) => number > 0).sort(([a], [b]) => a - b)
@@ -209,6 +258,18 @@ export function SeasonEpisodeTables({
 	const episodeJobId = mediaInfo?.job?.scope.episodeId
 	const drawerHasJob = episodeJobId !== undefined && episodeJobId === viewedEpisode?.id
 	const jobSeason = mediaInfo?.job?.scope.season ?? detail.episodes.find(({ id }) => id === episodeJobId)?.season
+
+	function toggleEpisodeFiles(episode: MediaEpisode) {
+		setExpanded((current) => {
+			const next = new Set(current)
+			if (next.has(episode.id)) {
+				next.delete(episode.id)
+			} else {
+				next.add(episode.id)
+			}
+			return next
+		})
+	}
 
 	function seasonActions(season: number, label: string) {
 		return (
@@ -251,6 +312,9 @@ export function SeasonEpisodeTables({
 				compactCards={true}
 				rows={visible}
 				rowKey={(episode) => episode.id}
+				renderRowDetails={(episode) =>
+					episode.files.length > 0 && expanded.has(episode.id) ? <EpisodeFileList id={listId(episode)} episode={episode} /> : null
+				}
 				initialSort={{ column: 'episode', direction: 'ascending' }}
 				emptyContent={error ? null : 'No episodes match the current filters.'}
 			/>

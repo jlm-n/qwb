@@ -2,8 +2,11 @@ import { libraryScanCounts, libraryScanDetail } from '@/lib/libraryRefresh'
 import type { LibraryRefreshSource, LibraryRefreshStatus, LibraryStatus } from '@/types/library-inventory'
 import { Alert, Button, Popover, PopoverContent, PopoverTrigger, Progress } from '@heroui/react'
 import { IconChevronDown, IconRefresh } from '@tabler/icons-react'
+import clsx from 'clsx'
 import { RefreshStatus } from './RefreshStatus.tsx'
 import { libraryRefreshSources } from './useLibraryConnection.ts'
+
+const refreshAnimation = 'motion-safe:animate-[spin_1s_linear_infinite_reverse]'
 
 const sourceLabels: Record<LibraryRefreshSource, string> = {
 	filesystem: 'Refresh filesystem',
@@ -54,9 +57,7 @@ function RefreshControl({
 				size="sm"
 				variant="flat"
 				isDisabled={disabled}
-				startContent={
-					<IconRefresh size={16} aria-hidden={true} className={loading ? 'animate-spin motion-reduce:animate-none' : undefined} />
-				}
+				startContent={<IconRefresh size={16} aria-hidden={true} className={loading ? refreshAnimation : undefined} />}
 				onPress={() => {
 					if (!loading) {
 						refresh()
@@ -146,12 +147,7 @@ export function LibraryRefreshControls({
 					aria-busy={refreshing}
 					className="min-w-0 shrink-0 gap-1.5 px-2.5 sm:px-3"
 					variant="bordered"
-					startContent={
-						<IconRefresh
-							className={refreshing ? 'size-4 shrink-0 animate-spin motion-reduce:animate-none' : 'size-4 shrink-0'}
-							aria-hidden={true}
-						/>
-					}
+					startContent={<IconRefresh className={clsx('size-4 shrink-0', refreshing && refreshAnimation)} aria-hidden={true} />}
 					endContent={<IconChevronDown className="size-3.5 shrink-0 text-default-600" aria-hidden={true} />}
 				>
 					<span className="hidden sm:inline">Refresh</span>

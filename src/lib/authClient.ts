@@ -8,5 +8,14 @@ export const authClient = createAuthClient({
 	fetchOptions: {
 		onResponse: ({ request, response }) => checkSessionResponse(request.url, response),
 	},
-	plugins: [usernameClient(), passkeyClient(), inferAdditionalFields({ user: { role: { type: 'string', input: false } } })],
+	plugins: [
+		usernameClient(),
+		passkeyClient(),
+		inferAdditionalFields({
+			user: {
+				role: { type: 'string', input: false },
+				localDevelopment: { type: 'boolean', required: false, input: false },
+			},
+		}),
+	],
 })

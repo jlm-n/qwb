@@ -1,11 +1,11 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { once } from 'node:events';
+import { createServer } from 'node:http';
 import { isIP } from 'node:net';
-import { fromNodeHeaders } from 'better-auth/node';
 import express from 'express';
 import { createProxyMiddleware } from 'http-proxy-middleware';
-import { createQwbAuthentication } from '../server/auth.ts';
 import { GlobalSearchError, createGlobalSearch } from '../server/global-search.ts';
+import { createGoWorker } from '../server/go-worker.ts';
 import { createLibraryDiscover, readDiscoverQuery } from '../server/library-discover.ts';
 import { MediaProviderError } from '../server/media-providers.ts';
 import { createMonitoring } from '../server/monitoring.ts';
@@ -15,6 +15,7 @@ import { readQwbConfig } from '../server/runtime-config.ts';
 const loopback = '127.0.0.1';
 const ipv6Loopback = '::1';
 const staticMode = process.argv.includes('--static');
+const workerMode = process.argv.includes('--go-worker');
 const internalMcpHeader = 'x-qwb-mcp-internal';
 
 function readSeconds(settings, name, defaultSeconds) {
@@ -67,6 +68,8 @@ function listen(app, port, address, optional = false) {
 }
 
 async function startServer() {
+  const worker = workerMode ? createGoWorker(process.env) : undefined;
+  if (worker) delete process.env.QWB_GO_WORKER_TOKEN;
   const { settings, loadedPath } = readQwbConfig();
   if (loadedPath) console.log(`Loaded QWB configuration from ${loadedPath}`);
 
@@ -74,7 +77,7 @@ async function startServer() {
   const host = configuredBindHost || loopback;
   const urlHost = isIP(host) === 6 ? `[${host}]` : host;
   const port = Number(settings.QWB_PORT ?? 5173);
-  if (!Number.isInteger(port) || port < 1 || port > (staticMode ? 65535 : 65534)) {
+  if (!Number.isInteger(port) || port < 1 || port > (staticMode || worker ? 65535 : 65534)) {
     throw new Error('QWB_PORT must be a valid port');
   }
   const origin = URL.parse(settings.QWB_ORIGIN?.trim() || `http://localhost:${port}`);
@@ -94,10 +97,31 @@ async function startServer() {
 
   const mcpToken = settings.QWB_MCP_HTTP_TOKEN?.trim();
   // Authenticate the MCP server's own API requests independently of the browser origin checks.
-  const internalMcpToken = mcpToken ? Buffer.from(randomBytes(32).toString('hex')) : undefined;
-  const authentication = await createQwbAuthentication({ origin: origin.origin, env: settings });
+  const internalMcpToken = mcpToken && !worker ? Buffer.from(randomBytes(32).toString('hex')) : undefined;
   const app = express();
-  const localBrowserOrigin = origin.protocol === 'http:' && origin.hostname === 'localhost';
+  let authentication;
+  let requireQwbSession;
+  if (worker) {
+    app.use((req, res, next) => {
+      if (!worker.authorize(req)) return res.sendStatus(401);
+      next();
+    });
+    requireQwbSession = (_req, _res, next) => next();
+  } else {
+    const [{ fromNodeHeaders }, { createQwbAuthentication }] = await Promise.all([
+      import('better-auth/node'),
+      import('../server/auth.ts'),
+    ]);
+    authentication = await createQwbAuthentication({ origin: origin.origin, env: settings });
+    requireQwbSession = async (req, res, next) => {
+      if (authorizeInternalMcp(req, internalMcpToken)) return next();
+      if (!isAllowedBrowserRequest(req, origin)) return res.sendStatus(403);
+      const session = await authentication.getSession(fromNodeHeaders(req.headers));
+      if (!session) return res.sendStatus(401);
+      next();
+    };
+  }
+  const localBrowserOrigin = !worker && origin.protocol === 'http:' && origin.hostname === 'localhost';
   if (localBrowserOrigin) {
     const suffix = origin.port ? `:${origin.port}` : '';
     const literalHosts = new Set([`${loopback}${suffix}`, `[${ipv6Loopback}]${suffix}`]);
@@ -107,19 +131,13 @@ async function startServer() {
     });
   }
   app.get('/healthz', (_req, res) => res.sendStatus(200));
-  app.all('/api/auth/{*path}', (req, res) => {
-    if (!isAllowedBrowserRequest(req, origin)) {
-      return res.status(403).json({ code: 'WRONG_ORIGIN', message: `Open QWB at ${origin.origin} to check your session.` });
-    }
-    return authentication.handler(req, res);
-  });
-
-  async function requireQwbSession(req, res, next) {
-    if (authorizeInternalMcp(req, internalMcpToken)) return next();
-    if (!isAllowedBrowserRequest(req, origin)) return res.sendStatus(403);
-    const session = await authentication.getSession(fromNodeHeaders(req.headers));
-    if (!session) return res.sendStatus(401);
-    next();
+  if (authentication) {
+    app.all('/api/auth/{*path}', (req, res) => {
+      if (!isAllowedBrowserRequest(req, origin)) {
+        return res.status(403).json({ code: 'WRONG_ORIGIN', message: `Open QWB at ${origin.origin} to check your session.` });
+      }
+      return authentication.handler(req, res);
+    });
   }
 
   let library;
@@ -301,13 +319,16 @@ async function startServer() {
   });
   app.use('/api/v2', requireQwbSession, noteProxyActivity, apiProxy);
 
-  if (mcpToken && internalMcpToken) {
+  if (mcpToken) {
     const [{ createQwbClient }, { createQwbMcpHttpHandler }] = await Promise.all([
       import('../server/mcp/client.ts'),
       import('../server/mcp/http.ts'),
     ]);
     const internalHost = host === '0.0.0.0' ? loopback : host === '::' ? '[::1]' : urlHost;
-    const client = createQwbClient({
+    const client = createQwbClient(worker ? {
+      baseUrl: worker.baseUrl,
+      fetch: worker.fetch,
+    } : {
       baseUrl: `http://${internalHost}:${port}`,
       fetch: (url, init) => {
         const headers = new Headers(init.headers);
@@ -320,10 +341,10 @@ async function startServer() {
     app.all('/mcp', (_req, res) => res.sendStatus(404));
   }
 
-  if (staticMode) {
+  if (staticMode && !worker) {
     const { fileURLToPath } = await import('node:url');
     app.use(express.static(fileURLToPath(new URL('../dist/', import.meta.url))));
-  } else {
+  } else if (!worker) {
     const { createServer: createViteServer } = await import('vite');
     const vitePort = port + 1;
     const vite = await createViteServer({
@@ -338,12 +359,12 @@ async function startServer() {
     }));
   }
 
-  const bindings = [listen(app, port, host)];
+  const bindings = worker ? [worker.listen(createServer(app))] : [listen(app, port, host)];
   if (!configuredBindHost && localBrowserOrigin) {
     bindings.push(listen(app, port, ipv6Loopback, true));
   }
   const servers = (await Promise.all(bindings)).filter(Boolean);
-  console.log(`QWB running at ${origin.origin}`);
+  console.log(worker ? 'QWB compatibility worker listening on its private socket' : `QWB running at ${origin.origin}`);
   console.log(`Forwarding /api/v2 requests to ${target.origin}${target.pathname}`);
   console.log(`qBittorrent polling: ${intervalMs / 1000}s active, ${idleIntervalMs / 1000}s idle after ${activeWindowMs / 1000}s without proxy requests`);
   if (mcpToken) console.log('MCP Streamable HTTP enabled at /mcp');
@@ -352,7 +373,7 @@ async function startServer() {
 
   Promise.all(servers.map((server) => once(server, 'close'))).then(async () => {
     live.close();
-    authentication.close();
+    authentication?.close();
     try {
       monitoring?.close();
     } finally {
@@ -362,7 +383,7 @@ async function startServer() {
     console.error('Failed to close QWB:', error);
     process.exitCode = 1;
   });
-  if (staticMode) {
+  if (staticMode || worker) {
     const closeServers = () => {
       for (const server of servers) server.close();
     };

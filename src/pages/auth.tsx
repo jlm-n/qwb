@@ -1,6 +1,7 @@
 import { qwbFetch } from '@/api/qwbFetch'
 import { SessionCheckError } from '@/components/layout/SessionCheckError'
 import { authClient } from '@/lib/authClient'
+import { allowsPasswordSignIn } from '@/lib/sessionDiagnostics'
 import { Accordion, AccordionItem, Alert, Button, Form, Image, Input, Link, Spinner } from '@heroui/react'
 import { IconFingerprint } from '@tabler/icons-react'
 import { type FormEvent, type ReactNode, useState } from 'react'
@@ -100,7 +101,7 @@ export function LoginPage() {
 	if (session) {
 		return <Navigate to={from} replace={true} />
 	}
-	const passwordForm = (
+	const passwordForm = allowsPasswordSignIn() && (
 		<Form validationBehavior="native" className="flex flex-col items-stretch gap-3" onSubmit={signInWithPassword}>
 			<Input
 				label="Username"
@@ -131,21 +132,23 @@ export function LoginPage() {
 					<Button color="primary" startContent={passkeyIcon} isDisabled={busy} onPress={() => run(signInWithPasskey)}>
 						Sign in with a passkey
 					</Button>
-					<Accordion
-						className="px-0"
-						isCompact={true}
-						disableAnimation={true}
-						keepContentMounted={true}
-						selectedKeys={passwordOpen ? ['password'] : []}
-						onSelectionChange={(keys) => setPasswordOpen(keys === 'all' || keys.has('password'))}
-						itemClasses={{ title: 'text-small text-default-600', content: 'p-0' }}
-					>
-						<AccordionItem key="password" title="Administrator sign-in">
-							<div hidden={!passwordOpen} className="pt-2">
-								{passwordForm}
-							</div>
-						</AccordionItem>
-					</Accordion>
+					{passwordForm && (
+						<Accordion
+							className="px-0"
+							isCompact={true}
+							disableAnimation={true}
+							keepContentMounted={true}
+							selectedKeys={passwordOpen ? ['password'] : []}
+							onSelectionChange={(keys) => setPasswordOpen(keys === 'all' || keys.has('password'))}
+							itemClasses={{ title: 'text-small text-default-600', content: 'p-0' }}
+						>
+							<AccordionItem key="password" title="Administrator sign-in">
+								<div hidden={!passwordOpen} className="pt-2">
+									{passwordForm}
+								</div>
+							</AccordionItem>
+						</Accordion>
+					)}
 				</>
 			) : (
 				<>
@@ -192,6 +195,9 @@ export function EnrollPage() {
 				<SessionCheckError error={sessionError} retry={refetch} />
 			</AuthCard>
 		)
+	}
+	if (session?.user.localDevelopment) {
+		return <Navigate to="/" replace={true} />
 	}
 	return (
 		<AuthCard title="Join QWB">
@@ -334,20 +340,26 @@ export function AccountPage() {
 				<h1 className="text-xl font-semibold">Account</h1>
 				<p className="text-small text-default-600">{session.user.username ?? session.user.name}</p>
 			</div>
-			<div className="flex flex-wrap gap-2">
-				{canUsePasskeys && (
-					<Button color="primary" startContent={passkeyIcon} isDisabled={busy} onPress={() => run(addPasskey)}>
-						Add a passkey
-					</Button>
-				)}
-				<Button variant="bordered" isDisabled={busy} onPress={() => run(signOut)}>
-					Sign out
-				</Button>
-			</div>
-			{!canUsePasskeys && <PasskeyContextNotice />}
-			{notice && <output className="text-small">{notice}</output>}
-			<AuthError>{error}</AuthError>
-			{canUsePasskeys && session.user.role === 'admin' && <Invitations />}
+			{session.user.localDevelopment ? (
+				<p className="text-small text-default-600">Authentication is disabled for local development.</p>
+			) : (
+				<>
+					<div className="flex flex-wrap gap-2">
+						{canUsePasskeys && (
+							<Button color="primary" startContent={passkeyIcon} isDisabled={busy} onPress={() => run(addPasskey)}>
+								Add a passkey
+							</Button>
+						)}
+						<Button variant="bordered" isDisabled={busy} onPress={() => run(signOut)}>
+							Sign out
+						</Button>
+					</div>
+					{!canUsePasskeys && <PasskeyContextNotice />}
+					{notice && <output className="text-small">{notice}</output>}
+					<AuthError>{error}</AuthError>
+					{canUsePasskeys && session.user.role === 'admin' && <Invitations />}
+				</>
+			)}
 		</section>
 	)
 }

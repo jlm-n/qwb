@@ -52,7 +52,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" -t "Release $TAG" --notes-from-tag "qwb-${TAG}.tar.gz"
+        run: |
+          flags=()
+          if [[ "${TAG%%+*}" == *-* ]]; then
+            flags+=(--prerelease --latest=false)
+          fi
+          gh release create "$TAG" -t "Release $TAG" --notes-from-tag "${flags[@]}" "qwb-${TAG}.tar.gz"
 
   docker-metadata:
     name: Prepare Docker release

@@ -20,6 +20,13 @@
 tools/**
 !tools/dev-proxy.js
 !tools/docker-entrypoint.sh
+!go.mod
+!go.sum
+!frontend_*.go
+!cmd/
+!cmd/**
+!internal/
+!internal/**
 
 **/.env*
 **/qwb.conf

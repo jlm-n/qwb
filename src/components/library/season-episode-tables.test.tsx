@@ -231,6 +231,54 @@ test('hides season and episode search when trackers are unavailable', () => {
 	expect(screen.queryByText('Find torrents')).toBeNull()
 })
 
+test('expands episode files inline with saved MediaInfo tags independently', () => {
+	const firstFile: LibraryFile = {
+		root: 'tvshows',
+		path: 'Fixture Show/Season 1/first.mkv',
+		size: 1_000,
+		modifiedAt: '2020-01-01T00:00:00.000Z',
+		association: 'unassociated',
+		stale: false,
+		torrents: [],
+		mediaInfo: { videoCodecs: ['H265'], hdr: ['HDR10'], audio: ['fr'], subtitles: ['en'] },
+	}
+	const alternate = { ...firstFile, path: 'Fixture Show/Season 1/first-alt.mkv', mediaInfo: undefined }
+	const secondFile = { ...alternate, path: 'Fixture Show/Season 1/second.mkv' }
+	showEpisodes([
+		{ ...episode(1, 1, 'First', 'present'), files: [firstFile, alternate] },
+		{ ...episode(1, 2, 'Second', 'present'), files: [secondFile] },
+	])
+	const seasonTable = within(screen.getByRole('grid', { name: 'Season 1' }))
+	const showFirst = seasonTable.getByRole('button', { name: 'Show files for S01E01' })
+	expect(showFirst.getAttribute('aria-expanded')).toBe('false')
+	expect(seasonTable.queryByRole('list', { name: 'Files for S01E01' })).toBeNull()
+	fireEvent.click(showFirst)
+	const hideFirst = seasonTable.getByRole('button', { name: 'Hide files for S01E01' })
+	const firstFiles = seasonTable.getByRole('list', { name: 'Files for S01E01' })
+	expect(hideFirst.getAttribute('aria-expanded')).toBe('true')
+	expect(hideFirst.getAttribute('aria-controls')).toBe(firstFiles.id)
+	const detailsRow = hideFirst.closest('tr')?.nextElementSibling
+	expect(detailsRow?.contains(firstFiles)).toBe(true)
+	expect(firstFiles.closest('td')?.colSpan).toBe(seasonTable.getAllByRole('columnheader').length)
+	const details = within(firstFiles)
+	expect(details.getByText('first.mkv')).toBeTruthy()
+	expect(details.getByText('first-alt.mkv')).toBeTruthy()
+	expect(details.getByText('H265')).toBeTruthy()
+	expect(details.getByText('HDR10')).toBeTruthy()
+	expect(within(details.getByRole('list', { name: 'Audio languages' })).getByText('FR')).toBeTruthy()
+	expect(within(details.getByRole('list', { name: 'Subtitle languages' })).getByText('EN')).toBeTruthy()
+
+	fireEvent.click(seasonTable.getByRole('button', { name: 'Show files for S01E02' }))
+	expect(within(seasonTable.getByRole('list', { name: 'Files for S01E02' })).getByText('second.mkv')).toBeTruthy()
+	fireEvent.click(seasonTable.getByRole('columnheader', { name: 'Episode' }))
+	expect(seasonTable.getAllByRole('rowheader')[0].textContent).toContain('Second')
+	expect(hideFirst.closest('tr')?.nextElementSibling?.contains(firstFiles)).toBe(true)
+	fireEvent.click(hideFirst)
+	expect(seasonTable.queryByRole('list', { name: 'Files for S01E01' })).toBeNull()
+	expect(seasonTable.getByRole('list', { name: 'Files for S01E02' })).toBeTruthy()
+	expect(screen.queryByRole('dialog')).toBeNull()
+})
+
 test('shows a compact file count and keeps the file drawer open after deleting one copy', async () => {
 	const file: LibraryFile = {
 		root: 'tvshows',

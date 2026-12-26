@@ -355,6 +355,7 @@ type MediaTableProps<Row> = {
 	rows: Row[]
 	rowKey: (row: Row) => Key
 	measureRow?: (row: Row) => boolean
+	renderRowDetails?: (row: Row) => ReactNode
 	fillViewport?: boolean
 	allowAllRows?: boolean
 	fillColumn?: string
@@ -421,6 +422,7 @@ function NativeMediaTable<Row>({
 	columns,
 	rowKey,
 	measureRow,
+	renderRowDetails,
 	fillColumn,
 	compactCards,
 	loading,
@@ -433,7 +435,16 @@ function NativeMediaTable<Row>({
 	selection,
 }: Pick<
 	MediaTableProps<Row>,
-	'label' | 'columns' | 'rowKey' | 'measureRow' | 'fillColumn' | 'compactCards' | 'loading' | 'emptyContent' | 'onRowContextMenu'
+	| 'label'
+	| 'columns'
+	| 'rowKey'
+	| 'measureRow'
+	| 'renderRowDetails'
+	| 'fillColumn'
+	| 'compactCards'
+	| 'loading'
+	| 'emptyContent'
+	| 'onRowContextMenu'
 > & {
 	items: Row[]
 	tableRef: RefObject<HTMLTableElement>
@@ -471,15 +482,33 @@ function NativeMediaTable<Row>({
 				loadingContent={<Spinner aria-label={`Loading ${label.toLocaleLowerCase()}`} size="sm" />}
 				emptyContent={emptyContent}
 			>
-				{items.map((row) => (
-					<TableRow
-						key={rowKey(row)}
-						data-list-table-row={(measureRow?.(row) ?? true) ? '' : undefined}
-						onContextMenu={onRowContextMenu ? (event) => onRowContextMenu(row, event) : undefined}
-					>
-						{columns.map((column) => renderMediaCell(column, row, fillColumn, Boolean(compactCards)))}
-					</TableRow>
-				))}
+				{items.flatMap((row) => {
+					const details = renderRowDetails?.(row)
+					const key = rowKey(row)
+					const regularRow = (
+						<TableRow
+							key={key}
+							className={details && compactCards ? 'max-lg:rounded-b-none' : undefined}
+							data-list-table-row={(measureRow?.(row) ?? true) ? '' : undefined}
+							onContextMenu={onRowContextMenu ? (event) => onRowContextMenu(row, event) : undefined}
+						>
+							{columns.map((column) => renderMediaCell(column, row, fillColumn, Boolean(compactCards)))}
+						</TableRow>
+					)
+					return details
+						? [
+								regularRow,
+								<TableRow
+									key={`${key}:details`}
+									className={compactCards ? 'max-lg:-mt-2 max-lg:rounded-t-none' : undefined}
+								>
+									<TableCell colSpan={columns.length} className="p-0 max-lg:col-span-full">
+										{details}
+									</TableCell>
+								</TableRow>,
+							]
+						: regularRow
+				})}
 			</TableBody>
 		</Table>
 	)
@@ -491,6 +520,7 @@ export function MediaTable<Row>({
 	rows,
 	rowKey,
 	measureRow,
+	renderRowDetails,
 	fillViewport = false,
 	fillColumn,
 	compactCards = false,
@@ -535,7 +565,7 @@ export function MediaTable<Row>({
 		allowAllRows
 	)
 	const layout = tableLayout(fillViewport, paginate, viewportHeight)
-	const virtualized = pagination.rowsPerPage === 'all' && items.length > virtualRowThreshold
+	const virtualized = !renderRowDetails && pagination.rowsPerPage === 'all' && items.length > virtualRowThreshold
 	const tableClasses = compactCards ? compactTableClasses(layout.slots, Boolean(rowSelection)) : layout.slots
 	const { virtualScrollRef, resetScroll } = useTableScroll(scrollRef, pageResetKey)
 	const sortDescriptor = remote?.sort ?? sort
@@ -612,6 +642,7 @@ export function MediaTable<Row>({
 					columns={columns}
 					rowKey={rowKey}
 					measureRow={measureRow}
+					renderRowDetails={renderRowDetails}
 					fillColumn={fillColumn}
 					compactCards={compactCards}
 					loading={loading}

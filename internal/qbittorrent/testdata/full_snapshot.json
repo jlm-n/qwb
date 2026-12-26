@@ -1,0 +1,19 @@
+{
+  "rid": 42,
+  "full_update": true,
+  "torrents": {
+    "1111111111111111111111111111111111111111": {
+      "name": "Fixture Documentary",
+      "state": "stalledUP",
+      "size": 1048576,
+      "save_path": "/fixtures/movies",
+      "future_qbittorrent_field": { "exact_count": 9007199254740993 }
+    },
+    "2222222222222222222222222222222222222222": {
+      "name": "Fixture Series S01",
+      "state": "downloading",
+      "progress": 0.25
+    }
+  },
+  "server_state": { "connection_status": "connected" }
+}

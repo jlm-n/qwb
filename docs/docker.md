@@ -1,6 +1,30 @@
 # Deploy QWB with Docker
 
-The image includes the QWB web app and its API server on TCP port `5173`. Starting with `1.1.0`, QWB uses Better Auth for browser sessions and connects to qBittorrent with a server-side API token. Configure credentials and media paths before starting the container. Keep the existing proxy authentication until you switch from `1.0.0` to a release with Better Auth.
+The stable `1.2.x` image includes the QWB web app and its API server on TCP port `5173`. It uses Better Auth for browser sessions and connects to qBittorrent with a server-side API token. Configure credentials and media paths before starting the container. For `1.3.0-rc.1`, use the [Go deployment instructions](#go-backend-preview).
+
+## Go backend preview
+
+Use `ghcr.io/jlm-n/qwb:1.3.0-rc.1` for the Go image. This preview leaves `latest` on the stable Node release, which continues to use the standard Unraid template.
+
+The Go image serves the web app, API and MCP on port `15173` by default. On Unraid, set `QWB_PORT=5173` if you want to keep the current container port mapping. Keep your qBittorrent token, `/data` and media mounts, and the `PUID` and `PGID` in the container environment. Stop the old QWB instance before sharing its `/data` volume, and back up that volume first. The inventory and monitoring use their existing paths. Go creates its own account database at `/data/auth-go.sqlite` by default.
+
+Set `QWB_ORIGIN` to the exact browser origin, such as `https://qwb.example.net`, and set `QWB_BIND_HOST=0.0.0.0` for network ingress inside Docker. Forward requests from an HTTPS reverse proxy that preserves the public Host header. Keep the backend port on a private Docker network or publish it to host loopback for a proxy running on the NAS. Configure `QWB_GO_TRUSTED_PROXIES` with the proxy's actual address or CIDR when QWB needs the forwarded client address. [HTTPS forwarding example](#secure-browser-access)
+
+Set `QWB_ADMIN_USERNAME` and use the Unraid host terminal to create the first passkey invitation. Replace `QWB` with the actual container name. `qwb-entrypoint` runs the command with the service's configured UID and GID.
+
+```sh
+docker exec QWB qwb-entrypoint qwb bootstrap
+```
+
+Open the printed link privately at the configured origin. Users from Better Auth need to enroll passkeys again. Once the Go administrator is enrolled, use **Account → Invite a user** for users who still need a Go account.
+
+For an existing Go account, the following command issues a new, single-use enrollment link that expires after 15 minutes. A new link supersedes the previous unconsumed link for that user.
+
+```sh
+docker exec QWB qwb-entrypoint qwb recover YOUR_USERNAME
+```
+
+Open the recovery link while signed out or in a private window. Registering the new passkey keeps the account and its existing passkeys and revokes its previous sessions. Treat the link as a temporary credential.
 
 ## Build and publish
 
@@ -18,7 +42,7 @@ The workflow publishes with the repository's built-in `GITHUB_TOKEN`. If the pac
 Build from the repository root after setting up `tools/.env` as described below. Use an unused host port to check the health endpoint.
 
 ```sh
-docker build -t qwb:local .
+docker build --target runtime -t qwb:local .
 docker run -d --rm --name qwb-smoke --env-file tools/.env \
   -e QWB_ORIGIN=http://localhost:15173 -e QWB_LIBRARY_ENABLED=0 \
   -p 127.0.0.1:15173:5173 qwb:local
