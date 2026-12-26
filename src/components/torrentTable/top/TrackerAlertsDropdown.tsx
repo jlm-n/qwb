@@ -24,7 +24,7 @@ export function TrackerAlertsDropdown({
 
 	return (
 		<Dropdown>
-			<DropdownTrigger className="hidden sm:flex">
+			<DropdownTrigger>
 				<Button
 					aria-label={label}
 					title={label}

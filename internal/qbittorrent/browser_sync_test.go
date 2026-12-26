@@ -78,6 +78,22 @@ func TestBrowserSyncUsesLocalRIDAndReplaysRecentPatches(t *testing.T) {
 	}
 }
 
+func TestBrowserSyncReportsUpstreamTimeout(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}))
+	defer upstream.Close()
+	client, err := NewClientWithTimeout(upstream.URL, "fixture-token", 50*time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := httptest.NewRecorder()
+	client.Handler(context.Background(), time.Second).ServeHTTP(response, httptest.NewRequest(http.MethodGet, mainDataPath+"?rid=0", nil))
+	if response.Code != http.StatusGatewayTimeout || response.Body.String() != "{\"error\":\"qBittorrent took too long to respond.\"}\n" {
+		t.Fatalf("expected a sanitized upstream timeout, got HTTP %d: %s", response.Code, response.Body)
+	}
+}
+
 func TestBrowserSyncSendsFullWhenADeletedTorrentWasReinserted(t *testing.T) {
 	syncer := fixtureSyncer(t, []pollFixture{
 		{rid: "0", body: `{"rid":20,"full_update":true,"torrents":{"id":{"name":"Fixture","old":10}}}`},

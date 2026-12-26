@@ -5,9 +5,6 @@ import type { TorrentStatusCounts } from '@/components/torrentTable/torrentStatu
 import type { TrackerAlertCounts, TrackerAlertFilter } from '@/components/torrentTable/trackerAlerts'
 import type { QBittorrentTorrent } from '@/types/QBittorrentTorrent'
 import { ButtonGroup, type Selection } from '@heroui/react'
-import { IconArrowNarrowDown, IconArrowNarrowUp } from '@tabler/icons-react'
-import prettyBytes from 'pretty-bytes'
-import { memo } from 'react'
 import { CategoriesDropdown } from './CategoriesDropdown.tsx'
 import { ShowBottomPanelButton } from './ShowBottomPanelButton.tsx'
 import { TagsDropdown } from './TagsDropdown.tsx'
@@ -15,13 +12,6 @@ import { TorrentRefreshButtons } from './TorrentRefreshButtons.tsx'
 import { TorrentSearchInput } from './TorrentSearchInput.tsx'
 import { TrackerAlertsDropdown } from './TrackerAlertsDropdown.tsx'
 import { TrackersDropdown } from './TrackersDropdown.tsx'
-
-const SpeedDisplay = memo(({ speed, total, type }: { speed: number; total: number; type: 'download' | 'upload' }) => (
-	<span className="flex text-default-400 text-small min-w-15">
-		{type === 'download' ? <IconArrowNarrowDown /> : <IconArrowNarrowUp />}
-		{`${prettyBytes(speed || 0)}/s (${prettyBytes(total || 0)})`}
-	</span>
-))
 
 export function TorrentTableTop({
 	autoRefreshEnabled,
@@ -37,10 +27,6 @@ export function TorrentTableTop({
 	onCategoryFilterChange,
 	searchFilter,
 	selectedTorrentHashes,
-	serverDownloadSessionTotal,
-	serverDownloadSpeed,
-	serverUploadSessionTotal,
-	serverUploadSpeed,
 	showBottomPanel,
 	statusCounts,
 	statusFilter,
@@ -67,10 +53,6 @@ export function TorrentTableTop({
 	onCategoryFilterChange: (categoryFilter: Selection) => void
 	searchFilter: string
 	selectedTorrentHashes: string[]
-	serverDownloadSessionTotal: number
-	serverDownloadSpeed: number
-	serverUploadSessionTotal: number
-	serverUploadSpeed: number
 	showBottomPanel: boolean
 	statusCounts: TorrentStatusCounts
 	statusFilter: Selection
@@ -85,47 +67,39 @@ export function TorrentTableTop({
 	torrents: Map<string, QBittorrentTorrent>
 }) {
 	return (
-		<div className="flex flex-col gap-3 p-3">
-			<div className="flex min-w-0 w-full flex-wrap items-center gap-2">
-				<div className="min-w-0 flex-1 basis-40">
-					<TorrentSearchInput searchFilter={searchFilter} onSearchFilterChange={onSearchFilterChange} />
-				</div>
-				<div className="flex max-w-full flex-wrap items-center gap-2">
-					<ButtonGroup>
-						<ShowBottomPanelButton showBottomPanel={showBottomPanel} onShowBottomPanelChange={onShowBottomPanelChange} />
-						<TorrentRefreshButtons
-							isRefreshing={isRefreshing}
-							autoRefreshEnabled={autoRefreshEnabled}
-							onIncrementalTorrentRefresh={onIncrementalTorrentRefresh}
-							onAutoRefreshChange={onAutoRefreshChange}
-						/>
-					</ButtonGroup>
-					<TorrentAddButton />
-				</div>
+		<div className="flex min-w-0 shrink-0 flex-wrap items-center gap-2 p-3">
+			<div className="min-w-0 flex-1 basis-40 max-sm:basis-full">
+				<TorrentSearchInput searchFilter={searchFilter} onSearchFilterChange={onSearchFilterChange} />
 			</div>
-			<div className="flex flex-wrap items-center justify-between gap-2">
-				<span className="flex gap-2">
-					<SpeedDisplay speed={serverDownloadSpeed} total={serverDownloadSessionTotal} type="download" />
-					<SpeedDisplay speed={serverUploadSpeed} total={serverUploadSessionTotal} type="upload" />
-				</span>
-				<span className="flex gap-2 w-fit items-center">
-					<TorrentContextMenu torrentHashes={selectedTorrentHashes} torrents={torrents} tags={Object.keys(tags)} />
-					<ButtonGroup>
-						<TorrentStatusDropdown counts={statusCounts} statusFilter={statusFilter} setStatusFilter={onStatusFilterChange} />
-						<TrackersDropdown trackers={trackers} trackerFilter={trackerFilter} onTrackerFilterChange={onTrackerFilterChange} />
-						<TrackerAlertsDropdown
-							counts={trackerAlertCounts}
-							filter={trackerAlertFilter}
-							onFilterChange={onTrackerAlertFilterChange}
-						/>
-						<TagsDropdown tags={tags} tagsFilter={tagFilter} onTagsFilterChange={onTagFilterChange} />
-						<CategoriesDropdown
-							categories={categories}
-							categoriesFilter={categoryFilter}
-							onCategoriesFilterChange={onCategoryFilterChange}
-						/>
-					</ButtonGroup>
-				</span>
+			<div className="flex min-w-0 max-w-full items-start gap-2">
+				<TorrentContextMenu torrentHashes={selectedTorrentHashes} torrents={torrents} tags={Object.keys(tags)} />
+				<ButtonGroup className="min-w-0 flex-wrap gap-y-1.5 max-sm:gap-1.5 max-sm:[&>button]:rounded-medium">
+					<TorrentStatusDropdown counts={statusCounts} statusFilter={statusFilter} setStatusFilter={onStatusFilterChange} />
+					<TrackersDropdown trackers={trackers} trackerFilter={trackerFilter} onTrackerFilterChange={onTrackerFilterChange} />
+					<TrackerAlertsDropdown
+						counts={trackerAlertCounts}
+						filter={trackerAlertFilter}
+						onFilterChange={onTrackerAlertFilterChange}
+					/>
+					<TagsDropdown tags={tags} tagsFilter={tagFilter} onTagsFilterChange={onTagFilterChange} />
+					<CategoriesDropdown
+						categories={categories}
+						categoriesFilter={categoryFilter}
+						onCategoriesFilterChange={onCategoryFilterChange}
+					/>
+				</ButtonGroup>
+			</div>
+			<div className="ml-auto flex max-w-full flex-wrap items-center gap-2">
+				<ButtonGroup>
+					<ShowBottomPanelButton showBottomPanel={showBottomPanel} onShowBottomPanelChange={onShowBottomPanelChange} />
+					<TorrentRefreshButtons
+						isRefreshing={isRefreshing}
+						autoRefreshEnabled={autoRefreshEnabled}
+						onIncrementalTorrentRefresh={onIncrementalTorrentRefresh}
+						onAutoRefreshChange={onAutoRefreshChange}
+					/>
+				</ButtonGroup>
+				<TorrentAddButton />
 			</div>
 		</div>
 	)

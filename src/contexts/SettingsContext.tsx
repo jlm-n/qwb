@@ -16,6 +16,8 @@ interface SettingsContextType {
 	setTorrentFilesRefreshRate: (value: number) => void
 	visibleColumns: Selection
 	setVisibleColumns: (value: Selection) => void
+	groupCopies: boolean
+	setGroupCopies: (value: boolean) => void
 	theme: string
 	setTheme: (value: string) => void
 }

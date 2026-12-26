@@ -1,7 +1,7 @@
 import { useSettings } from '@/hooks/useSettings'
 import { Input } from '@heroui/input'
 import type { Selection } from '@heroui/react'
-import { Chip, Select, SelectItem } from '@heroui/react'
+import { Chip, Select, SelectItem, Switch } from '@heroui/react'
 import { type ChangeEvent, useCallback } from 'react'
 import { TORRENT_TABLE_COLUMNS } from '../torrentTable/torrentColumns.ts'
 
@@ -21,6 +21,8 @@ export function ApplicationSettingsForm() {
 		setTorrentFilesRefreshRate,
 		visibleColumns,
 		setVisibleColumns,
+		groupCopies,
+		setGroupCopies,
 		theme,
 		setTheme,
 	} = useSettings()
@@ -87,6 +89,10 @@ export function ApplicationSettingsForm() {
 					</SelectItem>
 				)}
 			</Select>
+
+			<Switch size="sm" isSelected={groupCopies} onValueChange={setGroupCopies}>
+				Group copies
+			</Switch>
 
 			<Input
 				label="Torrent list refresh rate"

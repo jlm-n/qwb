@@ -104,7 +104,16 @@ export function useLibraryConnection(isLibraryPage: boolean) {
 		setActions((current) => ({ ...current, [source]: { pending: true } }))
 		let error: string | undefined
 		try {
-			await startLibraryRefresh(source, controller.signal)
+			const started = await startLibraryRefresh(source, controller.signal)
+			const job = started.refreshes?.[source]
+			if (!controller.signal.aborted && job?.running && (source === 'tmdb' || source === 'tvdb' || source === 'metadata')) {
+				setSnapshot((current) => {
+					if (!current.status?.refreshes) {
+						return current
+					}
+					return { ...current, status: { ...current.status, refreshes: { ...current.status.refreshes, [source]: job } } }
+				})
+			}
 		} catch (reason) {
 			error = reason instanceof Error ? reason.message : 'Could not start the refresh.'
 		} finally {

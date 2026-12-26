@@ -3,6 +3,7 @@ package qbittorrent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"math/rand/v2"
 	"net/http"
@@ -77,6 +78,10 @@ func (browser *browserSync) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if browser.ctx.Err() != nil {
 		writeAPIError(w, http.StatusServiceUnavailable, "qBittorrent synchronization has stopped.")
+		return
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		writeAPIError(w, http.StatusGatewayTimeout, "qBittorrent took too long to respond.")
 		return
 	}
 	if err != nil {

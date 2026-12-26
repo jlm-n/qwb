@@ -83,18 +83,14 @@ function useTorrentTablePreferences() {
 	}
 }
 
-function TorrentConnectionAlert({ accessDenied, isLoading, retry }: { accessDenied: boolean; isLoading: boolean; retry: () => void }) {
+function TorrentConnectionAlert({ description, isLoading, retry }: { description: string; isLoading: boolean; retry: () => void }) {
 	return (
 		<Alert
 			color="warning"
 			variant="flat"
 			hideIcon={true}
 			className="mx-3 mb-3 w-auto shrink-0 flex-wrap"
-			description={
-				accessDenied
-					? 'qBittorrent denied access. Check the qBittorrent API token configured on the QWB server.'
-					: 'Could not load torrents. Check that the QWB server can reach qBittorrent.'
-			}
+			description={description}
 			endContent={
 				<Button size="sm" variant="flat" isLoading={isLoading} onPress={retry}>
 					Retry connection
@@ -102,6 +98,18 @@ function TorrentConnectionAlert({ accessDenied, isLoading, retry }: { accessDeni
 			}
 		/>
 	)
+}
+
+function torrentConnectionMessage(status: number | undefined) {
+	switch (status) {
+		case 401:
+		case 403:
+			return 'qBittorrent denied access. Check the qBittorrent API token configured on the QWB server.'
+		case 504:
+			return 'The torrent list request timed out. Check the connection to qBittorrent and the QWB request timeout.'
+		default:
+			return 'Could not load torrents. Check that the QWB server can reach qBittorrent.'
+	}
 }
 
 function useTorrentDetailsLink(
@@ -147,7 +155,7 @@ export function IndexPage() {
 	const [params, setParams] = useSearchParams()
 	const pageParam = params.get('page')
 	const page = readPage(pageParam)
-	const { visibleColumns, torrentListRefreshRate } = useSettings()
+	const { visibleColumns, torrentListRefreshRate, groupCopies } = useSettings()
 	const { TORRENTS, mergeMaindata } = useQBittorrentMaindata()
 
 	const [trackers, setTrackers] = useState<Record<string, { total: number }>>({})
@@ -166,7 +174,6 @@ export function IndexPage() {
 	const [statusFilter, setStatusFilter] = useState<Selection>(new Set(['all']))
 	const [searchFilter, setSearchFilter] = useState('')
 	const [selectedTorrents, setSelectedTorrents] = useState<TorrentSelection>(() => new Set())
-	const [groupCopies, setGroupCopies] = usePersistentState('groupTorrentCopies', true)
 	const [expandedGroups, setExpandedGroups] = useState(new Set<string>())
 	const { rowsPerPage, setRowsPerPage, sortDescriptor, setSortDescriptor } = useTorrentTablePreferences()
 	const [autoRowsPerPage, setAutoRowsPerPage] = useState<number>()
@@ -253,14 +260,6 @@ export function IndexPage() {
 		[setRowsPerPage, updatePage]
 	)
 
-	const onGroupCopiesChange = useCallback(
-		(group: boolean) => {
-			setGroupCopies(group)
-			updatePage(1)
-		},
-		[setGroupCopies, updatePage]
-	)
-
 	const onSearchChange = useCallback(
 		(value?: string) => {
 			setSearchFilter(value ?? '')
@@ -279,7 +278,6 @@ export function IndexPage() {
 	)
 
 	const [pagedGroups, setPagedGroups] = useState<TorrentTableGroup[]>([])
-	const [filteredItemsLength, setFilteredItemsLength] = useState(0)
 
 	const sortAndFilterTorrentsCallback = useCallback(
 		(torrents: QBittorrentTorrent[]) => {
@@ -288,11 +286,7 @@ export function IndexPage() {
 				return
 			}
 			startTransition(() => {
-				const {
-					pagedGroups,
-					totalTorrentsCount: filteredTorrentLength,
-					pagesCount: pages,
-				} = sortAndFilterTorrents(
+				const { pagedGroups, pagesCount: pages } = sortAndFilterTorrents(
 					torrents,
 					searchFilter,
 					statusFilter,
@@ -313,7 +307,6 @@ export function IndexPage() {
 				if (pageParam !== null && pageParam !== String(page)) {
 					updatePage(page)
 				}
-				setFilteredItemsLength(filteredTorrentLength)
 				setPages(lastPage)
 				setPagedGroups(pagedGroups)
 			})
@@ -338,8 +331,8 @@ export function IndexPage() {
 	)
 
 	const [getIncrementalMaindata, isLoading, getIncrementalMaindataError] = useGetIncrementalMaindata()
-	const accessDenied =
-		getIncrementalMaindataError instanceof QBittorrentSyncError && [401, 403].includes(getIncrementalMaindataError.status)
+	const syncStatus = getIncrementalMaindataError instanceof QBittorrentSyncError ? getIncrementalMaindataError.status : undefined
+	const accessDenied = syncStatus === 401 || syncStatus === 403
 	const refreshing = useRef(false)
 	const getIncrementalMaindataCallback = useCallback(async () => {
 		if (refreshing.current) {
@@ -387,9 +380,16 @@ export function IndexPage() {
 		}
 	}, [accessDenied, autoRefreshEnabled, torrentListRefreshRate, getIncrementalMaindataCallback])
 
+	const previousGrouping = useRef(groupCopies)
 	useEffect(() => {
+		const changed = previousGrouping.current !== groupCopies
+		previousGrouping.current = groupCopies
+		if (changed && canGroupCopies && page > 1) {
+			updatePage(1)
+			return
+		}
 		sortAndFilterTorrentsCallback(torrents)
-	}, [sortAndFilterTorrentsCallback, torrents])
+	}, [groupCopies, canGroupCopies, page, updatePage, sortAndFilterTorrentsCallback, torrents])
 
 	const toggleCopies = useCallback(
 		(group: TorrentTableGroup, expanded: boolean) => {
@@ -496,10 +496,6 @@ export function IndexPage() {
 						onTrackerFilterChange={setTrackerFilter}
 						searchFilter={searchFilter}
 						selectedTorrentHashes={selectedTorrentHashes}
-						serverDownloadSessionTotal={serverState.dl_info_data || 0}
-						serverDownloadSpeed={serverState.dl_info_speed || 0}
-						serverUploadSessionTotal={serverState.up_info_data || 0}
-						serverUploadSpeed={serverState.up_info_speed || 0}
 						showBottomPanel={showBottomPanel}
 						statusCounts={statusCounts}
 						statusFilter={statusFilter}
@@ -516,7 +512,11 @@ export function IndexPage() {
 						torrents={TORRENTS}
 					/>
 					{getIncrementalMaindataError && (
-						<TorrentConnectionAlert accessDenied={accessDenied} isLoading={isLoading} retry={getIncrementalMaindataCallback} />
+						<TorrentConnectionAlert
+							description={torrentConnectionMessage(syncStatus)}
+							isLoading={isLoading}
+							retry={getIncrementalMaindataCallback}
+						/>
 					)}
 					{linkedHash && loaded && !linkedTorrent && !getIncrementalMaindataError && (
 						<Alert
@@ -541,15 +541,15 @@ export function IndexPage() {
 						onTorrentContextMenu={onContextMenuCallback}
 					/>
 					<TorrentTableBottom
-						selectedTorrents={selectedTorrents}
-						filteredItemsLength={filteredItemsLength}
 						onPageChange={goToPage}
 						onRowsPerPageChange={onRowsPerPageChange}
 						page={page}
 						pages={pages}
 						rowsPerPage={rowsPerPage}
-						groupCopies={groupCopies}
-						onGroupCopiesChange={canGroupCopies ? onGroupCopiesChange : undefined}
+						serverDownloadSessionTotal={serverState.dl_info_data ?? 0}
+						serverDownloadSpeed={serverState.dl_info_speed ?? 0}
+						serverUploadSessionTotal={serverState.up_info_data ?? 0}
+						serverUploadSpeed={serverState.up_info_speed ?? 0}
 					/>
 				</Panel>
 				{showBottomPanel && (

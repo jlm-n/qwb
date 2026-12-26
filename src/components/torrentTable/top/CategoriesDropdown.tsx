@@ -14,7 +14,7 @@ export const CategoriesDropdown = memo(
 		onCategoriesFilterChange: (selection: Selection) => void
 	}) => (
 		<Dropdown>
-			<DropdownTrigger className="hidden sm:flex">
+			<DropdownTrigger>
 				<Button endContent={<IconCaretDownFilled width={16} />}>Categories</Button>
 			</DropdownTrigger>
 			<DropdownMenu

@@ -144,6 +144,77 @@ test('opens About from the logo menu when the library API is unavailable', async
 	expect(await screen.findByText(tmdbNotice)).toBeTruthy()
 })
 
+test('shows independent metadata progress after closing the refresh menu', async () => {
+	const initial = fixtureStatus()
+	const refreshes = initial.refreshes
+	if (!(refreshes?.tvdb && refreshes.tmdb)) {
+		throw new Error('Missing fixture provider refresh states')
+	}
+	const tvdb = { ...refreshes.tvdb, running: true, metadataProgress: { processed: 2, total: 4, failed: 1 } }
+	const tmdb = { ...refreshes.tmdb, running: true }
+	let current = { ...initial, refreshes: { ...refreshes, tvdb, tmdb } }
+	vi.stubGlobal(
+		'fetch',
+		vi.fn<typeof fetch>().mockImplementation(() => Promise.resolve(Response.json(current)))
+	)
+	showLayout()
+	const progress = within(await screen.findByRole('region', { name: 'Metadata refresh progress' }))
+	expect(progress.getByRole('progressbar', { name: 'Refresh TVDB metadata progress' }).getAttribute('aria-valuenow')).toBe('2')
+	expect(progress.getByText('2 of 4 items · 1 failed')).toBeTruthy()
+	expect(progress.getByRole('progressbar', { name: 'Refresh TMDB metadata progress' }).hasAttribute('aria-valuenow')).toBe(false)
+
+	fireEvent.click(screen.getByRole('button', { name: 'Library refresh' }))
+	const menu = within(await screen.findByRole('region', { name: 'Library refresh actions' }))
+	expect(menu.getByRole('progressbar', { name: 'Refresh TVDB metadata progress' }).getAttribute('aria-valuemax')).toBe('4')
+	const tvdbAction = menu.getByRole('button', { name: 'Refresh TVDB metadata' })
+	tvdbAction.focus()
+	fireEvent.keyDown(tvdbAction, { key: 'Escape' })
+	await waitFor(() => expect(screen.queryByRole('region', { name: 'Library refresh actions' })).toBeNull())
+	expect(progress.getByRole('progressbar', { name: 'Refresh TVDB metadata progress' })).toBeTruthy()
+
+	current = { ...current, refreshes: { ...current.refreshes, tvdb: { ...tvdb, running: false } } }
+	await waitFor(() => expect(progress.queryByRole('progressbar', { name: 'Refresh TVDB metadata progress' })).toBeNull(), {
+		timeout: 2_000,
+	})
+	expect(progress.getByRole('progressbar', { name: 'Refresh TMDB metadata progress' })).toBeTruthy()
+})
+
+test('uses the accepted metadata job status while waiting for the first poll', async () => {
+	const initial = fixtureStatus()
+	const refreshes = initial.refreshes
+	if (!refreshes?.tmdb) {
+		throw new Error('Missing fixture TMDB refresh state')
+	}
+	const running = {
+		...initial,
+		refreshes: { ...refreshes, tmdb: { ...refreshes.tmdb, running: true, metadataProgress: { processed: 0, total: 4, failed: 0 } } },
+	}
+	const pendingPoll = new Promise<Response>(() => {
+		// Keep the first poll unresolved to exercise the 202 response on its own.
+	})
+	let started = false
+	vi.stubGlobal(
+		'fetch',
+		vi.fn<typeof fetch>().mockImplementation((_input, request) => {
+			if (request?.method === 'POST') {
+				started = true
+				return Promise.resolve(Response.json(running, { status: 202 }))
+			}
+			return started ? pendingPoll : Promise.resolve(Response.json(initial))
+		})
+	)
+	showLayout()
+	fireEvent.click(await screen.findByRole('button', { name: 'Library refresh' }))
+	const menu = within(await screen.findByRole('region', { name: 'Library refresh actions' }))
+	const tmdbAction = menu.getByRole('button', { name: 'Refresh TMDB metadata' })
+	tmdbAction.focus()
+	fireEvent.click(tmdbAction)
+	fireEvent.keyDown(tmdbAction, { key: 'Escape' })
+	await waitFor(() => expect(screen.queryByRole('region', { name: 'Library refresh actions' })).toBeNull())
+	const progress = within(await screen.findByRole('region', { name: 'Metadata refresh progress' }))
+	expect(progress.getByRole('progressbar', { name: 'Refresh TMDB metadata progress' }).getAttribute('aria-valuemax')).toBe('4')
+})
+
 test.each([
 	{ source: 'movies', label: 'Refresh movie files', path: 'filesystem/movies' },
 	{ source: 'tvshows', label: 'Refresh TV show files', path: 'filesystem/tvshows' },

@@ -3,10 +3,13 @@ import type { LibraryRefreshSource, LibraryRefreshStatus, LibraryStatus } from '
 import { Alert, Button, Popover, PopoverContent, PopoverTrigger, Progress } from '@heroui/react'
 import { IconChevronDown, IconRefresh } from '@tabler/icons-react'
 import clsx from 'clsx'
-import { RefreshStatus } from './RefreshStatus.tsx'
+import { RefreshProgress, RefreshStatus } from './RefreshStatus.tsx'
 import { libraryRefreshSources } from './useLibraryConnection.ts'
 
 const refreshAnimation = 'motion-safe:animate-[spin_1s_linear_infinite_reverse]'
+const metadataProviders = ['tvdb', 'tmdb'] as const
+type MetadataRefreshSource = (typeof metadataProviders)[number] | 'metadata'
+type RefreshActions = Partial<Record<LibraryRefreshSource, { pending: boolean; error?: string }>>
 
 const sourceLabels: Record<LibraryRefreshSource, string> = {
 	filesystem: 'Refresh filesystem',
@@ -67,11 +70,49 @@ function RefreshControl({
 				{sourceLabels[source]}
 			</Button>
 			<RefreshStatus state={state} label={sourceLabels[source]} loading={loading} />
-			{loading && !mediaInfo?.running && <SourceRefreshProgress source={source} progress={state.progress} />}
+			{loading &&
+				!mediaInfo?.running &&
+				(source === 'tmdb' || source === 'tvdb' || source === 'metadata' ? (
+					<MetadataRefreshProgress source={source} progress={state.metadataProgress} />
+				) : (
+					<SourceRefreshProgress source={source} progress={state.progress} />
+				))}
 			{mediaInfo && (mediaInfo.running || !loading) && <MediaInfoScanStatus job={mediaInfo} />}
 			{error && <Alert color="danger" variant="flat" hideIcon={true} className="px-2 py-1" description={error} />}
 			{disabledMessage && <p className="text-tiny text-default-600">{disabledMessage}</p>}
 		</div>
+	)
+}
+
+function MetadataRefreshProgress({
+	source,
+	progress,
+}: { source: MetadataRefreshSource; progress: LibraryRefreshStatus['metadataProgress'] }) {
+	const label = source === 'metadata' ? 'Metadata' : `${source.toUpperCase()} metadata`
+	const counts = progress &&
+		progress.total > 0 && {
+			current: progress.processed,
+			total: progress.total,
+			detail: `${progress.processed.toLocaleString()} of ${progress.total.toLocaleString()} items${progress.failed ? ` · ${progress.failed.toLocaleString()} failed` : ''}`,
+		}
+	return <RefreshProgress label={`${label} refresh`} ariaLabel={`${sourceLabels[source]} progress`} progress={counts || undefined} />
+}
+
+export function LibraryMetadataRefreshProgress({ status, actions }: { status: LibraryStatus; actions: RefreshActions }) {
+	const sources = status.refreshes?.tvdb || status.refreshes?.tmdb ? metadataProviders : (['metadata'] as const)
+	const running = sources.filter((source) => status.refreshes?.[source]?.running || actions[source]?.pending)
+	if (running.length === 0) {
+		return null
+	}
+	return (
+		<section
+			aria-label="Metadata refresh progress"
+			className="grid shrink-0 grid-cols-2 gap-x-3 border-b border-divider bg-content1 px-3 py-2"
+		>
+			{running.map((source) => (
+				<MetadataRefreshProgress key={source} source={source} progress={status.refreshes?.[source]?.metadataProgress} />
+			))}
+		</section>
 	)
 }
 
@@ -125,7 +166,7 @@ export function LibraryRefreshControls({
 	onRefresh,
 }: {
 	status: LibraryStatus
-	actions: Partial<Record<LibraryRefreshSource, { pending: boolean; error?: string }>>
+	actions: RefreshActions
 	onRefresh: (source: LibraryRefreshSource) => void
 }) {
 	const refreshes = status.refreshes

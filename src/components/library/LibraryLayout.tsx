@@ -19,7 +19,7 @@ import {
 } from '@tabler/icons-react'
 import type { ReactNode } from 'react'
 import { Outlet, useLocation, useMatch, useOutletContext } from 'react-router-dom'
-import { LibraryRefreshControls } from './LibraryRefreshControls.tsx'
+import { LibraryMetadataRefreshProgress, LibraryRefreshControls } from './LibraryRefreshControls.tsx'
 import { useLibraryConnection } from './useLibraryConnection.ts'
 
 const discoverSection = { label: 'Discover', path: '/library/discover', icon: IconCompass }
@@ -117,6 +117,7 @@ export function LibraryLayout() {
 				isTorrentPage={isTorrentPage}
 				refreshMenu={needsLibrary && status && <LibraryRefreshControls status={status} actions={actions} onRefresh={refresh} />}
 			/>
+			{needsLibrary && status && <LibraryMetadataRefreshProgress status={status} actions={actions} />}
 			<main
 				data-library-root-table={isLibraryTablePage ? '' : undefined}
 				className={`min-h-0 flex-1 ${scrolls ? 'overflow-auto' : ''} ${isLibraryTablePage ? 'flex flex-col' : ''}`}

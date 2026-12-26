@@ -2,6 +2,7 @@ package library
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -27,15 +28,23 @@ func (f fakeMetadataProviders) SearchMovie(_ context.Context, query string, _ *i
 }
 
 func (f fakeMetadataProviders) Movie(ctx context.Context, id int64) (discovery.MovieMetadata, error) {
-	if f.matchStarted != nil {
-		close(f.matchStarted)
-		select {
-		case <-ctx.Done():
-			return discovery.MovieMetadata{}, ctx.Err()
-		case <-f.releaseMatch:
-		}
+	if err := f.waitForRelease(ctx); err != nil {
+		return discovery.MovieMetadata{}, err
 	}
 	return discovery.MovieMetadata{ID: id, Title: "Confirmed Movie", Year: intPointer(2023)}, nil
+}
+
+func (f fakeMetadataProviders) waitForRelease(ctx context.Context) error {
+	if f.matchStarted == nil {
+		return nil
+	}
+	close(f.matchStarted)
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-f.releaseMatch:
+		return nil
+	}
 }
 
 func (f fakeMetadataProviders) MovieRelease(ctx context.Context, id int64) (discovery.MovieRelease, error) {
@@ -52,7 +61,10 @@ func (f fakeMetadataProviders) Show(ctx context.Context, id int64, language stri
 	return providers.ShowMetadata{ID: id, Title: "Confirmed Show " + language, Year: intPointer(2023), ShowStatus: "continuing"}, episodes, err
 }
 
-func (f fakeMetadataProviders) Episodes(_ context.Context, _ int64, language string, season *int) ([]providers.Episode, error) {
+func (f fakeMetadataProviders) Episodes(ctx context.Context, _ int64, language string, season *int) ([]providers.Episode, error) {
+	if err := f.waitForRelease(ctx); err != nil {
+		return nil, err
+	}
 	if season != nil {
 		return []providers.Episode{{ID: 99, Season: *season, Number: 1, Title: "New season", AbsoluteNumber: 7}}, nil
 	}
@@ -166,40 +178,113 @@ func TestMetadataMatchLeavesOtherRequestsResponsive(t *testing.T) {
 	}
 }
 
-func TestAggregateMetadataRefreshUsesExistingInventory(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "inventory.sqlite")
-	seedLibrary(t, path)
-	provider := fakeMetadataProviders{matchStarted: make(chan struct{}), releaseMatch: make(chan struct{})}
-	service, err := Open(path, Options{Writable: true, Providers: provider})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer service.Close()
-	handler := service.Handler()
-	callLibrary(t, handler, http.MethodPost, "/refresh/metadata/tmdb", "", http.StatusAccepted, nil)
+func sendMetadataTestRequest(ctx context.Context, handler http.Handler, method, path string) <-chan *httptest.ResponseRecorder {
+	responses := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest(method, prefix+path, nil).WithContext(ctx))
+		responses <- response
+	}()
+	return responses
+}
+
+func expectMetadataTestResponse(t *testing.T, ctx context.Context, responses <-chan *httptest.ResponseRecorder, status int) *httptest.ResponseRecorder {
+	t.Helper()
 	select {
-	case <-provider.matchStarted:
-	case <-time.After(3 * time.Second):
-		t.Fatal("metadata job did not reach provider")
+	case response := <-responses:
+		if response.Code != status {
+			t.Fatalf("Expected status %d, received %d: %s", status, response.Code, response.Body)
+		}
+		return response
+	case <-ctx.Done():
+		t.Fatalf("Timed out waiting for status %d", status)
+		return nil
 	}
-	var running struct {
-		Scanning  bool
-		Refreshes map[string]freshness
+}
+
+func TestAggregateMetadataRefreshUsesExistingInventory(t *testing.T) {
+	for _, providers := range [][2]string{{"tmdb", "tvdb"}, {"tvdb", "tmdb"}} {
+		t.Run(providers[0], func(t *testing.T) {
+			selected, other := providers[0], providers[1]
+			path := filepath.Join(t.TempDir(), "inventory.sqlite")
+			seedLibrary(t, path)
+			provider := fakeMetadataProviders{matchStarted: make(chan struct{}), releaseMatch: make(chan struct{})}
+			service, err := Open(path, Options{Writable: true, Providers: provider})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer service.Close()
+			handler := service.Handler()
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			started := sendMetadataTestRequest(ctx, handler, http.MethodPost, "/refresh/metadata/"+selected)
+			select {
+			case <-provider.matchStarted:
+			case <-ctx.Done():
+				t.Fatal("metadata job did not reach provider")
+			}
+			expectMetadataTestResponse(t, ctx, started, http.StatusAccepted)
+			expectMetadataTestResponse(t, ctx, sendMetadataTestRequest(ctx, handler, http.MethodGet, "/folders?limit=all"), http.StatusOK)
+			response := expectMetadataTestResponse(t, ctx, sendMetadataTestRequest(ctx, handler, http.MethodGet, "/status"), http.StatusOK)
+			var running struct {
+				Scanning  bool
+				Refreshes map[string]freshness
+			}
+			if err := json.Unmarshal(response.Body.Bytes(), &running); err != nil {
+				t.Fatal(err)
+			}
+			active := running.Refreshes[selected]
+			if running.Scanning || !active.Running || active.MetadataProgress == nil || active.MetadataProgress.Total != 1 ||
+				active.MetadataProgress.Processed != 0 || running.Refreshes[other].Running {
+				t.Fatalf("Unexpected provider-scoped progress: %#v", running)
+			}
+			close(provider.releaseMatch)
+			service.metadataJobs.wg.Wait()
+			var finished struct{ Refreshes map[string]freshness }
+			callLibrary(t, handler, http.MethodGet, "/status", "", http.StatusOK, &finished)
+			if status := finished.Refreshes[selected]; status.Running || status.Stale || status.RefreshedAt == nil || status.Error != nil {
+				t.Fatalf("Successful metadata status was not saved: %#v", status)
+			}
+			if status := finished.Refreshes[other]; status.RefreshedAt != nil {
+				t.Fatalf("%s status changed during %s refresh: %#v", other, selected, status)
+			}
+		})
 	}
-	callLibrary(t, handler, http.MethodGet, "/status", "", http.StatusOK, &running)
-	active := running.Refreshes["tmdb"]
-	if running.Scanning || !active.Running || active.MetadataProgress == nil || active.MetadataProgress.Total != 1 || active.MetadataProgress.Processed != 0 || running.Refreshes["tvdb"].Running {
-		t.Fatalf("Unexpected provider-scoped progress: %#v", running)
-	}
-	close(provider.releaseMatch)
-	service.metadataJobs.wg.Wait()
-	var finished struct{ Refreshes map[string]freshness }
-	callLibrary(t, handler, http.MethodGet, "/status", "", http.StatusOK, &finished)
-	if status := finished.Refreshes["tmdb"]; status.Running || status.Stale || status.RefreshedAt == nil || status.Error != nil {
-		t.Fatalf("Successful metadata status was not saved: %#v", status)
-	}
-	if status := finished.Refreshes["tvdb"]; status.RefreshedAt != nil {
-		t.Fatalf("TVDB status changed during TMDB refresh: %#v", status)
+}
+
+func TestScopedMetadataRefreshLeavesOtherRequestsResponsive(t *testing.T) {
+	for _, scope := range []struct{ name, path string }{
+		{"movie", "/media/titles/tmdb_22/refresh-metadata"},
+		{"show", "/media/titles/tvdb_15/refresh-metadata"},
+		{"season", "/media/titles/tvdb_15/refresh-metadata?season=1"},
+	} {
+		t.Run(scope.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "inventory.sqlite")
+			seedLibrary(t, path)
+			provider := fakeMetadataProviders{matchStarted: make(chan struct{}), releaseMatch: make(chan struct{})}
+			service, err := Open(path, Options{Writable: true, Providers: provider})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer service.Close()
+			handler := service.Handler()
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			finished := sendMetadataTestRequest(ctx, handler, http.MethodPost, scope.path)
+			select {
+			case <-provider.matchStarted:
+			case <-ctx.Done():
+				t.Fatal("scoped refresh did not reach provider")
+			}
+			expectMetadataTestResponse(t, ctx, sendMetadataTestRequest(ctx, handler, http.MethodGet, "/folders?limit=all"), http.StatusOK)
+			select {
+			case <-finished:
+				t.Fatal("scoped refresh completed before the provider returned")
+			default:
+			}
+			close(provider.releaseMatch)
+			expectMetadataTestResponse(t, ctx, finished, http.StatusOK)
+		})
 	}
 }
 

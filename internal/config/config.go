@@ -149,7 +149,7 @@ func load(workingDir string, lookupEnv func(string) (string, bool)) (Config, err
 	if err != nil {
 		return Config{}, err
 	}
-	timeout, err := durationSetting(lookup, "QWB_QBITTORRENT_REQUEST_TIMEOUT_SECONDS", 5*time.Second)
+	timeout, err := durationSetting(lookup, "QWB_QBITTORRENT_REQUEST_TIMEOUT_SECONDS", 25*time.Second)
 	if err != nil {
 		return Config{}, err
 	}

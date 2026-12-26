@@ -165,7 +165,8 @@ func TestLoadWithoutOpeningDatabases(t *testing.T) {
 	}
 
 	defaults, err := load(workingDir, lookup(nil))
-	if err != nil || defaults.ListenAddress != "127.0.0.1:15173" || defaults.LoadedPath != "" || defaults.QBittorrentURL != "" {
+	if err != nil || defaults.ListenAddress != "127.0.0.1:15173" || defaults.LoadedPath != "" || defaults.QBittorrentURL != "" ||
+		defaults.QBittorrentTimeout != 25*time.Second {
 		t.Fatalf("load without qwb.conf did not return local defaults: %v", err)
 	}
 }

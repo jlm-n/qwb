@@ -1,3 +1,4 @@
+import { usePersistentState } from '@/hooks/usePersistentState'
 import { useTheme } from '@/hooks/useTheme'
 import { useTorrentFilesRefreshRate } from '@/hooks/useTorrentFilesRefreshRate'
 import { useTorrentListRefreshRate } from '@/hooks/useTorrentListRefreshRate'
@@ -17,6 +18,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 	const [torrentPeersRefreshRate, setTorrentPeersRefreshRate] = useTorrentPeersRefreshRate()
 	const [torrentFilesRefreshRate, setTorrentFilesRefreshRate] = useTorrentFilesRefreshRate()
 	const [visibleColumns, setVisibleColumns] = useVisibleColumns()
+	const [groupCopies, setGroupCopies] = usePersistentState('groupTorrentCopies', true)
 	const { theme, setTheme } = useTheme()
 
 	const value = {
@@ -34,6 +36,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 		setTorrentFilesRefreshRate,
 		visibleColumns,
 		setVisibleColumns,
+		groupCopies,
+		setGroupCopies,
 		theme,
 		setTheme,
 	}

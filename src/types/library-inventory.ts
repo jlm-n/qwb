@@ -15,6 +15,7 @@ export interface LibraryRefreshStatus {
 	stale: boolean
 	error: string | null
 	progress?: LibraryScanProgress
+	metadataProgress?: { processed: number; total: number; failed: number }
 }
 
 export interface LibraryFileFilters {

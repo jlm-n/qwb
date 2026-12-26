@@ -12,6 +12,7 @@ const firstTorrentRow = /Torrent 01/
 const seventhTorrentRow = /Torrent 07/
 const twelfthTorrentRow = /Torrent 12/
 const eightHundredthTorrentRow = /Torrent 800/
+const fixtureReleaseRow = /Fixture Release/
 
 afterEach(() => {
 	cleanup()
@@ -170,12 +171,15 @@ it('opens a tracker torrent page from its comment without selecting the torrent 
 	expect(fetchMaindata).toHaveBeenCalledTimes(1)
 })
 
-it('keeps the Torrents view available when qBittorrent rejects the server token and offers a retry', async () => {
+it.each([
+	{ status: 403, message: 'qBittorrent API token configured on the QWB server' },
+	{ status: 504, message: 'The torrent list request timed out' },
+])('keeps the Torrents view available after HTTP $status and offers a retry', async ({ status, message }) => {
 	localStorage.setItem('autoRefresh', 'false')
 	localStorage.setItem('qwbVisibleColumns', JSON.stringify(['name']))
 	const fetchMaindata = vi.fn<typeof fetch>()
 	fetchMaindata
-		.mockResolvedValueOnce(new Response(null, { status: 403 }))
+		.mockResolvedValueOnce(new Response(null, { status }))
 		.mockResolvedValueOnce(Response.json({ rid: 1, full_update: true, torrents: { recovered: torrent('Recovered torrent', 1) } }))
 	vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
 		String(input).startsWith('/api/v2/') ? fetchMaindata(input, init) : Promise.resolve(new Response(null, { status: 404 }))
@@ -192,12 +196,53 @@ it('keeps the Torrents view available when qBittorrent rejects the server token 
 		</MemoryRouter>
 	)
 	const alert = await screen.findByRole('alert')
-	expect(alert.textContent).toContain('qBittorrent API token configured on the QWB server')
+	expect(alert.textContent).toContain(message)
 	expect(screen.getByRole('button', { name: 'Settings' })).toBeTruthy()
 	fireEvent.click(screen.getByRole('button', { name: 'Retry connection' }))
 	await screen.findByText('Recovered torrent')
 	expect(screen.queryByRole('alert')).toBeNull()
 	expect(fetchMaindata).toHaveBeenLastCalledWith('/api/v2/sync/maindata?rid=0', { credentials: 'include', method: 'GET' })
+})
+
+it('applies the saved copy grouping from App Settings and shows transfer speeds in the footer', async () => {
+	localStorage.setItem('autoRefresh', 'false')
+	localStorage.setItem('groupTorrentCopies', 'true')
+	localStorage.setItem('qwbVisibleColumns', JSON.stringify(['name']))
+	vi.stubGlobal('fetch', (input: RequestInfo | URL) =>
+		Promise.resolve(
+			String(input).startsWith('/api/v2/sync/maindata')
+				? Response.json({
+						rid: 1,
+						full_update: true,
+						torrents: { original: torrent('Fixture Release', 2), copy: torrent('Fixture Release', 1) },
+						server_state: { dl_info_speed: 4_000, dl_info_data: 20_000, up_info_speed: 3_000, up_info_data: 10_000 },
+					})
+				: new Response(null, { status: 404 })
+		)
+	)
+	render(
+		<MemoryRouter>
+			<SettingsProvider>
+				<Routes>
+					<Route element={<LibraryLayout />}>
+						<Route path="/" element={<IndexPage />} />
+					</Route>
+				</Routes>
+			</SettingsProvider>
+		</MemoryRouter>
+	)
+	const table = within(screen.getByRole('grid', { name: 'Torrent list' }))
+	await table.findByRole('button', { name: 'Show copies of Fixture Release' })
+	const footer = screen.getByText('4 kB/s (20 kB)').closest('[data-table-pagination]') as HTMLElement
+	expect(within(footer).getByText('3 kB/s (10 kB)')).toBeTruthy()
+	expect(screen.queryByRole('switch', { name: 'Group copies' })).toBeNull()
+
+	fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+	const grouping = await screen.findByRole('switch', { name: 'Group copies', checked: true })
+	fireEvent.click(grouping)
+	expect(localStorage.getItem('groupTorrentCopies')).toBe('false')
+	fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+	await waitFor(() => expect(table.getAllByRole('row', { name: fixtureReleaseRow })).toHaveLength(2))
 })
 
 function TorrentLocation() {
@@ -327,14 +372,15 @@ it('virtualizes a large All torrent list and supports keyboard ranges through un
 	const testStyles = document.createElement('style')
 	testStyles.textContent = '[aria-label="Torrent list"] { overflow: auto; }'
 	document.head.append(testStyles)
-	vi.stubGlobal(
-		'fetch',
-		vi.fn(async () => {
-			const snapshot = await pagedSnapshot(800).json()
-			snapshot.torrents.copy = torrent('Torrent 800', 0)
-			return Response.json(snapshot)
-		})
-	)
+	const fetchMaindata = vi.fn<typeof fetch>(async (input) => {
+		if (input === '/api/v2/torrents/setForceStart') {
+			return new Response()
+		}
+		const snapshot = await pagedSnapshot(800).json()
+		snapshot.torrents.copy = torrent('Torrent 800', 0)
+		return Response.json(snapshot)
+	})
+	vi.stubGlobal('fetch', fetchMaindata)
 	try {
 		renderTorrentPage('/', 'all')
 		const first = await screen.findByRole('row', { name: eightHundredthTorrentRow })
@@ -354,12 +400,18 @@ it('virtualizes a large All torrent list and supports keyboard ranges through un
 		const last = await table.findByRole('row', { name: firstTorrentRow, selected: true })
 		expect(last.getAttribute('aria-rowindex')).toBe('801')
 		await waitFor(() => expect(last.contains(document.activeElement)).toBe(true))
-		expect(screen.getByText('800 of 801 selected')).toBeTruthy()
 		await waitFor(() => expect(grid.scrollTop).toBeGreaterThan(0))
 		fireEvent.scroll(grid)
 		expect(table.queryByText('Torrent 800')).toBeNull()
 		fireEvent.contextMenu(last, { clientX: 120 })
-		expect(await screen.findByRole('menuitem', { name: 'Force start' })).toBeTruthy()
+		fireEvent.click(await screen.findByRole('menuitem', { name: 'Force start' }))
+		await waitFor(() => {
+			const request = fetchMaindata.mock.calls.find(([input]) => input === '/api/v2/torrents/setForceStart')
+			const hashes = (request?.[1]?.body as URLSearchParams | undefined)?.get('hashes')?.split('|')
+			expect(hashes).toHaveLength(800)
+			expect(hashes).toContain(firstTorrentHash)
+			expect(hashes).not.toContain('copy')
+		})
 	} finally {
 		testStyles.remove()
 		bounds.mockRestore()

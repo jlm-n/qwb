@@ -86,7 +86,7 @@ export const TorrentStatusDropdown = memo(
 		setStatusFilter: (statusFilter: Selection) => void
 	}) => (
 		<Dropdown>
-			<DropdownTrigger className="hidden sm:flex">
+			<DropdownTrigger>
 				<Button endContent={<IconCaretDownFilled width={16} />}>Status</Button>
 			</DropdownTrigger>
 			<DropdownMenu

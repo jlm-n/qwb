@@ -1,12 +1,14 @@
 # Deploy QWB with Docker
 
-The stable `1.2.x` image includes the QWB web app and its API server on TCP port `5173`. It uses Better Auth for browser sessions and connects to qBittorrent with a server-side API token. Configure credentials and media paths before starting the container. For `1.3.0-rc.1`, use the [Go deployment instructions](#go-backend-preview).
+The stable `1.2.x` image includes the QWB web app and its API server on TCP port `5173`. It uses Better Auth for browser sessions and connects to qBittorrent with a server-side API token. Configure credentials and media paths before starting the container. For `1.3.0-rc.2`, use the [Go deployment instructions](#go-backend-preview).
 
 ## Go backend preview
 
-Use `ghcr.io/jlm-n/qwb:1.3.0-rc.1` for the Go image. This preview leaves `latest` on the stable Node release, which continues to use the standard Unraid template.
+Use `ghcr.io/jlm-n/qwb:1.3.0-rc.2` for the Go image. This preview leaves `latest` on the stable Node release, which continues to use the standard Unraid template.
 
 The Go image serves the web app, API and MCP on port `15173` by default. On Unraid, set `QWB_PORT=5173` if you want to keep the current container port mapping. Keep your qBittorrent token, `/data` and media mounts, and the `PUID` and `PGID` in the container environment. Stop the old QWB instance before sharing its `/data` volume, and back up that volume first. The inventory and monitoring use their existing paths. Go creates its own account database at `/data/auth-go.sqlite` by default.
+
+To check the connection from the container, run `docker exec QWB qwb snapshot`. It prints the torrent count or a connection error. QWB Go waits up to 25 seconds by default. Change `QWB_QBITTORRENT_REQUEST_TIMEOUT_SECONDS` to override the limit.
 
 Set `QWB_ORIGIN` to the exact browser origin, such as `https://qwb.example.net`, and set `QWB_BIND_HOST=0.0.0.0` for network ingress inside Docker. Forward requests from an HTTPS reverse proxy that preserves the public Host header. Keep the backend port on a private Docker network or publish it to host loopback for a proxy running on the NAS. Configure `QWB_GO_TRUSTED_PROXIES` with the proxy's actual address or CIDR when QWB needs the forwarded client address. [HTTPS forwarding example](#secure-browser-access)
 
