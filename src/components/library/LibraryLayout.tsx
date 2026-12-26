@@ -21,7 +21,6 @@ const libraryTools = [
 const libraryViews = [...librarySections, ...libraryTools]
 const torrentSection = { label: 'Torrents', path: '/' }
 const monitoringSection = { label: 'Monitoring', path: '/monitoring' }
-const storageTieringSection = { label: 'Storage tiering', path: '/storage-tiering' }
 const librarySection = { label: 'Library', path: '/library' }
 const aboutSection = { label: 'About', path: '/about' }
 const accountSection = { label: 'Account', path: '/account' }
@@ -58,7 +57,7 @@ function LibraryHeader({
 	const groups = [
 		{ label: 'qBittorrent', links: [torrentSection, monitoringSection] },
 		{ label: 'Media library', links: libraryAvailable ? librarySections : [librarySection] },
-		{ label: 'Torrent tools', links: [...(libraryAvailable ? libraryTools : []), storageTieringSection] },
+		...(libraryAvailable ? [{ label: 'Torrent tools', links: libraryTools }] : []),
 		{ label: 'QWB', links: [accountSection, aboutSection] },
 	]
 	return (
@@ -94,15 +93,14 @@ export function LibraryLayout() {
 	const isAboutPage = Boolean(useMatch(aboutSection.path))
 	const isAccountPage = Boolean(useMatch(accountSection.path))
 	const isMonitoringPage = Boolean(useMatch(monitoringSection.path))
-	const isStorageTieringPage = Boolean(useMatch(storageTieringSection.path))
 	const isTvShowDetail = Boolean(useMatch('/library/tv/:key'))
 	const isMovieDetail = Boolean(useMatch('/library/movies/:key'))
 	const [searchTarget, setSearchTarget] = useState<HTMLDivElement | null>(null)
 	const { status, revision, readError, actions, refresh, retry } = useLibraryConnection(isLibraryPage)
 	const context = { ...getCapabilities(status), revision, searchTarget } satisfies LibraryOutletContext
-	const hasContentHeading = isAboutPage || isAccountPage || isMonitoringPage || isStorageTieringPage || isTvShowDetail || isMovieDetail
+	const hasContentHeading = isAboutPage || isAccountPage || isMonitoringPage || isTvShowDetail || isMovieDetail
 	const pageTitle = hasContentHeading ? undefined : getPageTitle(pathname, isLibraryPage)
-	const scrolls = isLibraryPage || isAboutPage || isAccountPage || isMonitoringPage || isStorageTieringPage
+	const scrolls = isLibraryPage || isAboutPage || isAccountPage || isMonitoringPage
 
 	return (
 		<>

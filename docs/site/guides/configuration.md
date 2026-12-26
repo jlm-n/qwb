@@ -43,6 +43,8 @@ QWB verifies the browser session for the Torrents and Library APIs. Invited user
 | `QWB_LIBRARY_TVSHOWS_MARKER`, `QWB_LIBRARY_MOVIES_MARKER` | Optional path relative to the library root to a marker file such as `.qwb-root`. QWB uses it to verify the mount. |
 | `QWB_LIBRARY_PATH_MAPPINGS` | Optional JSON array of objects with `localPath` and `torrentPath` for additional paths such as hardlink source folders. |
 
+If the Library is missing after switching an existing Unraid container to `qwb.conf`, set `QWB_LIBRARY_ENABLED=1` in the file. In **Docker → QWB → Edit**, remove any `QWB_LIBRARY_ENABLED=0` variable left by the template and click **Apply**. The container variable takes precedence over the file. To reuse the saved inventory, keep the same `/data` host mount, `QWB_LIBRARY_DATABASE` path, and media path mappings.
+
 The host, QWB, and qBittorrent can use different paths for the same folder. For example, mount `/mnt/user/media/tvshows` at `/tvshows` in QWB. If qBittorrent sees that folder as `/media/series`, set `QWB_LIBRARY_TVSHOWS_QBITTORRENT_PATH=/media/series`. If torrents point to files hardlinked from another folder, mount that source folder read-only in QWB and map its qBittorrent path.
 
 ```dotenv

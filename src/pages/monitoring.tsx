@@ -268,14 +268,9 @@ function Summary({ report }: { report: MonitoringReport }) {
 function Storage({ mounts }: { mounts: MonitoringMount[] }) {
 	return (
 		<section className={card} aria-labelledby="monitoring-storage">
-			<div className="flex flex-wrap items-baseline justify-between gap-2">
-				<h2 id="monitoring-storage" className="text-base font-semibold">
-					Storage
-				</h2>
-				<Link className="text-small text-primary hover:underline" to="/storage-tiering">
-					Storage tiering
-				</Link>
-			</div>
+			<h2 id="monitoring-storage" className="text-base font-semibold">
+				Storage
+			</h2>
 			{mounts.length === 0 ? (
 				<p className={`mt-3 ${muted}`}>Waiting for configured storage mounts.</p>
 			) : (

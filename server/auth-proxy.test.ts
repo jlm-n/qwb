@@ -38,7 +38,13 @@ async function startProxy(hostname = 'localhost', useConfigFile = false) {
 	const scratch = await mkdtemp(join(tmpdir(), 'qwb-auth-proxy-'))
 	const secret = 'QWB auth proxy fixture with a disposable secret'
 	if (useConfigFile) {
-		await writeFile(join(scratch, 'qwb.conf'), `BETTER_AUTH_SECRET=${secret}\nQBITTORRENT_API_TOKEN=${qbtToken}\n`, { mode: 0o600 })
+		const configuration = [
+			`BETTER_AUTH_SECRET=${secret}`,
+			`QBITTORRENT_API_TOKEN=${qbtToken}`,
+			'QWB_LIBRARY_ENABLED=1',
+			'QWB_LIBRARY_SCAN_INTERVAL_SECONDS=0',
+		].join('\n')
+		await writeFile(join(scratch, 'qwb.conf'), configuration, { mode: 0o600 })
 	}
 	const requests: { authorization?: string; cookie?: string }[] = []
 	const syncRequests: { rid: string | null; authorization?: string; cookie?: string }[] = []
@@ -89,12 +95,12 @@ async function startProxy(hostname = 'localhost', useConfigFile = false) {
 			BETTER_AUTH_SECRET: useConfigFile ? undefined : secret,
 			QWB_ADMIN_USERNAME: 'qwb-admin',
 			QWB_ADMIN_PASSWORD: password,
-			QWB_LIBRARY_ENABLED: '1',
+			QWB_LIBRARY_ENABLED: useConfigFile ? undefined : '1',
 			QWB_LIBRARY_DATABASE: join(scratch, 'inventory.sqlite'),
 			QWB_LIBRARY_TVSHOWS_DIR: join(scratch, 'tvshows'),
 			QWB_LIBRARY_MOVIES_DIR: join(scratch, 'movies'),
 			QWB_LIBRARY_PATH_MAPPINGS: '[]',
-			QWB_LIBRARY_SCAN_INTERVAL_SECONDS: '0',
+			QWB_LIBRARY_SCAN_INTERVAL_SECONDS: useConfigFile ? undefined : '0',
 			QWB_LIBRARY_MOVIES_SCAN_INTERVAL_SECONDS: '0',
 			QWB_LIBRARY_TVSHOWS_SCAN_INTERVAL_SECONDS: '0',
 			QBITTORRENT_INSTANCE_URL: `http://${host}:${upstreamPort}`,
@@ -237,7 +243,7 @@ test('requires a QWB session for browser APIs while HTTP and stdio MCP keep usin
 	}
 })
 
-test('signs the administrator in over HTTP on the configured LAN host using qwb.conf', { timeout: 20_000 }, async () => {
+test('signs the administrator in over HTTP and serves the Library enabled by qwb.conf', { timeout: 20_000 }, async () => {
 	const proxy = await startProxy('qwb.lan.test', true)
 	const { origin, port } = proxy
 	const loginPath = '/api/auth/sign-in/username'
@@ -270,6 +276,11 @@ test('signs the administrator in over HTTP on the configured LAN host using qwb.
 		expect(attributes).not.toContain('secure')
 		const Cookie = login.cookies?.map((cookie) => cookie.split(';', 1)[0]).join('; ') ?? ''
 		expect((await send(torrentsPath, { Cookie })).status).toBe(200)
+		expect((await send('/api/library/v1/status', { Cookie })).status).toBe(200)
+		expect((await send('/api/library/v1/folders', { Cookie })).status).toBe(200)
+		expect((await send('/api/library/v1/media/titles?kind=movie', { Cookie })).status).toBe(200)
+		expect((await send('/api/library/v1/media/titles?kind=show', { Cookie })).status).toBe(200)
+		expect((await send('/api/library/v1/storage/preview', { Cookie })).status).toBe(404)
 		expect(proxy.requests).toEqual([{ authorization: `Bearer ${qbtToken}`, cookie: undefined }])
 		expect((await send(torrentsPath, { Cookie, Origin: 'http://other.lan.test' })).status).toBe(403)
 		expect((await send(torrentsPath, { Cookie, Host: `other.lan.test:${port}` })).status).toBe(403)

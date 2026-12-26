@@ -10,7 +10,6 @@ import { LibraryFilesPage } from '@/pages/library-files'
 import { LibraryMediaPage, LibraryMediaTitlePage } from '@/pages/library-media'
 import { LibraryWatchlistPage } from '@/pages/library-watchlist'
 import { MonitoringPage } from '@/pages/monitoring'
-import { StorageTieringPage } from '@/pages/storage-tiering'
 import { Navigate, Route, Routes } from 'react-router-dom'
 
 function App() {
@@ -22,7 +21,6 @@ function App() {
 				<Route element={<LibraryLayout />}>
 					<Route element={<IndexPage />} path="/" />
 					<Route element={<MonitoringPage />} path="/monitoring" />
-					<Route element={<StorageTieringPage />} path="/storage-tiering" />
 					<Route element={<AboutPage />} path="/about" />
 					<Route element={<AccountPage />} path="/account" />
 					<Route element={<Navigate to="/library/files" replace={true} />} path="/library" />

@@ -24,7 +24,7 @@ test('reads qwb.conf beside the database and preserves Docker env-file values', 
 	await writeFile(legacyFile, 'QWB_PORT=5173\nQWB_AITHER_TOKEN=legacy-token\nQWB_LIBRARY_ENABLED=0\n')
 	await writeFile(
 		configPath,
-		'\uFEFF# Example\r\nQWB_PORT=5174\r\nQWB_LIBRARY_ENABLED=1\r\nBETTER_AUTH_SECRET=literal #$="secret"\r\nQWB_STORAGE_PREVIEW_VOLUMES=[{"id":"disk"}]\r\n'
+		'\uFEFF# Example\r\nQWB_PORT=5174\r\nQWB_LIBRARY_ENABLED=1\r\nBETTER_AUTH_SECRET=literal #$="secret"\r\nQWB_MONITORING_MOUNTS=[{"label":"Media","path":"/movies"}]\r\n'
 	)
 	const { loadedPath, settings } = readQwbConfig({ QWB_LIBRARY_DATABASE: database, QWB_LIBRARY_ENABLED: '0' }, legacyFile)
 	expect(loadedPath).toBe(configPath)
@@ -34,7 +34,7 @@ test('reads qwb.conf beside the database and preserves Docker env-file values', 
 		QWB_LIBRARY_ENABLED: '0',
 		QWB_AITHER_TOKEN: 'legacy-token',
 		BETTER_AUTH_SECRET: 'literal #$="secret"',
-		QWB_STORAGE_PREVIEW_VOLUMES: '[{"id":"disk"}]',
+		QWB_MONITORING_MOUNTS: '[{"label":"Media","path":"/movies"}]',
 	})
 })
 
