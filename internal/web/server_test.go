@@ -44,6 +44,33 @@ func TestHandler(t *testing.T) {
 	}
 }
 
+func TestHandlerServesWebAppManifest(t *testing.T) {
+	manifest := `{"name":"QWB","display":"fullscreen"}`
+	handler, err := Handler(fstest.MapFS{
+		"index.html":           {Data: []byte("<title>QWB</title>")},
+		"manifest.webmanifest": {Data: []byte(manifest)},
+	}, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		t.Run(method, func(t *testing.T) {
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, httptest.NewRequest(method, "/manifest.webmanifest", nil))
+			if response.Code != http.StatusOK || response.Header().Get("Content-Type") != "application/manifest+json" {
+				t.Fatalf("got HTTP %d with content type %q", response.Code, response.Header().Get("Content-Type"))
+			}
+			want := ""
+			if method == http.MethodGet {
+				want = manifest
+			}
+			if response.Body.String() != want {
+				t.Errorf("got body %q, want %q", response.Body, want)
+			}
+		})
+	}
+}
+
 func TestHandlerRequiresFrontendBuild(t *testing.T) {
 	if _, err := Handler(fstest.MapFS{}, Options{}); err == nil {
 		t.Fatal("expected a missing frontend index to prevent startup")

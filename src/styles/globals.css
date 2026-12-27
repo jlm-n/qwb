@@ -2,6 +2,16 @@
 @tailwind components;
 @tailwind utilities;
 
+[data-app-shell] {
+	padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+}
+
 [data-app-shell]:has(> [data-library-root-table]) {
 	height: 100dvh;
+}
+
+@media (display-mode: fullscreen), (display-mode: standalone) {
+	[data-app-shell] {
+		height: 100dvh;
+	}
 }

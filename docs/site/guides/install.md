@@ -8,7 +8,7 @@ QWB connects to qBittorrent **5.2 or later** using an API token created in the q
 
 | Setting | Value |
 | --- | --- |
-| Docker image | `ghcr.io/jlm-n/qwb:1.3.3` |
+| Docker image | `ghcr.io/jlm-n/qwb:1.3.4` |
 | Architectures | `linux/amd64` and `linux/arm64` |
 | Container port | `15173/tcp` in the image. The Compose example and Unraid template set `QWB_PORT=5173` for existing deployments. |
 | Persistent data | `/data`, writable by QWB for its authentication, monitoring, and library databases |
@@ -33,7 +33,7 @@ In `tools/.env`, set `QBITTORRENT_INSTANCE_URL`, `QBITTORRENT_API_TOKEN`, `QWB_A
 The example Compose file reads `tools/.env` for QWB’s runtime configuration. Compose uses a separate `.env` at the project root for the image, host port, and host paths. [Example Compose file](https://github.com/jlm-n/qwb/blob/main/compose.example.yaml)
 
 ```dotenv
-QWB_IMAGE=ghcr.io/jlm-n/qwb:1.3.3
+QWB_IMAGE=ghcr.io/jlm-n/qwb:1.3.4
 QWB_HOST_BIND=127.0.0.1
 QWB_HOST_PORT=5173
 QWB_TVSHOWS_HOST_PATH=/srv/media/tvshows
@@ -65,7 +65,7 @@ Connect the HTTPS reverse proxy to your chosen host port. Use the [first sign-in
 | Unraid field | Value or example |
 | --- | --- |
 | Name | `QWB`, or the name used in your network configuration |
-| Repository | `ghcr.io/jlm-n/qwb:1.3.3` |
+| Repository | `ghcr.io/jlm-n/qwb:1.3.4` |
 | Network Type | `Bridge` for a published port, or a custom Docker network shared with the reverse proxy |
 | Proxy backend port | Defaults to `5173/tcp` inside the container and on the host. You can change the host port. Change `QWB_PORT` and the container port together to use `15173`. |
 | Appdata | Defaults to `/mnt/user/appdata/qwb`, mounted at `/data` with read/write access. Reuse your existing path if QWB is already installed. |
@@ -101,6 +101,10 @@ docker exec QWB qwb-entrypoint qwb bootstrap
 ```
 
 Open the printed link privately and register the administrator passkey at your configured origin. Use **Account → Invite a user** for additional accounts. Invitations are single-use and expire after 24 hours. To recover an existing Go account, run `docker exec QWB qwb-entrypoint qwb recover YOUR_USERNAME`. Open the link while signed out or in a private window, within 15 minutes. When enabled, the MCP token authenticates MCP clients independently of the browser session. [Authentication settings](./configuration.md) · [Connect an MCP client](./mcp.md)
+
+## Install on iPhone or iPad
+
+Open QWB’s HTTPS address in Safari. From the Share menu, choose **Add to Home Screen**, turn on **Open as Web App** if offered, and tap **Add**. Launch QWB from its Library Index icon to use it without Safari’s address and tab bars. [Apple’s Home Screen guide](https://support.apple.com/guide/iphone/turn-a-website-into-an-app-in-safari-iphea86e5236/ios)
 
 ## Local development
 
