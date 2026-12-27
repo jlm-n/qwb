@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>QWB · V2.3 native</title>
+  <link rel="icon" href="qwb.png">
+  <link rel="stylesheet" href="mobile.css">
+  <link rel="stylesheet" href="responsive.css">
+  <link rel="stylesheet" href="native.css">
+  <link rel="stylesheet" href="native-dock.css">
+  <link rel="stylesheet" href="screen.css">
+  <link rel="stylesheet" href="glass.css">
+  <script defer src="icons.js"></script>
+  <script defer src="app.js"></script>
+  <script defer src="library.js"></script>
+  <script defer src="operations.js"></script>
+  <script defer src="native-library.js"></script>
+  <script defer src="native-activity.js"></script>
+  <script defer src="native-show-tools.js"></script>
+  <script defer src="native.js"></script>
+  <script defer src="glass.js"></script>
+  <script defer src="mount.js"></script>
+</head>
+<body class="native-review">
+  <header class="studio-header">
+    <div class="studio-brand"><img src="qwb.png" alt=""><div><strong>QWB</strong><span>V2.3 · Interface native</span></div></div>
+    <div class="studio-tools">
+      <div class="studio-devices">
+        <label class="sr-only" for="device-profile">Appareil cible</label>
+        <select id="device-profile">
+          <option value="iphone">iPhone 18 Pro</option>
+          <option value="ipad">iPad Pro 10,5″</option>
+          <option value="mac">MacBook Pro 14″</option>
+        </select>
+        <button id="rotate" type="button" hidden>Passer en paysage</button>
+      </div>
+      <nav class="studio-nav" aria-label="Parcourir les maquettes">
+        <button id="previous" type="button" aria-label="Vue précédente" title="Vue précédente">‹</button>
+        <label class="sr-only" for="scene">Choisir une vue</label>
+        <select id="scene"></select>
+        <button id="next" type="button" aria-label="Vue suivante" title="Vue suivante">›</button>
+      </nav>
+    </div>
+  </header>
+  <main class="studio-main" id="studio" data-profile="iphone">
+    <div class="preview-deck" id="preview-deck">
+      <div class="preview-frame" id="preview-frame">
+        <section class="device n-device" id="device" data-theme="light" lang="en" aria-label="Aperçu QWB">
+          <div class="n-system-bar" aria-hidden="true">
+            <time class="n-system-time">9:41</time>
+            <span class="n-system-menu"><strong>QWB</strong><span>File</span><span>Edit</span><span>View</span><span>Window</span><span>Help</span></span>
+            <span class="n-screen-cutout"></span>
+            <span class="n-system-status">
+              <span class="n-system-signal"></span><span class="n-system-cellular">5G</span>
+              <span class="n-system-wifi"></span><span class="n-system-battery"></span><time class="n-system-mac-time">9:41 AM</time>
+            </span>
+          </div>
+          <div class="n-context" id="native-context" hidden inert aria-hidden="true"></div>
+          <header class="q-shell" id="shell"></header>
+          <div class="q-body" id="body"></div>
+          <footer class="q-dock" id="footer"></footer>
+          <div class="n-dock" id="native-navigation" hidden></div>
+          <p class="q-toast" id="toast" role="status" hidden></p>
+          <div class="n-home-indicator" aria-hidden="true"></div>
+        </section>
+      </div>
+    </div>
+    <aside class="review" aria-labelledby="review-title">
+      <div class="review-heading"><span id="group"></span><span id="counter"></span></div>
+      <h1 id="review-title"></h1>
+      <p id="note"></p>
+      <div id="related" class="related" aria-label="Vues liées"></div>
+      <div class="review-options">
+        <button id="theme" type="button" aria-pressed="true">Thème sombre</button>
+        <button id="glass" type="button" aria-pressed="false">Liquid Glass</button>
+        <a id="screen-size" target="_blank" rel="noreferrer" title="Dimensions de référence et fiche technique Apple"></a>
+      </div>
+      <p class="sample-note" id="glass-description" hidden>Les fonds et l’action principale des fiches s’inspirent du poster. Le violet identifie toujours la navigation QWB.</p>
+      <p class="sample-note">Données de démonstration et zones d’écran simulées · <a id="compare-v1" href="index.html">Comparer avec la V1</a></p>
+      <details class="n-references"><summary>Références Apple</summary><div>
+        <a href="https://support.apple.com/guide/iphone/organize-your-podcast-library-iph4003ecb12/ios" target="_blank" rel="noreferrer">Bibliothèque Podcasts</a>
+        <a href="https://developer.apple.com/design/human-interface-guidelines/tab-bars" target="_blank" rel="noreferrer">Onglets et navigation</a>
+        <a href="https://developer.apple.com/design/human-interface-guidelines/toolbars" target="_blank" rel="noreferrer">Barres d’outils</a>
+        <a href="https://developer.apple.com/design/human-interface-guidelines/sheets" target="_blank" rel="noreferrer">Panneaux</a>
+        <a href="https://developer.apple.com/design/human-interface-guidelines/split-views" target="_blank" rel="noreferrer">Vues à volets</a>
+        <a href="https://developer.apple.com/design/human-interface-guidelines/accessibility" target="_blank" rel="noreferrer">Accessibilité</a>
+        <a href="https://developer.apple.com/design/human-interface-guidelines/layout" target="_blank" rel="noreferrer">Zones sûres</a>
+        <a href="https://developer.apple.com/design/human-interface-guidelines/materials" target="_blank" rel="noreferrer">Liquid Glass et matériaux</a>
+      </div></details>
+    </aside>
+  </main>
+  <noscript>Active JavaScript pour parcourir les maquettes.</noscript>
+</body>
+</html>

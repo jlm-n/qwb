@@ -1,0 +1,154 @@
+.studio-tools, .studio-devices { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.studio-tools { justify-content: flex-end; gap: 16px; }
+.studio-devices > * { min-height: 38px; min-width: 0; padding: 0 9px; border: 1px solid #dcd7e7; border-radius: 9px; background: #fff; color: #2f2544; font-size: 13px; }
+.studio-devices button { white-space: nowrap; }
+.preview-deck { min-width: 0; width: 100%; display: grid; justify-items: center; }
+.preview-frame { position: relative; width: 402px; height: 874px; }
+.device {
+  width: var(--device-width, 402px);
+  height: var(--device-height, 874px);
+  min-height: 0;
+  max-width: none;
+  position: absolute;
+  inset: 0 auto auto 0;
+  border: 0;
+  outline: 1px solid #352d45;
+  transform: scale(var(--device-scale, 1));
+  transform-origin: top left;
+  container: qwb / inline-size;
+}
+.device[data-profile="ipad"] { border-radius: 21px; }
+.device[data-profile="mac"] { border-radius: 13px; }
+.studio-main[data-profile="ipad"], .studio-main[data-profile="mac"] {
+  grid-template-columns: minmax(0, 1512px);
+  align-content: start;
+  justify-items: center;
+  gap: 26px;
+}
+.studio-main:not([data-profile="iphone"]) .review { width: min(100%, 810px); }
+#screen-size { font-variant-numeric: tabular-nums; white-space: nowrap; }
+#screen-size:hover { text-decoration: underline; }
+
+.q-detail-layout, .q-detail-summary, .q-detail-main, .q-find-layout, .q-calendar-week, .q-monitor-overview, .q-monitor-panels { display: grid; gap: 12px; min-width: 0; }
+.q-detail-layout > *, .q-find-layout > *, .q-calendar-week > *, .q-monitor-overview > *, .q-monitor-panels > * { min-width: 0; }
+.q-calendar-day { min-width: 0; }
+.q-calendar-day-heading { justify-content: space-between; gap: 5px; }
+.q-calendar-day time { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.q-calendar-day[data-today] { border-color: var(--accent); }
+.q-calendar-day[data-today] time { color: var(--accent); }
+.q-calendar-day > .q-stack { gap: 6px; margin-top: 8px; }
+.q-calendar-day .q-calendar-release { white-space: normal; }
+.q-calendar-day .q-row { width: 100%; }
+.q-calendar-day .q-empty { padding: 8px 0; text-align: left; }
+.q-torrent-heading, .q-torrent-wide, .q-inspector { display: none; }
+.q-torrent-workspace { min-width: 0; }
+.q-torrent-toolbar { display: grid; gap: 9px; }
+.q-torrent-row {
+  display: grid;
+  grid-template-areas: 'lead name name tail' 'lead progress added added';
+  grid-template-columns: max-content minmax(0,1fr) auto max-content;
+  row-gap: 6px;
+}
+.q-torrent-row .q-row-lead { grid-area: lead; }
+.q-torrent-row .q-row-main { grid-area: name; }
+.q-torrent-row .q-row-tail { grid-area: tail; }
+.q-torrent-progress, .q-torrent-added { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.q-torrent-progress { grid-area: progress; display: grid; grid-template-columns: minmax(0,1fr) 4.5ch; align-items: center; gap: 5px; }
+.q-torrent-progress > span { text-align: right; }
+.q-torrent-added { grid-area: added; justify-self: end; }
+
+@container qwb (min-width: 720px) {
+  .q-shell { min-height: 62px; padding-inline: 21px; }
+  .q-shell .q-launch { gap: 8px; padding: 0 10px; font-size: 13px; }
+  .q-body { padding: 20px 24px; }
+  .q-dock { padding: 10px 24px; }
+  .q-page h1, .q-hero h1 { font-size: 30px; }
+  .q-torrent-toolbar { grid-template-columns: minmax(0, 1fr) max-content; align-items: center; }
+  .q-torrent-facets { flex-wrap: nowrap; }
+  .q-torrent-heading, .q-torrent-row {
+    display: grid;
+    grid-template-areas: 'lead name status progress tracker download upload size added';
+    grid-template-columns: 37px minmax(0,1fr) 79px 75px 49px 67px 67px 58px 85px;
+    gap: 8px;
+    align-items: center;
+    padding-inline: 11px;
+  }
+  .q-torrent-heading { padding-block: 9px; border-bottom: 1px solid var(--line); background: var(--surface-2); color: var(--muted); font-size: 11px; font-weight: 650; }
+  .q-torrent-row { min-height: 48px; align-content: center; }
+  .q-torrent-row:has([data-select-row]:not([hidden])) > :first-child { gap: 2px; }
+  .q-torrent-heading > :is([data-torrent-column="download"],[data-torrent-column="upload"],[data-torrent-column="size"],[data-torrent-column="added"]),
+  .q-torrent-wide.numeric { text-align: right; }
+  .q-torrent-wide { display: block; min-width: 0; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; white-space: nowrap; }
+  .q-torrent-row .q-row-tail, .q-torrent-row .q-row-sub, .q-torrent-added-label { display: none; }
+  .q-pager .q-pager-steps { gap: 9px; }
+  .q-pager { font-size: 12px; }
+  .q-transferbar { justify-content: flex-start; gap: 16px; }
+  .q-detail-layout { grid-template-columns: 245px minmax(0, 1fr); align-items: start; gap: 16px; }
+  .q-detail-summary .q-hero { display: grid; gap: 10px; }
+  .q-detail-summary .q-hero > .q-poster { width: 80px; }
+  .q-detail-summary .q-hero h1 { font-size: 26px; }
+  .q-detail-summary .q-heading-actions > .q-wrap { left: 0; right: auto; }
+  .q-detail-main .q-poster.thumb { width: 75px; }
+  .q-poster-grid { grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); max-width: 1120px; }
+  .q-calendar-day .q-row-sub { white-space: normal; }
+  .q-calendar-controls > .q-stack { grid-template-columns: max-content max-content minmax(0, 1fr); align-items: start; }
+  .q-calendar-week { grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: start; }
+  .q-calendar-day .q-row { align-items: flex-start; flex-wrap: wrap; }
+  .q-calendar-day .q-row-tail { justify-items: start; }
+  .q-calendar-day .q-row-title { white-space: normal; line-height: 1.25; }
+  .q-calendar-day .q-poster { width: 25px; }
+  .q-find-layout { grid-template-columns: minmax(225px, .75fr) minmax(0, 1.5fr); grid-template-areas: 'query results'; align-items: start; }
+  .q-find-layout > .q-find-toolbar { grid-area: query; position: sticky; top: 0; }
+  .q-find-layout > .q-find-results { grid-area: results; }
+  .q-monitor-overview { grid-template-columns: 1fr 1fr; align-items: stretch; }
+  .q-monitor-charts, .q-monitor-panels { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+  .q-monitor-charts .q-bars { height: 115px; }
+  .q-ops-auth { max-width: 420px; }
+  .q-settings-content { max-width: 820px; width: 100%; margin-inline: auto; }
+  .q-settings-fields, .q-settings-server-fields > .q-card { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .device[data-screen="login"] .q-body, .device[data-screen="enroll"] .q-body { padding-block: 40px; }
+  .device:is([data-screen="global"],[data-screen="account"],[data-screen="about"],[data-screen="add-torrent"],[data-screen="batch-rename"],[data-screen="torrent-actions"],[data-screen="refresh"],[data-screen="navigation"],[data-screen="match"],[data-screen="relocate"],[data-screen="filters"],[data-screen="mediainfo"]) .screen-content { max-width: 710px; margin-inline: auto; }
+  .device:is([data-screen="add-torrent"],[data-screen="batch-rename"],[data-screen="filters"],[data-screen="mediainfo"],[data-screen="settings"],[data-screen="server-settings"]) .q-dock > .q-btn { max-width: 300px; margin-inline: auto; }
+}
+
+@container qwb (min-width: 1030px) {
+  .q-torrent-workspace:has(.q-inspector:not([hidden])) { display: grid; grid-template-columns: minmax(0, 1fr) 252px; gap: 15px; align-items: start; }
+  .q-inspector:not([hidden]) { display: block; position: sticky; top: 0; }
+  .q-inspector .q-line .q-btn { min-height: 34px; }
+  .q-inspector h2 { overflow-wrap: anywhere; }
+  .q-torrent-row:has(a[aria-current="true"]) { background: var(--tint); }
+  .q-detail-layout { grid-template-columns: minmax(265px, .65fr) minmax(0, 1.85fr); gap: 23px; }
+  .q-detail-summary .q-hero { display: flex; }
+  .q-detail-summary .q-hero > .q-poster { width: 76px; }
+  .q-calendar-week { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .q-calendar-day .q-row { gap: 5px; }
+  .q-find-layout { grid-template-columns: 325px minmax(0, 1fr); gap: 18px; }
+  .q-find-results[data-search-results] > div:nth-child(2) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .q-find-results .q-release + .q-release { margin-top: 0; }
+  .q-monitor-charts .q-bars { height: 152px; }
+}
+
+@container qwb (min-width: 1300px) {
+  .q-torrent-workspace:has(.q-inspector:not([hidden])) { grid-template-columns: minmax(0, 1fr) 335px; }
+  .q-torrent-heading, .q-torrent-row { grid-template-columns: 37px minmax(0,1fr) 94px 99px 63px 80px 77px 72px 106px; }
+  .q-torrent-row { min-height: 36px; height: 36px; padding-block: 4px; }
+  .q-torrent-row .q-row-title { font-size: 13px; }
+  .q-torrent-wide { font-size: 12px; }
+  .q-poster-grid { grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); }
+}
+
+@media (max-width: 830px) {
+  .studio-header { flex-wrap: wrap; padding: 9px 12px; gap: 8px; }
+  .studio-tools { gap: 8px; flex-wrap: wrap; }
+  .studio-devices > * { height: 34px; min-height: 34px; font-size: 12px; }
+  .studio-nav > select { min-width: 0; width: min(33vw, 220px); }
+  .studio-header .studio-nav button { height: 34px; width: 31px; }
+}
+@media (max-width: 480px) {
+  .studio-header { align-items: flex-start; }
+  .studio-tools { width: 100%; justify-content: space-between; gap: 6px; }
+  .studio-devices { flex-wrap: wrap; gap: 4px; }
+  .studio-devices select { max-width: 140px; }
+  .studio-main { padding: 8px 5px 16px; }
+  .studio-main[data-profile="ipad"], .studio-main[data-profile="mac"] { gap: 14px; }
+}

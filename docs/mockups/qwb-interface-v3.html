@@ -1,0 +1,529 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QWB · Global search</title>
+<style>
+:root { color-scheme:dark; --bg:#111017; --chrome:#15141c; --panel:#191822; --lift:#211f2b; --hover:#242231; --line:#323040; --txt:#f2eff7; --muted:#a9a4b9; --soft:#807b94; --accent:#b996f4; --primary:#7136c5; --tint:#2a2140; --green:#77d6ae; --greenbg:#1e342f; --amber:#f2bd74; --amberbg:#372a1f; --danger:#f995a9; --dangerbg:#432631; --blue:#92baff; --bluebg:#212f4a; --shadow:#05050980; --nav:174px; --pad:22px; font:13px/1.45 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+[data-theme=light] { color-scheme:light; --bg:#f4f3f8; --chrome:#fff; --panel:#fff; --lift:#f6f4f9; --hover:#f1eef7; --line:#e4deed; --txt:#252037; --muted:#5e576e; --soft:#706982; --accent:#6831ae; --primary:#7136c5; --tint:#eee5fc; --green:#186d4e; --greenbg:#e6f4ed; --amber:#85500f; --amberbg:#fcf0dd; --danger:#a43856; --dangerbg:#f9eaf0; --blue:#255ea4; --bluebg:#e7effc; --shadow:#22174424; }
+* { box-sizing:border-box; } body { margin:0; color:var(--txt); background:var(--bg); } button,input,select { color:inherit; font:inherit; } a { color:inherit; } h1,h2,h3,p { margin:0; } h1 { font-size:clamp(25px,3vw,34px); font-weight:700; letter-spacing:-.043em; line-height:1.15; } h2 { font-size:16px; letter-spacing:-.01em; } h3 { font-size:13px; } img { display:block; } [hidden] { display:none !important; } .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; } button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible { outline:2px solid var(--accent); outline-offset:3px; } .skip { position:absolute; left:12px; top:-200px; z-index:20; padding:9px; background:var(--chrome); } .skip:focus { top:0; } .soft { color:var(--muted); } .small { font-size:11.5px; } .mono { font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-variant-numeric:tabular-nums; } .tabular { font-variant-numeric:tabular-nums; } .full { width:100%; } .truncate { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .group,.inline { display:flex; gap:7px; align-items:center; min-width:0; } .group { flex-wrap:wrap; } .stack { display:grid; gap:12px; min-width:0; } .grow { flex:1; min-width:0; } .right { margin-left:auto; } .space { margin-top:17px; }
+.preview { min-height:38px; display:flex; justify-content:space-between; align-items:center; gap:8px; padding:4px 14px; border-bottom:1px solid var(--line); color:var(--muted); } .preview a { text-decoration:none; } .preview a:hover { color:var(--accent); } .preview strong { color:var(--txt); font-weight:650; } .preview .btn { min-height:27px; padding:2px 8px; font-size:11.5px; }
+.frame { max-width:1680px; margin:auto; min-width:0; min-height:calc(100dvh - 38px); display:grid; grid-template-columns:minmax(0,1fr); grid-template-areas:'bar' 'work'; grid-template-rows:auto minmax(0,1fr); background:var(--bg); } .frame.phone { max-width:428px; --pad:13px; grid-template-columns:minmax(0,1fr); grid-template-areas:'bar' 'work'; box-shadow:0 12px 38px var(--shadow); }
+.top { grid-area:bar; min-height:54px; position:sticky; top:0; z-index:5; border-bottom:1px solid var(--line); background:var(--chrome); display:flex; align-items:center; gap:9px; padding:8px var(--pad) 8px 13px; } .top .search { flex:1; max-width:480px; } .top .right { gap:8px; } .label-icon { display:inline-grid; width:16px; min-width:16px; place-content:center; font-size:15px; font-weight:600; color:var(--muted); line-height:1; } .logo { display:flex; gap:8px; align-items:center; border-color:transparent !important; font-weight:750 !important; } .logo img { width:28px; height:28px; border-radius:7px; } .logo-wrap { position:relative; } .drop { position:absolute; z-index:8; top:calc(100% + 6px); left:0; background:var(--panel); border:1px solid var(--line); border-radius:9px; padding:6px; min-width:218px; max-height:72dvh; overflow:auto; box-shadow:0 10px 24px var(--shadow); }
+.nav-caption { padding:2px 7px 5px; font-weight:650; font-size:10px; color:var(--soft); text-transform:uppercase; letter-spacing:.075em; } .nav-entry { display:flex; align-items:center; gap:8px; min-height:35px; padding:5px 8px; border-radius:7px; text-decoration:none; color:var(--muted); } .nav-entry:hover,.nav-entry[aria-current=page] { background:var(--tint); color:var(--txt); } .nav-entry[aria-current=page] .label-icon { color:var(--accent); } .nav-entry .nav-badge { margin-left:auto; color:var(--muted); font-size:11px; font-variant-numeric:tabular-nums; }
+.search { display:flex; align-items:center; gap:8px; min-width:0; min-height:35px; padding:0 9px; border:1px solid var(--line); background:var(--panel); border-radius:7px; } .search:focus-within { outline:2px solid var(--accent); outline-offset:2px; } .search input { min-width:0; width:100%; padding:6px 0; border:0; background:none; outline:none; } .search input::placeholder { color:var(--muted); } kbd { border:1px solid var(--line); padding:0 3px; line-height:1.4; border-radius:4px; color:var(--muted); font-size:10px; }
+.btn { cursor:pointer; display:inline-flex; justify-content:center; align-items:center; gap:6px; min-height:33px; border:1px solid var(--line); border-radius:7px; padding:5px 9px; color:var(--txt); background:var(--panel); font-weight:600; white-space:nowrap; } .btn:hover { background:var(--hover); } .btn:disabled { opacity:.63; cursor:default; } .btn.primary { color:#fff; background:var(--primary); border-color:#814bd0; } .btn.primary:hover { background:#7e42d2; } .btn.ghost { border-color:transparent; background:none; } .btn.ghost:hover { background:var(--hover); } .btn.icon { min-width:33px; padding:4px 6px; } .btn.danger { color:var(--danger); background:var(--dangerbg); } .btn[data-active=true],.segment[data-active=true] { border-color:var(--accent); color:var(--accent); background:var(--tint); } .chip { display:inline-flex; align-items:center; gap:5px; width:max-content; max-width:100%; padding:2px 6px; border-radius:5px; font-size:11.5px; font-weight:600; white-space:nowrap; background:var(--lift); color:var(--muted); } .chip.good { color:var(--green); background:var(--greenbg); } .chip.warn { color:var(--amber); background:var(--amberbg); } .chip.bad { color:var(--danger); background:var(--dangerbg); } .chip.accent { color:var(--accent); background:var(--tint); } .chip.active { color:var(--blue); background:var(--bluebg); } .chip.track { color:var(--txt); background:var(--lift); border:1px solid var(--line); font-size:10px; font-weight:750; letter-spacing:.035em; } .dot { width:7px; height:7px; background:var(--green); border-radius:50%; display:inline-block; flex:none; } .link { cursor:pointer; background:none; border:0; padding:0; text-align:left; color:var(--txt); font-weight:650; overflow-wrap:anywhere; } .link:hover { color:var(--accent); text-decoration:underline; }
+main { grid-area:work; min-width:0; padding:18px var(--pad) 22px; } .topline,.panel-title { display:flex; align-items:flex-start; justify-content:space-between; gap:8px 15px; flex-wrap:wrap; } .topline { margin-bottom:16px; } .topline .group { padding-top:3px; } .desc { color:var(--muted); margin-top:5px; } .path { font-family:ui-monospace,SFMono-Regular,Consolas,monospace; overflow-wrap:anywhere; color:var(--muted); font-size:11px; }
+.filterbar { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:10px; min-width:0; } .segments { display:flex; gap:2px; max-width:100%; overflow:auto; padding:2px; min-width:0; border-radius:8px; background:var(--panel); border:1px solid var(--line); } .segment { cursor:pointer; display:inline-flex; gap:5px; align-items:center; min-height:30px; border:1px solid transparent; border-radius:5px; padding:4px 8px; background:transparent; color:var(--muted); font-weight:650; white-space:nowrap; } .segment:hover { background:var(--hover); color:var(--txt); } .segment span { color:var(--soft); font-size:11px; } .segments .segment[data-active=true] span { color:inherit; }
+.layout { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; align-items:start; } .layout.has-details { grid-template-columns:minmax(0,1.7fr) minmax(290px,1fr); } .pane { background:var(--panel); border:1px solid var(--line); border-radius:9px; overflow:hidden; min-width:0; } .table-wrap { min-width:0; overflow:auto; } section[aria-label="Torrents"] > .table-wrap { height:clamp(195px,calc(100dvh - 327px),690px); overscroll-behavior:contain; } .r.header > * { position:sticky; top:0; z-index:1; } .frame.phone section[aria-label="Torrents"] > .table-wrap { height:auto; } .table { display:grid; grid-template-columns:minmax(140px,1fr) repeat(var(--columns),max-content) max-content; min-width:0; } .r { display:contents; } .r > * { min-height:42px; display:flex; align-items:center; gap:6px; min-width:0; padding:6px 8px; border-bottom:1px solid var(--line); } .r > :first-child { padding-left:11px; } .r > .action { justify-content:center; padding:3px 5px; min-width:34px; } .r > .action .btn.icon { min-width:27px; min-height:28px; } .r.header > * { min-height:33px; padding-top:4px; padding-bottom:4px; color:var(--muted); background:var(--lift); font-size:11px; font-weight:650; } .r:nth-child(odd):not(.header) > * { background:color-mix(in srgb,var(--lift) 40%,var(--panel)); } .r[data-selected=true] > * { background:var(--tint) !important; } .r[data-selected=true] > :first-child { box-shadow:inset 2px 0 var(--accent); } .r > .mobile-cell { display:none; } .r .sub { font-size:11px; color:var(--muted); } .r .compact { white-space:nowrap; font-variant-numeric:tabular-nums; } .r .name { padding:0; min-width:0; } .turbo { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:6px 9px; min-height:36px; background:var(--panel); color:var(--muted); font-size:11px; } .turbo .btn { min-height:26px; padding:2px 6px; font-size:11px; } .turbo .group { flex-wrap:nowrap; } .bar { width:41px; height:5px; background:var(--line); border-radius:7px; overflow:hidden; flex:none; } .bar > i { display:block; height:100%; background:var(--accent); border-radius:7px; } .bar.good > i { background:var(--green); } .bar.wide { width:min(80px,50%); } .table input[type=checkbox],.list input[type=checkbox]{ accent-color:var(--primary); }
+.details-header { padding:12px; border-bottom:1px solid var(--line); background:var(--lift); } .details-header .status { margin-top:5px; } .details-body { padding:10px 11px 11px; } .details-body .title-row { margin-bottom:8px; } .details-tabs { display:flex; gap:2px; border-bottom:1px solid var(--line); padding:2px 9px; overflow:auto; } .details-tabs .btn { border-color:transparent; background:none; color:var(--muted); font-size:12px; } .details-tabs .btn[data-active=true] { color:var(--accent); background:var(--tint); border-color:transparent; } .kv { padding:0; margin:0; } .kv > div { display:grid; grid-template-columns:minmax(74px, .55fr) minmax(0, 1fr); align-items:baseline; gap:7px; border-bottom:1px solid var(--line); padding:7px 0; } .kv > div:last-child { border-bottom:0; } .kv dt { color:var(--muted); } .kv dd { margin:0; overflow-wrap:anywhere; } .empty { padding:25px 14px; text-align:center; } .empty p { margin:5px auto 10px;color:var(--muted); }
+.poster { display:block; flex:none; width:32px; border-radius:4px; aspect-ratio:2/3; background-color:var(--lift); background-image:url('qwb-v2-posters.jpg'); background-size:300% 200%; background-repeat:no-repeat; } .poster.big { width:104px; border-radius:7px; } .poster.tile { width:100%; border-radius:0; } .poster.p0{background-position:0 0}.poster.p1{background-position:50% 0}.poster.p2{background-position:100% 0}.poster.p3{background-position:0 100%}.poster.p4{background-position:50% 100%}.poster.p5{background-position:100% 100%}.gallery { display:grid; gap:12px; grid-template-columns:repeat(auto-fill,minmax(155px,198px)); } .tile { display:block; min-width:0; text-decoration:none; } .gallery > .tile { max-width:244px; border:1px solid var(--line); background:var(--panel); border-radius:8px; overflow:hidden; } .gallery > .tile:hover { border-color:var(--accent); } .tile-copy { padding:9px; display:grid; gap:5px; } .tile-copy b { font-size:13px; overflow-wrap:anywhere; } .tile-copy .tile-state { margin:2px 0; min-height:22px; } .art-card { position:relative; } .art-card .chip { position:absolute; bottom:7px; left:7px; } .meta-head { display:flex; align-items:center; gap:15px; padding:13px; min-width:0; margin-bottom:13px; } .meta-head .control { align-self:center; } .meta-head h1 { margin:3px 0; } .meta-head .title-main { min-width:0; flex:1; } .meta-head .metrics { margin-top:9px; } .crumb { color:var(--muted); font-size:11px; text-decoration:none; } .crumb:hover { color:var(--accent); }
+.card,.notice { border:1px solid var(--line); background:var(--panel); border-radius:9px; padding:12px 13px; } .notice { padding:8px 10px; color:var(--muted); } .notice.warn { color:var(--amber); background:var(--amberbg); } .notice.good { color:var(--green); background:var(--greenbg); } .list { margin:0; padding:0; list-style:none; } .list li { display:flex; flex-wrap:wrap; align-items:center; gap:7px; justify-content:space-between; padding:8px 0; border-bottom:1px solid var(--line); } .list li:last-child { border-bottom:0; } .metrics { display:flex; flex-wrap:wrap; gap:8px; } .stat { display:flex; flex-flow:column; gap:2px; flex:1 1 98px; max-width:240px; padding:9px 10px; border-radius:7px; background:var(--lift); border:1px solid var(--line); color:var(--muted); } .stat b { color:var(--txt); font-size:20px; letter-spacing:-.035em; font-variant-numeric:tabular-nums; } .stat .link { color:var(--accent); } .cols { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(0,1fr); gap:12px; } .section-head { display:flex; align-items:center; justify-content:space-between; gap:7px; flex-wrap:wrap; margin-bottom:8px; } .season { margin-bottom:12px; } .season > .section-head { padding:9px 11px 0; } .season .r > :first-child { padding-left:10px; } .date { display:flex; align-items:center; gap:8px; padding:8px 10px; background:var(--lift); border-bottom:1px solid var(--line); font-weight:650; } .date.today { background:var(--tint); color:var(--accent); } .day article { padding:9px 10px; display:flex; align-items:center; justify-content:space-between; gap:7px; flex-wrap:wrap; } .day article + article { border-top:1px solid var(--line); } .week { display:grid; gap:7px; grid-template-columns:repeat(auto-fit,minmax(125px,1fr)); align-items:start; }
+.graph { height:128px; display:flex; align-items:end; gap:5px; padding:0 3px; background:repeating-linear-gradient(0deg,var(--line),var(--line) 1px,transparent 1px,transparent 31px); border-bottom:1px solid var(--line); } .graph span { flex:1; display:block; background:var(--tint); border-top:2px solid var(--accent); border-radius:3px 3px 0 0; } .graph span:nth-child(6n) { background:var(--bluebg); border-color:var(--blue); } .chart-label { display:flex; justify-content:space-between; color:var(--muted); padding-top:5px; } .legend { display:flex; gap:9px; justify-content:space-between; flex-wrap:wrap; margin:8px 0; color:var(--muted); }
+.field { border:1px solid var(--line); border-radius:7px; background:var(--panel); min-height:36px; padding:7px 8px; width:100%; min-width:0; } .field-group { display:grid; gap:3px; color:var(--muted); font-size:11.5px; } .field-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; } summary { cursor:pointer; } .transport { display:grid; gap:8px; border-top:1px solid var(--line); padding-top:8px; } .draft { font-size:11px; color:var(--muted); } .auth { width:min(100%,400px); margin:28px auto; }
+.dialog { color:var(--txt); background:var(--panel); width:min(1020px,calc(100% - 24px)); max-width:none; max-height:88dvh; padding:0; border:1px solid var(--line); border-radius:12px; box-shadow:0 20px 55px var(--shadow); } .dialog.sheet { bottom:0; margin:auto auto 0; border-radius:12px 12px 0 0; } .dialog.slim { max-width:540px; } .dialog::backdrop { background:#0b0a15a8; } .dialog-head,.dialog-foot { position:sticky; top:0; z-index:2; background:var(--chrome); padding:10px 13px; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; align-items:center; gap:8px; } .dialog-foot { top:auto; bottom:0; border-top:1px solid var(--line); border-bottom:0; justify-content:flex-end; } .dialog-body { padding:12px 13px; } #toast { position:fixed; z-index:8; bottom:12px; left:50%; transform:translateX(-50%); color:var(--txt); background:var(--panel); border:1px solid var(--line); border-radius:7px; box-shadow:0 4px 22px var(--shadow); padding:8px 12px; max-width:calc(100% - 24px); width:max-content; }
+@media (max-width:1180px) { :root{--nav:154px;--pad:15px;} .layout.has-details { grid-template-columns:minmax(0,1fr) minmax(248px,.65fr); } .has-details .table { grid-template-columns:minmax(100px,1fr) repeat(var(--columns),max-content) max-content; } }
+@media (max-width:1000px){ .layout.has-details { grid-template-columns:minmax(0,1fr); } .gallery {grid-template-columns:repeat(auto-fill,minmax(127px,1fr));} }
+.frame.phone .desktop-only { display:none; } .frame.phone .top .search { max-width:none; } .frame.phone .layout.has-details,.frame.phone .cols,.frame.phone .field-grid { grid-template-columns:minmax(0,1fr); } .frame.phone .gallery {grid-template-columns:repeat(2,minmax(0,1fr));} .frame.phone .meta-head { flex-wrap:wrap; } .frame.phone .meta-head .control { width:100%; } .frame.phone .poster.big { width:66px; } .frame.phone .btn { min-height:42px; } .frame.phone .top .logo-text { display:none; } body:has(.frame.phone) .dialog { max-width:428px; } body:has(.frame.phone) .dialog .field-grid {grid-template-columns:1fr;}
+:is(.frame.phone,body:has(.frame.phone) .dialog) .table { grid-template-columns:minmax(0,1fr); } :is(.frame.phone,body:has(.frame.phone) .dialog) .r { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; column-gap:6px; row-gap:4px; padding:8px 10px; border-bottom:1px solid var(--line); } :is(.frame.phone,body:has(.frame.phone) .dialog) .r > * { min-height:0; padding:0; border:0; background:none !important; } :is(.frame.phone,body:has(.frame.phone) .dialog) .r.header,:is(.frame.phone,body:has(.frame.phone) .dialog) .r > .desktop-cell { display:none; } :is(.frame.phone,body:has(.frame.phone) .dialog) .r > :first-child { grid-column:1; grid-row:1; } :is(.frame.phone,body:has(.frame.phone) .dialog) .r > .action { grid-column:2; grid-row:1; } :is(.frame.phone,body:has(.frame.phone) .dialog) .r > .mobile-cell { display:flex; grid-column:1/-1; flex-wrap:wrap; } :is(.frame.phone,body:has(.frame.phone) .dialog) .r[data-selected=true] { background:var(--tint); } :is(.frame.phone,body:has(.frame.phone) .dialog) .r[data-selected=true] > :first-child { box-shadow:none; }
+@media (max-width:720px) {
+ :root { --pad:12px; } section[aria-label="Torrents"] > .table-wrap { height:auto; } .frame {grid-template-columns:minmax(0,1fr);grid-template-areas:'bar' 'work';} .desktop-only,.top .logo-text { display:none; } .top { min-height:52px; } .top .search { max-width:none; } .top kbd { display:none; } .top .logo { padding:4px; } .preview {padding-inline:9px;} .preview .variant-detail { display:none; }
+ .layout.has-details,.cols,.field-grid { grid-template-columns:minmax(0,1fr); } .gallery {grid-template-columns:repeat(2,minmax(0,1fr));} .meta-head { flex-wrap:wrap; } .meta-head .control { width:100%; } .poster.big { width:66px; } .btn { min-height:42px; } .segment { min-height:38px; } .details-tabs .btn { min-height:40px; } .preview .btn { min-height:29px; } .dialog,.dialog.slim { width:100%; max-width:100%; max-height:96dvh; margin:auto 0 0; border-radius:12px 12px 0 0; }
+ .table { grid-template-columns:minmax(0,1fr); } .r { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; column-gap:6px; row-gap:4px; padding:8px 10px; border-bottom:1px solid var(--line); } .r > * { min-height:0; padding:0; border:0; background:none !important; } .r.header,.r > .desktop-cell { display:none; } .r > :first-child { grid-column:1; grid-row:1; } .r > .action { grid-column:2; grid-row:1; } .r > .mobile-cell { display:flex; grid-column:1/-1; flex-wrap:wrap; } .r[data-selected=true] { background:var(--tint); } .r[data-selected=true] > :first-child { box-shadow:none; } .r > .action .btn.icon {min-width:42px;min-height:42px;}
+}
+@media (prefers-reduced-motion:no-preference) { .btn,a { transition:background .12s, color .12s; } }
+.global-search { position:relative; flex:1; min-width:0; max-width:650px; }
+.top .global-search .search { max-width:none; font-size:14px; }
+.global-popover { position:absolute; z-index:9; top:calc(100% + 6px); left:0; width:100%; min-width:min(320px,calc(100vw - 24px)); max-height:min(67dvh,520px); overflow:auto; background:var(--panel); border:1px solid var(--line); border-radius:9px; box-shadow:0 12px 30px var(--shadow); }
+.search-examples { display:grid; gap:7px; padding:11px 12px; }
+.result-group { padding:5px; }
+.result-group + .result-group { border-top:1px solid var(--line); }
+.result-title { display:flex; gap:6px; align-items:center; padding:4px 7px; color:var(--muted); font-size:11px; font-weight:650; }
+.result-title .count { margin-left:auto; font-variant-numeric:tabular-nums; }
+.global-result { display:flex; align-items:center; gap:8px; width:100%; min-height:42px; min-width:0; padding:4px 7px; color:var(--txt); background:transparent; border:0; border-radius:6px; cursor:pointer; text-align:left; }
+.global-result:hover,.global-result[aria-selected=true] { background:var(--tint); }
+.global-result[aria-selected=true] .result-key { opacity:1; }
+.global-result .result-key { opacity:0; flex:none; }
+.result-icon { width:27px; height:27px; display:grid; place-items:center; color:var(--accent); background:var(--tint); border:1px solid var(--line); border-radius:6px; flex:none; }
+.global-result .poster { width:23px; }
+.result-label { display:block; font-size:13px; font-weight:650; overflow-wrap:anywhere; }
+.result-meta { display:block; font-size:11.5px; color:var(--muted); overflow-wrap:anywhere; }
+.frame.phone .global-popover { position:fixed; top:99px; left:50%; transform:translateX(-50%); width:min(402px,calc(100vw - 24px)); min-width:0; }
+.context-menu { position:fixed; z-index:12; width:min(190px,calc(100vw - 20px)); max-height:min(480px,calc(100dvh - 16px)); overflow:auto; padding:5px; border:1px solid var(--line); border-radius:9px; background:var(--panel); box-shadow:0 9px 27px var(--shadow); }
+.context-menu .menu-group + .menu-group { border-top:1px solid var(--line); margin-top:3px; padding-top:3px; }
+.context-menu button { display:block; width:100%; padding:6px 9px; text-align:left; color:var(--txt); background:transparent; border:0; border-radius:5px; cursor:pointer; }
+.context-menu button:hover { background:var(--tint); }
+.dialog.settings-drawer { margin:8px 8px 8px auto; height:calc(100dvh - 16px); max-height:none; max-width:min(560px,calc(100vw - 16px)); }
+.r[data-highlight=true] > * { background:var(--tint) !important; }
+.table.no-row-action { grid-template-columns:minmax(140px,1fr) repeat(var(--columns),max-content); }
+.table.no-row-action .r > .action,.table.no-row-action .r.header > :last-child { display:none; }
+:is(.frame.phone) .table.no-row-action { grid-template-columns:minmax(0,1fr); }
+@media (max-width:720px) {
+ .global-popover { position:fixed; top:99px; left:12px; width:calc(100vw - 24px); min-width:0; max-height:calc(100dvh - 110px); }
+ .global-result { min-height:48px; }
+ .dialog.settings-drawer { margin:0; max-width:100%; height:100dvh; border-radius:0; }
+ .table.no-row-action { grid-template-columns:minmax(0,1fr); }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#workspace-main">Skip to content</a>
+<header class="preview"><div><strong>QWB · Global search</strong> <span class="variant-detail">· Demo data</span></div><div class="group"><a href="qwb-interface-v2.html">V2</a><button type="button" class="btn" data-do="phone" aria-pressed="false">Mobile</button><button type="button" class="btn" data-do="theme" aria-pressed="false">Light</button></div></header>
+<div class="frame" id="frame">
+ <header class="top">
+  <div class="logo-wrap"><button id="nav-toggle" type="button" class="btn logo" aria-label="QWB navigation" aria-expanded="false" aria-controls="quick-nav"><img src="data:image/png;base64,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" width="28" height="28" alt=""><span class="logo-text">QWB</span><span aria-hidden="true">▾</span></button><nav id="quick-nav" class="drop" aria-label="QWB quick navigation" hidden></nav></div>
+  <div class="global-search" id="global-search">
+   <label class="search" id="search-field"><span class="label-icon" aria-hidden="true">⌕</span><span class="sr">Search QWB</span><input id="search" type="search" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="global-results" placeholder="Search QWB…" autocomplete="off" spellcheck="false"><kbd aria-hidden="true">Ctrl K</kbd></label>
+   <div class="global-popover" id="search-panel" hidden><div id="search-examples" class="search-examples"></div><div id="global-results" role="listbox" aria-label="Search results" hidden></div></div>
+   <div class="sr" id="search-announcement" aria-live="polite"></div>
+  </div>
+  <div class="group right"><span class="chip good desktop-only"><span class="dot" aria-hidden="true"></span> Connected</span><button class="btn" type="button" id="refresh" data-open="refresh" hidden>Refresh</button><button class="btn icon" type="button" id="settings-button" data-open="settings" aria-label="Settings" title="Settings">⚙</button></div>
+ </header>
+ <main id="workspace-main" tabindex="-1"></main>
+</div>
+<div id="torrent-context" class="context-menu" role="menu" aria-label="Torrent actions" hidden></div>
+<dialog id="dialog" class="dialog" aria-labelledby="dialog-title"></dialog>
+<output id="toast" aria-live="polite" hidden></output>
+<script>
+'use strict';
+const main=document.querySelector('main'), dialog=document.querySelector('#dialog'), search=document.querySelector('#search');
+const nav=document.querySelector('#quick-nav'), navToggle=document.querySelector('#nav-toggle'), frame=document.querySelector('#frame');
+const titles={torrents:'Torrents',files:'Files',movies:'Movies',tv:'TV Shows',show:'Harbor Lights',movie:'The Glass Coast',watchlist:'Watchlist',calendar:'Calendar',history:'Add history','cross-seed':'Cross-seed',monitoring:'Monitoring',account:'Account',about:'About',signin:'Sign in',enroll:'Join QWB'};
+const routes=[['qBittorrent',['torrents','⇅'],['monitoring','▧']],['Media library',['files','□'],['tv','▥'],['movies','▤'],['calendar','▦'],['watchlist','☆']],['Torrent tools',['cross-seed','≋'],['history','◷']]];
+const systemRoutes=[['QWB',['account','○'],['about','ⓘ']]];
+const media=[
+ {name:'Harbor Lights',year:'2024–2026',i:0,type:'show',id:'show',size:'48.2 GiB',provider:'TVDB',file:'15 of 17 aired',torrent:'6 torrents',flag:'2 missing',tone:'warn',next:'29 Dec'},
+ {name:'The Glass Coast',year:'2023',i:1,type:'movie',id:'movie',size:'46.8 GiB',provider:'TMDB',file:'On disk',torrent:'2 torrents',flag:'On disk',tone:'good',next:'Released'},
+ {name:'Northern Current',year:'2026',i:2,type:'movie',id:'movie',size:'—',provider:'TMDB',file:'Upcoming',torrent:'No torrent',flag:'Upcoming',tone:'',next:'10 Jan'},
+ {name:'Field Notes',year:'2025',i:3,type:'show',id:'show',size:'18.2 GiB',provider:'TVDB',file:'8 of 8 aired',torrent:'1 torrent',flag:'Complete',tone:'good',next:'Ended'},
+ {name:'The Grey Room',year:'2025',i:4,type:'show',id:'show',size:'26.1 GiB',provider:'TVDB',file:'6 of 8 aired',torrent:'2 torrents',flag:'2 missing',tone:'warn',next:'31 Dec'},
+ {name:'Night Ferry',year:'2024',i:5,type:'movie',id:'movie',size:'59.0 GiB',provider:'TMDB',file:'On disk',torrent:'Unassociated',flag:'Needs review',tone:'warn',next:'Released'},
+];
+const torrents=[
+ {name:'Harbor Lights S02 1080p WEB-DL H.265–Orbit',tracker:'BLU',size:'18.4 GiB',p:100,state:'Seeding',copies:2},
+ {name:'The Glass Coast 2023 2160p BluRay REMUX–River',tracker:'ATH',size:'46.8 GiB',p:62,state:'Downloading'},
+ {name:'Field Notes S01 1080p WEBRip–Atlas',tracker:'HUNO',size:'11.2 GiB',p:100,state:'Error'},
+ {name:'Northern Current 2025 1080p WEB-DL–Orbit',tracker:'C411',size:'8.1 GiB',p:100,state:'Stopped'},
+ {name:'The Grey Room S01 1080p WEB-DL H.264–River',tracker:'ATH',size:'24.5 GiB',p:100,state:'Seeding',copies:3},
+ {name:'Night Ferry 2024 2160p BluRay REMUX–Atlas',tracker:'BLU',size:'59.0 GiB',p:100,state:'Seeding'},
+ {name:'Harbor Lights S02E03 1080p WEB-DL–Orbit',tracker:'BLU',size:'4.1 GiB',p:17,state:'Downloading'},
+ {name:'Field Notes S01E05 1080p WEBRip–Atlas',tracker:'ATH',size:'1.4 GiB',p:100,state:'Seeding'},
+ {name:'The Grey Room S01E07 1080p WEB-DL H.264–River',tracker:'BLU',size:'2.2 GiB',p:96,state:'Error'},
+ {name:'Harbor Lights S01 1080p WEB-DL–River',tracker:'ATH',size:'19.2 GiB',p:100,state:'Seeding'},
+];
+const episodes=[['S02E01','The Beacon','08 Dec','On disk','2 torrents'],['S02E02','Low Tide','15 Dec','On disk','1 torrent'],['S02E03','Crossing','22 Dec','Missing','—'],['S02E04','Deep Water','26 Dec','On disk','2 torrents'],['S02E05','House Lights','26 Dec','Missing','—'],['S02E06','After the Storm','29 Dec','Upcoming','—']];
+const showEpisodes={
+ 0:episodes,
+ 3:[['S01E05','Understory','05 Dec','On disk','1 torrent'],['S01E08','The Archive','26 Dec','On disk','1 torrent']],
+ 4:[['S01E06','An Open Door','17 Dec','On disk','1 torrent'],['S01E07','Second Voice','24 Dec','Missing','—'],['S01E08','Quiet Hours','31 Dec','Upcoming','—']],
+};
+let route='torrents', selected=matchMedia('(min-width:1001px)').matches ? 0 : -1;
+let selectedMedia=0, selectedEpisode=2, torrentFilter='All', mediaFilter='All', trackerFilter='All', calendarFilter='All', fileFilter='All', viewMode='grid', detailTab='Files', settingsTab='App Settings', dateMode='Agenda', lastTrigger;
+let selectedRows=new Set(), foldersOpen=new Set(), duration='Hour', activeDialog='', trackerQuery='', resultFilter='', searchSent=false, selectedResolution='All', toastTimer;
+let destination, episodeSeries=0;
+const escapeText=x=>String(x).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[ch]);
+const btn=(label,attr='',kind='')=>`<button type="button" class="btn ${kind}" ${attr}>${label}</button>`;
+const open=(label,key,kind='',extra='')=>btn(label,`data-open="${key}" ${extra}`,kind);
+const tag=(label,kind='')=>`<span class="chip ${kind}">${escapeText(label)}</span>`;
+const action=(key,label='Row actions',extra='')=>open('⋯',key,'icon',`aria-label="${escapeText(label)}" title="${escapeText(label)}" ${extra}`);
+const track=label=>tag(label,'track');
+const nameLink=(name,action,attr='')=>`<button class="link" type="button" ${action} ${attr}>${escapeText(name)}</button>`;
+const graphBar=(value,kind='')=>`<span class="bar ${kind}" aria-hidden="true"><i style="width:${value}%"></i></span>`;
+const state=value=>tag(value,({Seeding:'good',Downloading:'active',Error:'bad',Stopped:'','On disk':'good',Missing:'warn',Upcoming:'','In progress':'active'})[value]??'');
+const cover=(index,kind='')=>`<span class="poster p${index} ${kind}" aria-hidden="true"></span>`;
+const label=(label,sub='')=>`<div class="grow"><div class="name">${label}</div>${sub?`<div class="sub">${sub}</div>`:''}</div>`;
+const heading=(title,desc='',actions='')=>`<div class="topline"><div><h1>${escapeText(title)}</h1>${desc?`<p class="desc">${escapeText(desc)}</p>`:''}</div>${actions?`<div class="group">${actions}</div>`:''}</div>`;
+const group=(key,values,active)=>`<div class="segments" aria-label="${escapeText(key.replaceAll('-',' '))}">${values.map(item=>{const [value,n]=Array.isArray(item)?item:[item,null];return `<button type="button" class="segment" data-${key}="${escapeText(value)}" data-active="${active===value}" aria-pressed="${active===value}">${escapeText(value)}${n===null?'':` <span>${n}</span>`}</button>`;}).join('')}</div>`;
+function row(name,data,act,options={}){
+ const attrs=`${options.match===undefined?'':` data-match="${escapeText(options.match)}"`}${options.selected?' data-selected="true"':''}`;
+ return `<div class="r" role="row"${attrs}><div role="cell">${name}</div>${data.map(value=>`<div role="cell" class="desktop-cell compact">${value}</div>`).join('')}<div role="cell" class="action">${act}</div><div class="mobile-cell compact" role="cell">${data.join(' <span class="soft" aria-hidden="true">·</span> ')}</div></div>`;
+}
+function table(name,headers,rows,foot='',settings={}){
+ return `<section class="pane" aria-label="${escapeText(name)}"><div class="table-wrap"><div class="table ${settings.rowActions===false?'no-row-action':''}" role="table" aria-label="${escapeText(name)}" style="--columns:${headers.length-1}"><div class="r header" role="row">${headers.map(h=>`<div role="columnheader">${escapeText(h)}</div>`).join('')}<div role="columnheader"><span class="sr">Actions</span></div></div>${rows.join('')}</div></div><div class="empty" data-empty ${rows.length?'hidden':''}><h3>No matching results</h3><p>Change the filters or clear the search.</p>${btn('Clear filters','data-do="clear"')}</div>${foot?`<div class="turbo"><span>${escapeText(foot)}</span><div class="group">${settings.pager===false?'':`${btn('‹','disabled aria-label="Previous page"')}${btn('1','data-active="true" aria-current="page"')}${btn('›','disabled aria-label="Next page"')}<select class="btn" aria-label="Rows per page"><option>Auto</option><option>25</option><option>50</option><option>100</option></select>`}</div></div>`:''}</section>`;
+}
+const coverCurrent=()=>media[selectedMedia];
+const currentEpisode=()=>showEpisodes[episodeSeries][selectedEpisode]??showEpisodes[episodeSeries][0];
+function torrentDetail(){
+ const data=torrents[selected]; if(!data) return '';
+ const files=selected===0?['Harbor.Lights.S02E01.The.Beacon.mkv','Harbor.Lights.S02E02.Low.Tide.mkv','Harbor.Lights.S02E03.Crossing.mkv']:[data.name.split(' 1080p')[0]+'.mkv'];
+ const fileRows = files.map((name,i)=>row(label(escapeText(name),selected===0?'Season 02 / Episodes':'Torrent save path'),[`${(4.4+i/10).toFixed(1)} GiB`],data.p===100?open('ⓘ','mediainfo','icon',`aria-label="MediaInfo for ${escapeText(name)}" title="MediaInfo" data-file="${escapeText(name)}"`):'<span aria-hidden="true" style="width:27px"></span>',{match:name}));
+ const tabs=['Overview','Files','Trackers','Peers'].map(x=>btn(x,`data-detail-tab="${x}" data-active="${detailTab===x}" aria-pressed="${detailTab===x}"`,'ghost')).join('');
+ let content;
+ if(detailTab==='Files')content=`<div class="section-head"><h3>${files.length} files</h3>${open('Batch rename','rename')}</div>${table('Torrent files',['Name','Size'],fileRows,'',{pager:false})}`;
+ else if(detailTab==='Trackers')content=`<ul class="list"><li>${track(data.tracker)} ${tag('Working','good')}</li><li>Next announce <b>in 12 min</b></li></ul>`;
+ else if(detailTab==='Peers')content=`<div class="notice">${data.state==='Seeding'?'3 peers connected':'Waiting for peers'}</div>`;
+ else content=`<dl class="kv"><div><dt>Size</dt><dd>${data.size}</dd></div><div><dt>Progress</dt><dd>${data.p}%</dd></div><div><dt>Save path</dt><dd class="path">${selected===0?'/tvshows/Harbor Lights':'/downloads'}</dd></div><div><dt>Tracker</dt><dd>${track(data.tracker)}</dd></div></dl>`;
+ return `<aside class="pane" aria-label="Torrent inspector"><div class="details-header"><div class="inline"><h2 class="grow" tabindex="-1">${escapeText(data.name)}</h2>${btn('×','data-do="close-inspector" aria-label="Close torrent inspector"','icon ghost')}</div><div class="group status">${state(data.state)} ${track(data.tracker)} ${tag(data.size)}</div><div class="group space">${open('Find alternatives','find','primary')}</div></div><div class="details-tabs" aria-label="Torrent details">${tabs}</div><div class="details-body">${content}</div></aside>`;
+}
+function showTorrents(){
+ const counts=['All','Downloading','Seeding','Stopped','Error'].map(x=>[x,x==='All'?torrents.length:torrents.filter(t=>t.state===x).length]);
+ const visible=torrents.map((t,i)=>[t,i]).filter(([t])=>(torrentFilter==='All'||t.state===torrentFilter)&&(trackerFilter==='All'||t.tracker===trackerFilter));
+ const rows=visible.map(([t,i])=>row(`<input type="checkbox" aria-label="Select ${escapeText(t.name)}" data-select="${i}" ${selectedRows.has(i)?'checked':''}>${label(nameLink(t.name,`data-torrent="${i}"`),t.copies?`${t.copies} copies`:'')}`,[state(t.state),track(t.tracker),t.size,graphBar(t.p,t.p===100?'good':'')+' '+t.p+'%'],'',{match:[t.name,t.tracker,t.state].join(' '),selected:selected===i}));
+ return heading('Torrents','qBittorrent · Transfers and seeding',open('＋ Add torrent','add','primary'))+`<div class="filterbar">${group('torrent-filter',counts,torrentFilter)}${open('Filters'+(trackerFilter!=='All'?' · 1':''),'torrent-filters')}${selectedRows.size?open(`${selectedRows.size} selected · Actions`,'torrent-actions'):''}</div><div class="layout ${selected>=0?'has-details':''}"><div class="stack">${table('Torrents',['Name','State','Tracker','Size','Progress'],rows,`${visible.length} torrents`,{rowActions:false})}<div class="turbo pane"><span><span class="dot" aria-hidden="true"></span> Connected</span><span class="mono">↓ 8.4 MiB/s &nbsp; ↑ 1.8 MiB/s</span></div></div>${torrentDetail()}</div>`;
+}
+function showFiles(){
+ let rows=[];
+ for(const a of [[0,'Harbor Lights','/tvshows',12,'29.7 GiB','Mixed'],[1,'The Glass Coast','/movies',1,'46.8 GiB','Linked'],[3,'Field Notes','/tvshows',8,'18.2 GiB','Linked'],[5,'Night Ferry','/movies',1,'59.0 GiB','Unassociated']]){
+  const [i,name,root,count,size,status]=a;
+  if(fileFilter!=='All'&&fileFilter!==status)continue;
+  rows.push(row(btn(foldersOpen.has(i)?'⌄':'›',`data-folder="${i}" aria-label="Toggle ${name} folder" aria-expanded="${foldersOpen.has(i)}"`,'ghost icon')+label(escapeText(name),root),[count,size,tag(status,status==='Mixed'?'warn':status==='Linked'?'good':'')],action('file-actions','Folder actions'),{match:`${name} ${root} ${status}`}));
+  if(foldersOpen.has(i)){
+   rows.push(row(`<span aria-hidden="true" style="padding-left:12px">↳</span>${label(escapeText(name.replaceAll(' ','.')+(i===0?'.S02E01':'')+'.mkv'),'File')}`,['—',size,tag('Indexed','good')],open('ⓘ','mediainfo','icon','aria-label="File information"'),{match:name}));
+  }
+ }
+ return heading('Files','Saved inventory · refreshed today at 09:42',open('Filters'+(fileFilter==='All'?'':' · 1'),'file-filters'))+table('File inventory',['Name','Files','Size','Association'],rows,'4 top-level folders');
+}
+function showMedia(type){
+ const kind=type==='movie'?'Movies':type==='show'?'TV Shows':'Watchlist';
+ const candidates=type?media.filter(x=>x.type===type):media.filter(x=>[0,2,4,5].includes(x.i));
+ const choices=type==='show'?['All','Missing']:type==='movie'?['All','Needs review','Upcoming']:['All','Upcoming','Missing'];
+ const items=candidates.filter(x=>mediaFilter==='All'||x.flag===mediaFilter||mediaFilter==='Missing'&&x.flag.includes('missing'));
+ const tiles=items.map(x=>`<a href="#${x.id}" class="tile" data-title="${x.i}" data-match="${escapeText(x.name+' '+x.year+' '+x.flag)}"><div class="art-card">${cover(x.i,'tile')}${tag(x.flag,x.tone)}</div><div class="tile-copy"><b>${escapeText(x.name)}</b><span class="soft small">${x.year} · ${x.provider}</span><span class="small tile-state">${escapeText(x.file)} <span class="soft">·</span> ${escapeText(x.torrent)}</span></div></a>`).join('');
+ const rows=items.map(x=>row(cover(x.i)+label(nameLink(x.name,`data-title="${x.i}"`),`${x.year} · ${x.provider}`),[x.size,tag(x.file,x.file==='Upcoming'?'':x.tone),x.torrent],action(x.flag==='Needs review'?'match':'title-actions','Title actions',`data-index="${x.i}"`),{match:[x.name,x.year,x.flag].join(' ')}));
+ return heading(kind,type?`${candidates.length} titles · Saved library`:'Release dates and local coverage',type?'':open('＋ Add title','match','primary'))+`<div class="filterbar">${group('media-filter',choices,mediaFilter)}${open('Filters','media-filters')}<div class="right">${group('presentation',['Table','Posters'],viewMode==='grid'?'Posters':'Table')}</div></div>${viewMode==='grid'?`<div class="gallery">${tiles}</div><div class="pane empty" data-empty ${items.length?'hidden':''}><h3>No matching titles</h3><p>Clear the current search or filter.</p>${btn('Clear filters','data-do="clear"')}</div>`:table(kind,['Name','Size','Local files','Linked torrents'],rows,`${items.length} titles`)}`;
+}
+function titlePage(isMovie){
+ const item=coverCurrent().type===(isMovie?'movie':'show')?coverCurrent():media[isMovie?1:0];
+ const titleInfo=`<header class="pane meta-head">${cover(item.i,'big')}<div class="title-main"><a class="crumb" href="#${isMovie?'movies':'tv'}">← ${isMovie?'Movies':'TV Shows'}</a><h1>${escapeText(item.name)}</h1><p class="desc">${item.year} · ${item.provider} · ${item.size}</p><p class="path">${isMovie?'/movies/':'/tvshows/'}${escapeText(item.name)}</p><div class="group space">${tag(item.file,item.tone)} ${tag(item.torrent)}</div></div><div class="group control">${open('Find torrents','find','primary')}${open('Actions ▾','title-actions')}</div></header>`;
+ if(isMovie){
+  if(item.flag==='Upcoming')return titleInfo+`<section class="card"><h2>Files</h2><p class="desc">No local files yet.</p></section>`;
+  const rows=[row(label(escapeText(item.name.replaceAll(' ','.')+'.2160p.mkv'),'2160p · HEVC · HDR10'),[item.size,tag('Linked','good')],open('ⓘ','mediainfo','icon','aria-label="MediaInfo"'),{match:item.name})];
+  return titleInfo+`<section class="season"><div class="section-head"><h2>Files</h2>${tag('Saved inventory')}</div>${table('Movie files',['Name','Size','Torrent state'],rows,'1 file',{pager:false})}</section>`;
+ }
+ const episodesForShow=showEpisodes[item.i];
+ const seasonName=item.i===0?'Season 2':'Season 1';
+ const season=episodesForShow.map(([n,title,air,available,linked],i)=>row(label(nameLink(`${n} · ${title}`,`data-episode="${i}" data-series="${item.i}"`),air),[state(available),linked],action('episode-actions','Episode actions',`data-index="${i}" data-series="${item.i}"`),{match:[n,title,air,available].join(' ')}));
+ const aired=episodesForShow.filter(e=>e[3]!=='Upcoming').length;
+ const onDisk=episodesForShow.filter(e=>e[3]==='On disk').length;
+ return titleInfo+`<section class="season"><div class="section-head"><h2>${seasonName}</h2><div class="group">${tag(`${onDisk} of ${aired} displayed aired episodes on disk`,'good')}${open('Find season','find')}</div></div>${table(seasonName,['Episode','On disk','Linked torrents'],season)}</section>${item.i===0?'<details class="card"><summary>Season 1 · 12 of 12 aired</summary><p class="desc">12 files on disk · 3 torrents linked</p></details>':''}<details class="card space"><summary>Specials</summary><p class="desc">Specials are shown separately from the missing count.</p></details>`;
+}
+function showCalendar(){
+ const agenda=[['Mon · 22 Dec',[2]],['Today · 26 Dec',[3,4]],['Mon · 29 Dec',[5]]];
+ const week = [agenda[0],['Tue · 23 Dec',[]],['Wed · 24 Dec',[]],['Thu · 25 Dec',[]],agenda[1],['Sat · 27 Dec',[]],['Sun · 28 Dec',[]]];
+ const dates=dateMode==='Week'?week:agenda;
+ return heading('Calendar',dateMode==='Week'?'Week of 22–28 Dec':'Past and upcoming air dates',btn('Today','data-do="today"','primary')+open((calendarFilter==='All'?'Availability':calendarFilter)+' ▾','calendar-filters'))+`<div class="filterbar">${group('date-mode',['Agenda','Week'],dateMode)}</div><div class="${dateMode==='Week'?'week':'stack'}">${dates.map(([date,items])=>{const today=date.startsWith('Today');return `<section class="pane day" ${today?'id="today" tabindex="-1"':''}><div class="date ${today?'today':''}">${escapeText(date)}</div>${items.filter(ix=>calendarFilter==='All'||episodes[ix][3]===calendarFilter).map(ix=>{const [n,title,air,availability]=episodes[ix];return `<article data-match="${escapeText('Harbor Lights '+n+' '+title)}"><div>${nameLink(title,`data-episode="${ix}"`)}<p class="soft small">Harbor Lights · ${n}</p></div><div class="group">${state(availability)}${action('episode-actions','Episode actions',`data-index="${ix}"`)}</div></article>`;}).join('') || '<article class="soft small">'+(calendarFilter==='All'?'No episodes':'No matching episodes')+'</article>'}</section>`;}).join('')}</div>`;
+}
+function toolList(crossSeed){
+ const entries=crossSeed?[['Harbor Lights S02 1080p WEB-DL','2 complete copies','18.4 GiB','BLU','Source: BLU'],['Night Ferry 2160p REMUX','1 complete copy','59.0 GiB','BLU','Source: BLU']]:[['Harbor Lights S02 1080p WEB-DL','Today · 10:04','/tvshows/Harbor Lights','ATH','Needs attention'],['The Glass Coast 2023 2160p REMUX','Today · 09:14','/movies','BLU','Stopped']];
+ const rows=entries.map(([name,sub,size,tr,state])=>row(label(escapeText(name),sub),[track(tr),tag(state,state==='Needs attention'?'warn':''),size],open(crossSeed?'Find':'Review',crossSeed?'find':'history-job'),{match:`${name} ${state}`}));
+ return heading(crossSeed?'Cross-seed':'Add history',crossSeed?'Completed torrents and matching releases':'Recent jobs and actions that need attention',crossSeed?open('Filters','torrent-filters'):'')+table(crossSeed?'Cross-seed sources':'Add history',['Torrent','Tracker','State',crossSeed?'Size':'Destination'],rows,'2 entries');
+}
+function monitoring(){
+ const values=duration==='Hour'?[28,33,25,48,46,57,38,33,45,56,68,71,55,49,66,79,80,54,49,60,55,63,69,47]:duration==='Day'?[41,34,41,38,49,58,48,75,60,51,43,33,55,69,70,53,43,54,64,69,59,53,33,42]:[36,18,18,24,34,43,22,32,63,60,78,82,57,39,49,50,59,78,68,68,53,43,48,59];
+ const stat=[['Download','8.4 MiB/s'],['Upload','1.8 MiB/s'],['Torrent errors',btn('2','data-do="errors"','ghost')],['Unassociated','182 GiB']];
+ return heading('Monitoring','qBittorrent · Last sample just now',group('period',['Hour','Day','Week'],duration))+`<div class="stack"><div class="metrics">${stat.map(([k,v])=>`<div class="stat"><span>${k}</span><b>${v}</b></div>`).join('')}</div><div class="cols"><section class="card"><div class="section-head"><h2>Transfer speed</h2>${open('Exact values','measurements')}</div><div class="legend"><span>${tag('Download','accent')}</span><span>Average 5.2 MiB/s</span></div><div class="graph" aria-label="Transfer speed comparison">${values.map((h,i)=>`<span style="height:${h}%" title="Sample ${i+1}: ${(h/6).toFixed(1)} MiB/s"></span>`).join('')}</div><div class="chart-label"><span>${duration==='Hour'?'09:00':duration==='Day'?'Yesterday':'Mon'}</span><span>Now</span></div></section><section class="card"><div class="section-head"><h2>Storage</h2>${tag('3 mounts')}</div><ul class="list">${[['/movies',76,'32.8 TiB'],['/tvshows',61,'18.1 TiB'],['/downloads',24,'1.1 TiB']].map(([k,p,s])=>`<li><div><b>${k}</b><div class="small soft">${s} used</div></div><div class="inline">${graphBar(p,'wide')} <b class="tabular">${p}%</b></div></li>`).join('')}</ul></section></div><section class="card"><div class="section-head"><h2>Needs attention</h2></div><ul class="list"><li>2 transfers reporting an error ${btn('View affected torrents','data-do="errors"')}</li><li>Library torrent state is stale ${open('View refresh sources','refresh')}</li></ul></section></div>`;
+}
+function signin(enroll){return `<section class="card auth stack">${heading(enroll?'Join QWB':'Sign in to QWB',enroll?'Create a passkey to accept the invitation.':'Use your device or a security key to continue.')} ${btn(enroll?'Create a passkey':'Sign in with a passkey','data-toast="Passkey interaction · prototype"','primary')} ${enroll?'':`<details><summary>Administrator sign-in</summary><div class="stack space"><label class="field-group">Username<input type="text" autocomplete="username" class="field"></label><label class="field-group">Password<input type="password" autocomplete="current-password" class="field"></label>${btn('Sign in','data-route="account"')}</div></details>`}</section>`;}
+function account(){return heading('Account','Signed in as admin')+`<div class="cols"><section class="card stack"><h2>Passkeys</h2><p class="soft">Sign in with a device or security key.</p><div>${open('Add a passkey','passkey','primary')}</div></section><section class="card stack"><h2>Invitations</h2><p class="soft">Invite a user with a single-use link.</p><div>${open('Invite a user','invite')}</div></section></div><div class="group space">${btn('Sign out','data-route="signin"')}</div>`;}
+function about(){return heading('About QWB','qBittorrent and local media management')+`<section class="card stack"><h2>Metadata providers</h2><p>This product uses the TMDB API but is not endorsed or certified by TMDB.</p><p>TV metadata provided by TheTVDB.</p><div class="group"><a href="#signin">Sign-in preview</a> <a href="#enroll">Invitation preview</a></div></section>`;}
+function pageNav(){
+ const active=route==='show'?'tv':route==='movie'?'movies':route;
+ const sections=[...routes,...systemRoutes];
+ return sections.map(([title,...entries])=>`<section class="nav-section"><h2 class="nav-caption">${title}</h2>${entries.map(([key,icon])=>`<a href="#${key}" class="nav-entry" ${key===active?'aria-current="page"':''}><span class="label-icon" aria-hidden="true">${icon}</span>${titles[key]}${key==='history'?'<span class="nav-badge">1</span>':''}</a>`).join('')}</section>`).join('');
+}
+function draw(){
+ closeContext();
+ const map={torrents:showTorrents,files:showFiles,movies:()=>showMedia('movie'),tv:()=>showMedia('show'),watchlist:()=>showMedia(),show:()=>titlePage(false),movie:()=>titlePage(true),calendar:showCalendar,history:()=>toolList(false),'cross-seed':()=>toolList(true),monitoring,account,about,signin:()=>signin(false),enroll:()=>signin(true)};
+ document.title=`${titles[route]} · QWB global search`;
+ nav.innerHTML=pageNav();
+ document.querySelector('#global-search').hidden=['signin','enroll'].includes(route);
+ document.querySelector('#settings-button').hidden=route!=='torrents';
+ document.querySelector('#refresh').hidden=!['files','movies','tv','watchlist','show','movie','calendar'].includes(route);
+ main.innerHTML=map[route]();
+}
+function filterVisible(root,value){
+ const q=value.trim().toLowerCase();
+ for(const item of root.querySelectorAll('[data-match]')) item.hidden=!!q&&!item.dataset.match.toLowerCase().includes(q);
+ for(const empty of root.querySelectorAll('[data-empty]')){
+   const pane=empty.closest('.pane');
+   const context=pane===empty ? empty.parentElement : pane??empty.parentElement;
+   const items=[...context.querySelectorAll('[data-match]')];
+   if(items.length) empty.hidden=items.some(item=>!item.hidden);
+ }
+}
+function setNav(open){nav.hidden=!open;navToggle.setAttribute('aria-expanded',String(open));}
+function navigate(key){if(!titles[key])return;dialog.close();closeSearch();closeContext();setNav(false);location.hash=key;}
+function changeRoute(){
+ const [key,query='']=location.hash.slice(1).split('?');
+ if(key==='workspace-main')return;
+ route=titles[key]?key:'torrents';
+ const params=new URLSearchParams(query);
+ if((route==='movie'||route==='show')&&params.has('title')){
+  const index=Number(params.get('title'));
+  if(media[index]?.id===route){
+   selectedMedia=index;
+   if(route==='show'&&params.has('episode')){
+    const episodeIndex=Number(params.get('episode'));
+    if(showEpisodes[index]?.[episodeIndex]){episodeSeries=index;selectedEpisode=episodeIndex;destination={type:'episode',index:episodeIndex};}
+   }
+  }
+ }
+ if(route==='torrents'&&params.has('torrent')){
+  const index=Number(params.get('torrent'));
+  if(torrents[index]){selected=index;destination={type:'torrent',index};}
+ }
+ mediaFilter='All';
+ draw();
+ revealSearchDestination();
+}
+function toast(value){const el=document.querySelector('#toast');el.hidden=false;el.textContent=value;clearTimeout(toastTimer);toastTimer=setTimeout(()=>{el.hidden=true;},2800);}
+function findContents(){
+ const preferred=trackerQuery||((route==='torrents'&&selected>=0)?torrents[selected].name.split(/ (?:2160p|1080p|720p)\b/)[0]:route==='show'||route==='movie'?coverCurrent().name:'');
+ const results=searchSent?['1080p','1080p','2160p'].map((resolution,i)=>({name:`${preferred||'Harbor Lights S02'} ${resolution} WEB-DL ${i===1?'H.264–River':i===2?'HEVC DV–Atlas':'H.265–Orbit'}`,resolution,size:['18.4 GiB','17.1 GiB','32.7 GiB'][i],diff:['0 B','−1.3 GiB','+14.3 GiB'][i],t:['BLU','ATH','HUNO'][i]})):[];
+ const shown=results.filter(x=>selectedResolution==='All'||x.resolution===selectedResolution);
+ const rows=shown.map(x=>row(label(escapeText(x.name)),[tag(x.resolution,'accent'),x.size,x.diff,track(x.t)],btn('Add stopped','data-do="add-stopped"'),{match:x.name+' '+x.t}));
+ const advanced=`<details><summary>Trackers and advanced criteria</summary><div class="field-grid space"><label class="field-group">Trackers<select class="field"><option>Enabled trackers</option><option>Blutopia</option><option>Aither</option></select></label><label class="field-group">TVDB / TMDB ID<input inputmode="numeric" class="field"></label><label class="field-group">IMDb ID<input class="field"></label></div></details>`;
+ return `<div class="stack"><div class="inline"><label class="search grow"><span class="sr">Tracker query</span><input type="search" id="tracker-query" value="${escapeText(preferred)}" placeholder="Title, year or release name"></label>${btn('Search trackers','data-do="run-search"','primary')}</div>${advanced}${searchSent?`<section class="transport"><details class="notice"><summary>${results.length} releases · 1 tracker timed out</summary><p class="desc">Results from the reachable trackers are still available.</p></details><div class="filterbar"><label class="search grow"><span class="sr">Filter loaded results</span><input type="search" id="results-filter" value="${escapeText(resultFilter)}" placeholder="Filter loaded results"></label>${group('resolution',['All','1080p','2160p'],selectedResolution)}</div>${table('Tracker results',['Release','Resolution','Size','Δ size','Tracker'],rows,`${shown.length} releases`)}</section>`:`<div class="notice">Run a search to see releases from the selected trackers.</div>`}</div>`;
+}
+const details={
+ 'torrent-filters':()=>['Torrent filters','Narrow the current list.',`<div class="stack"><h3>Tracker</h3>${group('tracker-filter',['All','BLU','ATH','HUNO','C411'],trackerFilter)}<h3>State</h3>${group('torrent-filter',['All','Downloading','Seeding','Stopped','Error'],torrentFilter)}</div>`],
+ refresh:()=>['Library refresh','Refresh one source at a time.',`<ul class="list">${[['Movie files','Today · 09:42'],['TV show files','Today · 09:45'],['Torrent state','Today · 07:10 · Stale'],['TMDB','Yesterday · 22:00'],['TVDB','Yesterday · 22:00'],['MediaInfo','Today · 09:48']].map(([n,s])=>`<li>${label(escapeText(n),escapeText(s))}${btn('Refresh','data-toast="Refresh simulated"',s.includes('Stale')?'primary':'')}</li>`).join('')}</ul>`],
+ settings:()=>['Settings','',`<div class="stack">${group('settings-tab',['App Settings','QBittorrent Settings'],settingsTab)}${settingsTab==='App Settings'?'<label class="field-group">Theme<select class="field"><option>System</option><option>Light</option><option>Dark</option></select></label><label class="field-group">Torrent list visible columns<select class="field"><option>Default columns</option><option>All columns</option></select></label><label class="field-group">Torrent list refresh rate<input class="field" type="number" value="1000"></label>':'<label class="field-group">Section<select class="field"><option>Behavior</option><option>Download</option><option>Connection</option><option>Speed</option><option>Bittorrent</option><option>RSS</option><option>WebUI</option><option>Advanced</option></select></label><label class="field-group">Default save path<input class="field" value="/downloads"></label>'}</div>`],
+ 'history-job':()=>['Review add job','Harbor Lights S02',`<div class="stack"><div class="notice warn">qBittorrent has not confirmed the torrent yet.</div><div class="group">${btn('Check again','data-toast="Check simulated"')}${btn('Cancel job','data-toast="Cancellation simulated"','danger')}</div></div>`],
+ evidence:()=>['Files and torrents',currentEpisode().slice(0,2).join(' · '),`<div class="stack"><section class="card"><div class="section-head"><h3>Local file</h3>${state(currentEpisode()[3])}</div><p class="soft">${currentEpisode()[3]==='On disk'?'One video file':'No local file for this episode.'}</p></section><section class="card"><div class="section-head"><h3>Torrents</h3>${tag(currentEpisode()[4])}</div><p class="soft">Trackers and file associations from the saved inventory.</p></section></div>`],
+ mediainfo:()=>['MediaInfo','Current file',`<div class="notice path" id="media-file"></div><dl class="kv space"><div><dt>Video</dt><dd>HEVC · 1080p · SDR</dd></div><div><dt>Audio</dt><dd>English · E-AC-3 5.1</dd></div><div><dt>Subtitles</dt><dd>English · French</dd></div></dl>`],
+ add:()=>['Add torrent','Choose a file or paste a magnet link.',`<div class="stack"><label class="field-group">Torrent file<input type="file" accept=".torrent" class="field"></label><label class="field-group">Magnet link<input type="url" class="field"></label><label><input type="checkbox" checked> Add stopped</label></div>`],
+ rename:()=>['Batch rename','Preview the changes before applying them.',`<div class="stack"><div class="field-grid"><label class="field-group">Method<select class="field"><option>Regex replace</option><option>Copy from torrent</option><option>Manual</option></select></label><label class="field-group">Find<input class="field" value="(S02E\\d+)"></label><label class="field-group">Replace<input class="field" value="$1"></label></div><section class="card stack"><p><b>Current</b><br><span class="path">Harbor.Lights.S02E01.mkv</span></p><p><b>New</b><br><span class="path">Harbor Lights - S02E01.mkv</span></p></section></div>`],
+ relocate:()=>['Change save path','Review the affected torrents before relocating.',`<div class="stack"><label class="field-group">Save path in qBittorrent<input class="field" value="/tvshows/Harbor Lights"></label><label><input type="checkbox"> Also relocate linked torrents</label><div class="notice"><b>2 torrents</b><br><span class="path">/tvshows/Harbor.Lights → /tvshows/Harbor Lights</span></div></div>`],
+ delete:()=>['Review deletion','Choose what to remove.',`<div class="stack"><div class="notice warn">Review the operation before applying it.</div><label><input type="checkbox"> Delete local files and folders</label><label><input type="checkbox"> Remove linked torrents from qBittorrent</label></div>`],
+ match:()=>['Confirm a metadata match','Review the title and year before applying it.',`<ul class="list">${[1,5].map(i=>`<li>${cover(i)}${label(escapeText(media[i].name),media[i].year+' · TMDB')}${btn('Confirm match','data-toast="Match saved in prototype"','primary')}</li>`).join('')}</ul>`],
+ 'media-filters':()=>['Library filters','Use the same filters for Table and Posters.',`<div class="stack">${group('media-filter',['All','Missing','Needs review','Upcoming'],mediaFilter)}</div>`],
+ 'file-filters':()=>['File filters','Scope filters to the saved inventory.',group('file-filter',['All','Linked','Mixed','Unassociated'],fileFilter)],
+ 'calendar-filters':()=>['Episode availability','Filter the displayed air dates.',group('calendar-filter',['All','On disk','Missing','Upcoming'],calendarFilter)],
+ measurements:()=>['Exact transfer measurements',`Last ${duration.toLowerCase()}`,'<dl class="kv"><div><dt>Minimum</dt><dd>1.3 MiB/s</dd></div><div><dt>Average</dt><dd>5.2 MiB/s</dd></div><div><dt>Maximum</dt><dd>11.8 MiB/s</dd></div></dl>'],
+ passkey:()=>['Add a passkey','Continue in your browser.','<p class="soft">The browser will handle the passkey prompt.</p>'],
+ invite:()=>['Invite a user','The invitation expires in 24 hours.','<label class="field-group">Username<input class="field" autocomplete="off"></label>'],
+};
+function drawDialog(){
+ const isFind=activeDialog==='find';
+ const [title,subtitle,contents]=isFind?['Find torrents',route==='torrents'?'Alternatives for the selected torrent':'Search trackers for this release or title',findContents()]:details[activeDialog]();
+ const confirmation=activeDialog==='settings'&&settingsTab==='QBittorrent Settings'?'Save preferences':{add:'Add stopped',rename:'Apply renames',relocate:'Save path',delete:'Confirm deletion',invite:'Create invitation',passkey:'Continue'}[activeDialog];
+ dialog.classList.toggle('settings-drawer',activeDialog==='settings');
+ dialog.classList.toggle('sheet',isFind||activeDialog==='rename'||activeDialog==='evidence');dialog.classList.toggle('slim',!isFind&&activeDialog!=='rename');
+ dialog.innerHTML=`<div class="dialog-head"><div><h2 id="dialog-title">${escapeText(title)}</h2><p class="small soft">${escapeText(subtitle)}</p></div>${btn('×','data-do="close-dialog" aria-label="Close dialog"','icon ghost')}</div><div class="dialog-body">${contents}</div><div class="dialog-foot">${btn(confirmation?'Cancel':'Close','data-do="close-dialog"')}${confirmation?btn(confirmation,`data-toast="${escapeText(confirmation)} · prototype"`,activeDialog==='delete'?'danger':'primary'):''}</div>`;
+ if(!dialog.open)dialog.showModal();
+ if(isFind)filterVisible(dialog,resultFilter);
+}
+function startDialog(key,trigger){
+ closeSearch();
+ if(!dialog.open)lastTrigger=trigger;
+ activeDialog=key;
+ if(key==='find'){trackerQuery='';resultFilter='';selectedResolution='All';searchSent=false;}
+ drawDialog();
+ if(key==='mediainfo')dialog.querySelector('#media-file').textContent=trigger?.dataset.file||'Harbor.Lights.S02E01.mkv';
+}
+
+navToggle.addEventListener('click',()=>setNav(nav.hidden));
+dialog.addEventListener('close',()=>lastTrigger?.isConnected&&lastTrigger.focus());
+dialog.addEventListener('input',e=>{if(e.target.id==='results-filter'){resultFilter=e.target.value;filterVisible(dialog,resultFilter);}if(e.target.id==='tracker-query')trackerQuery=e.target.value;});
+window.addEventListener('hashchange',changeRoute);
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&!nav.hidden){setNav(false);navToggle.focus();}
+ if(e.key==='Enter'&&e.target.id==='tracker-query'){e.preventDefault();dialog.querySelector('[data-do="run-search"]')?.click();}
+});
+document.addEventListener('click',event=>{
+ if(!event.target.closest('.logo-wrap'))setNav(false);
+ const control=event.target.closest('button,input[data-select],a[data-title]');if(!control||control.disabled)return; const d=control.dataset;
+ if(d.title!==undefined){event.preventDefault();selectedMedia=Number(d.title);const key=media[selectedMedia].id;if(route===key)draw();else navigate(key);return;}
+ if(d.route){navigate(d.route);return;}
+ if(d.open){if(d.index!==undefined){if(d.open==='episode-actions'){selectedEpisode=Number(d.index);episodeSeries=Number(d.series??0);}if(['match','title-actions'].includes(d.open))selectedMedia=Number(d.index);}if(menuActions[d.open])openContext(d.open,control);else startDialog(d.open,control);return;}
+ if(d.episode!==undefined){selectedEpisode=Number(d.episode);episodeSeries=Number(d.series??0);startDialog('evidence',control);return;}
+ if(d.torrent!==undefined){selected=Number(d.torrent);draw(); if(matchMedia('(max-width:1000px)').matches||frame.classList.contains('phone'))main.querySelector('[aria-label="Torrent inspector"]')?.scrollIntoView({block:'start'});return;}
+ if(d.select!==undefined){const i=Number(d.select);if(control.checked)selectedRows.add(i);else selectedRows.delete(i);draw();return;}
+ if(d.folder!==undefined){const i=Number(d.folder);if(foldersOpen.has(i))foldersOpen.delete(i);else foldersOpen.add(i);draw();return;}
+ if(d.torrentFilter){torrentFilter=d.torrentFilter;draw();if(dialog.open)drawDialog();return;}
+ if(d.trackerFilter){trackerFilter=d.trackerFilter;draw();drawDialog();return;}
+ if(d.mediaFilter){mediaFilter=d.mediaFilter;draw();if(dialog.open)drawDialog();return;}
+ if(d.fileFilter){fileFilter=d.fileFilter;draw();drawDialog();return;}
+ if(d.calendarFilter){calendarFilter=d.calendarFilter;draw();drawDialog();return;}
+ if(d.presentation){viewMode=d.presentation==='Posters'?'grid':'table';draw();return;}
+ if(d.detailTab){detailTab=d.detailTab;draw();return;}
+ if(d.settingsTab){settingsTab=d.settingsTab;drawDialog();return;}
+ if(d.dateMode){dateMode=d.dateMode;draw();return;}
+ if(d.period){duration=d.period;draw();return;}
+ if(d.resolution){selectedResolution=d.resolution;drawDialog();return;}
+ if(d.toast){if(dialog.open)dialog.close();toast(d.toast);return;}
+ switch(d.do){
+  case 'phone':{const on=frame.classList.toggle('phone');control.setAttribute('aria-pressed',String(on));control.textContent=on?'Desktop':'Mobile';break;}
+  case 'theme':{const on=document.documentElement.dataset.theme==='dark';document.documentElement.dataset.theme=on?'light':'dark';control.textContent=on?'Dark':'Light';control.setAttribute('aria-pressed',String(on));break;}
+  case 'close-inspector':selected=-1;draw();break;
+  case 'close-dialog':dialog.close();break;
+  case 'run-search':trackerQuery=dialog.querySelector('#tracker-query').value.trim();searchSent=true;drawDialog();dialog.querySelector('#results-filter').focus();break;
+  case 'add-stopped':control.textContent='Added';control.disabled=true;control.title='Simulated';break;
+  case 'today':document.querySelector('#today')?.focus();break;
+  case 'errors':torrentFilter='Error';navigate('torrents');break;
+  case 'clear':if(dialog.open){resultFilter='';selectedResolution='All';drawDialog();dialog.querySelector('#results-filter')?.focus();}else{torrentFilter='All';mediaFilter='All';trackerFilter='All';calendarFilter='All';fileFilter='All';draw();search.focus();}break;
+ }
+});
+const searchPanel=document.querySelector('#search-panel');
+const searchResults=document.querySelector('#global-results');
+const searchExamples=document.querySelector('#search-examples');
+const searchAnnouncement=document.querySelector('#search-announcement');
+const contextMenu=document.querySelector('#torrent-context');
+let results=[], activeResult=-1, contextTrigger;
+const categories=['Movies','TV Shows','Episodes','Torrents'];
+const searchIndex=[
+ ...media.map(item=>({category:item.type==='movie'?'Movies':'TV Shows',type:item.type,index:item.i,title:item.name,meta:`${item.year} · ${item.provider}`,words:`${item.name} ${item.year}`,cover:item.i})),
+ ...Object.entries(showEpisodes).flatMap(([series,list])=>list.map(([code,title,date,availability],index)=>({category:'Episodes',type:'episode',series:Number(series),index,title,meta:`${media[series].name} · ${code} · ${date} · ${availability}`,words:`${media[series].name} ${code} ${title}`}))),
+ ...torrents.map((item,index)=>({category:'Torrents',type:'torrent',index,title:item.name,meta:`${item.tracker} · ${item.state} · ${item.size}`,words:`${item.name} ${item.tracker} ${item.state}`})),
+];
+function normalized(value){
+ return value.normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase()
+  .replace(/\b(?:s0*(\d{1,3})[ ._-]*e0*(\d{1,3})|0*(\d{1,3})x0*(\d{1,3}))\b/g,(_,s,e,x,y)=>`s${Number(s??x)}e${Number(e??y)}`)
+  .replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+}
+function openSearch(){
+ if(dialog.open||search.closest('[hidden]'))return;
+ setNav(false);closeContext();
+ searchPanel.hidden=false;search.setAttribute('aria-expanded','true');drawSearchResults();
+}
+function closeSearch(){
+ searchPanel.hidden=true;search.setAttribute('aria-expanded','false');
+ search.removeAttribute('aria-activedescendant');searchAnnouncement.textContent='';
+}
+function selectActive(index,scroll=false){
+ activeResult=index;
+ for(const row of searchResults.querySelectorAll('[data-result]'))row.setAttribute('aria-selected',String(Number(row.dataset.result)===index));
+ const active=searchResults.querySelector(`[data-result="${index}"]`);
+ if(!active){search.removeAttribute('aria-activedescendant');return;}
+ search.setAttribute('aria-activedescendant',active.id);
+ if(scroll)active.scrollIntoView({block:'nearest'});
+}
+function drawSearchResults(){
+ const input=search.value.trim();
+ const query=normalized(input);
+ const words=query.split(' ').filter(Boolean);
+ searchResults.hidden=true;searchExamples.hidden=false;
+ results=[];selectActive(-1);
+ if(!input){
+  searchExamples.innerHTML='<strong>Search movies, TV shows, episodes and torrents</strong><div class="group">'+['Harbor Lights','S02E03','The Glass Coast'].map(example=>btn(example,`data-search-example="${example}"`)).join('')+'</div>';
+  searchAnnouncement.textContent='Search all four categories.';return;
+ }
+ const matching=words.length?searchIndex.filter(item=>words.every(word=>normalized(item.words).includes(word))):[];
+ if(!matching.length){searchExamples.innerHTML='<strong>No results</strong><p class="soft">Try a title, release name or episode number.</p>';searchAnnouncement.textContent='No results';return;}
+ searchExamples.hidden=true;searchResults.hidden=false;
+ const groups=categories.map(category=>{
+  const matches=matching.filter(item=>item.category===category).sort((a,b)=>Number(normalized(b.title).startsWith(query))-Number(normalized(a.title).startsWith(query)));
+  if(!matches.length)return '';
+  const rows=matches.slice(0,5).map(item=>{
+   const index=results.push(item)-1;
+   const art=item.cover===undefined?`<span class="result-icon" aria-hidden="true">${item.type==='torrent'?'⇅':'▥'}</span>`:cover(item.cover);
+   return `<button type="button" class="global-result" role="option" tabindex="-1" data-result="${index}" id="result-${index}" aria-selected="false">${art}<span class="grow"><span class="result-label">${escapeText(item.title)}</span><span class="result-meta">${escapeText(item.meta)}</span></span><kbd class="result-key" aria-hidden="true">↵</kbd></button>`;
+  }).join('');
+  const section=`results-${category.toLowerCase().replaceAll(' ','-')}`;
+  return `<section class="result-group" role="group" aria-labelledby="${section}"><div class="result-title"><strong id="${section}">${category}</strong><span class="count">${matches.length>5?`5 of ${matches.length}`:matches.length}</span></div>${rows}</section>`;
+ }).join('');
+ searchResults.innerHTML=groups;selectActive(0);
+ searchAnnouncement.textContent=`${matching.length} results${results.length!==matching.length?`, showing ${results.length}`:''}. Use arrow keys to select.`;
+}
+function chooseResult(index){
+ const item=results[index];if(!item)return;
+ let target;
+ if(item.type==='movie'||item.type==='show'){
+  selectedMedia=item.index;
+  destination={type:'title'};
+  target=`${item.type}?title=${item.index}`;
+ }else if(item.type==='episode'){
+  selectedMedia=item.series;episodeSeries=item.series;selectedEpisode=item.index;
+  destination={type:'episode',index:item.index};
+  target=`show?title=${item.series}&episode=${item.index}`;
+ }else{
+  selected=item.index;detailTab='Files';
+  destination={type:'torrent',index:item.index};
+  target=`torrents?torrent=${item.index}`;
+ }
+ closeSearch();
+ if(location.hash.slice(1)===target){draw();revealSearchDestination();}else location.hash=target;
+}
+function revealSearchDestination(){
+ if(!destination)return;
+ const current=destination;destination=undefined;
+ const target=current.type==='episode'?main.querySelector(`[data-episode="${current.index}"]`):current.type==='torrent'?main.querySelector('[aria-label="Torrent inspector"] h2'):main.querySelector('h1');
+ if(target){
+  if(current.type==='episode'&&target.closest('.r'))target.closest('.r').dataset.highlight='true';
+  if(!target.matches('button,a'))target.tabIndex=-1;
+  target.focus({preventScroll:true});target.scrollIntoView({block:'nearest'});
+ }
+}
+const menuActions={
+ 'torrent-actions':[
+  ['Start','Force start','Stop'],['Remove','Remove w. Files'],['Set location','Rename','Set tags'],['Move to top','Move up','Move down','Move to bottom'],['Re-check','Re-announce','Find alternatives'],['Export']
+ ],
+ 'file-actions':[['Find torrents','MediaInfo'],['Delete']],
+ 'title-actions':[['Match metadata','Refresh metadata','Change save path'],['Delete']],
+ 'episode-actions':[['Files and torrents','Find episode','MediaInfo']],
+};
+const menuDialogs={'Remove':'delete','Remove w. Files':'delete','Delete':'delete','Set location':'relocate','Rename':'rename','Find alternatives':'find','Find torrents':'find','Find episode':'find','Match metadata':'match','Refresh metadata':'refresh','Change save path':'relocate','MediaInfo':'mediainfo','Files and torrents':'evidence'};
+function closeContext(restore=false){
+ contextMenu.hidden=true;
+ if(restore&&contextTrigger?.isConnected)contextTrigger.focus();
+}
+function openContext(key,trigger,coords){
+ closeSearch();setNav(false);
+ contextTrigger=trigger;
+ contextMenu.setAttribute('aria-label',key==='torrent-actions'?'Torrent actions':'Actions');
+ contextMenu.innerHTML=menuActions[key].map(group=>`<div class="menu-group" role="group">${group.map(label=>`<button role="menuitem" tabindex="-1" type="button" data-context-choice="${escapeText(label)}">${escapeText(label)}</button>`).join('')}</div>`).join('');
+ contextMenu.hidden=false;
+ const anchor=trigger.getBoundingClientRect();const rect=contextMenu.getBoundingClientRect();
+ contextMenu.style.left=`${Math.max(8,Math.min(coords?.x??anchor.left,innerWidth-rect.width-8))}px`;
+ contextMenu.style.top=`${Math.max(8,Math.min(coords?.y??anchor.bottom+4,innerHeight-rect.height-8))}px`;
+ contextMenu.querySelector('button').focus();
+}
+search.addEventListener('focus',openSearch);
+search.addEventListener('input',openSearch);
+search.addEventListener('click',()=>{if(searchPanel.hidden)openSearch();});
+search.addEventListener('keydown',event=>{
+ if(event.isComposing)return;
+ if(event.key==='Escape'&&!searchPanel.hidden){event.preventDefault();event.stopPropagation();closeSearch();return;}
+ if(event.key==='Tab'){closeSearch();return;}
+ if(event.key==='ArrowDown'||event.key==='ArrowUp'){
+  event.preventDefault();
+  if(searchPanel.hidden)openSearch();
+  if(results.length)selectActive((activeResult+(event.key==='ArrowDown'?1:-1)+results.length)%results.length,true);
+ }
+ if(event.key==='Enter'&&!searchPanel.hidden&&activeResult>=0){event.preventDefault();chooseResult(activeResult);}
+});
+searchPanel.addEventListener('mousedown',event=>{if(event.target.closest('button'))event.preventDefault();});
+searchPanel.addEventListener('click',event=>{
+ const button=event.target.closest('button');if(!button)return;
+ if(button.dataset.searchExample){search.value=button.dataset.searchExample;search.focus();openSearch();}
+ if(button.dataset.result!==undefined)chooseResult(Number(button.dataset.result));
+});
+contextMenu.addEventListener('keydown',event=>{
+ const buttons=[...contextMenu.querySelectorAll('[role="menuitem"]')];
+ if(event.key==='Escape'||event.key==='Tab'){closeContext(true);return;}
+ if(event.key==='ArrowDown'||event.key==='ArrowUp'){
+  event.preventDefault();const step=event.key==='ArrowDown'?1:-1;
+  buttons[(buttons.indexOf(document.activeElement)+step+buttons.length)%buttons.length]?.focus();
+ }
+});
+contextMenu.addEventListener('click',event=>{
+ const choice=event.target.closest('[data-context-choice]')?.dataset.contextChoice;
+ if(!choice)return;
+ closeContext(true);
+ if(menuDialogs[choice])startDialog(menuDialogs[choice],contextTrigger);else toast(`${choice} · prototype`);
+});
+main.addEventListener('contextmenu',event=>{
+ const r=event.target.closest('[aria-label="Torrents"] .r[role="row"]');
+ const trigger=r?.querySelector('[data-torrent]');if(!trigger)return;
+ event.preventDefault();selected=Number(trigger.dataset.torrent);
+ openContext('torrent-actions',trigger,{x:event.clientX,y:event.clientY});
+});
+document.addEventListener('pointerdown',event=>{
+ if(!event.target.closest('#global-search'))closeSearch();
+ if(!event.target.closest('.context-menu'))closeContext();
+});
+document.addEventListener('keydown',event=>{
+ if(event.defaultPrevented||event.isComposing||event.repeat||dialog.open)return;
+ if(event.key.toLowerCase()!=='k'||!(event.metaKey||event.ctrlKey)||event.altKey||event.shiftKey)return;
+ const active=document.activeElement;
+ if(active!==search&&active?.closest('input, textarea, select, [contenteditable=true]'))return;
+ if(search.closest('[hidden]'))return;
+ event.preventDefault();search.focus();openSearch();
+});
+
+changeRoute();
+</script>
+</body>
+</html>

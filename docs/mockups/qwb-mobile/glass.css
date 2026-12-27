@@ -1,0 +1,144 @@
+.native-review .review-options { flex-wrap: wrap; }
+.n-device[data-appearance="glass"] {
+  --glass-fill: color-mix(in srgb, var(--surface) 72%, transparent);
+  --glass-dock: color-mix(in srgb, var(--surface) 86%, transparent);
+  --glass-menu: color-mix(in srgb, var(--surface) 94%, transparent);
+  --glass-filter: blur(24px) saturate(1.38);
+  --glass-reflection: linear-gradient(155deg, rgb(255 255 255 / .15), transparent 49%);
+  --glass-rim: rgb(255 255 255 / .23);
+  --glass-shadow: inset 0 1px 1px rgb(255 255 255 / .13), 0 3px 12px rgb(0 0 0 / .24);
+  --glass-glow: 17%;
+  --poster-hue: 265;
+}
+.n-device[data-appearance="glass"],
+.n-device[data-appearance="glass"] [data-glass-poster] {
+  --poster-color: hsl(var(--poster-hue) 52% 55%);
+  --poster-surface: color-mix(in srgb, var(--poster-color) 24%, var(--surface));
+  --poster-action: hsl(var(--poster-hue) 68% 80%);
+  --poster-action-text: hsl(var(--poster-hue) 36% 14%);
+  --poster-veil: linear-gradient(180deg, transparent 4%, var(--poster-surface) 73%);
+}
+.n-device[data-appearance="glass"][data-theme="light"] {
+  --glass-fill: color-mix(in srgb, var(--surface) 79%, transparent);
+  --glass-dock: color-mix(in srgb, var(--surface) 87%, transparent);
+  --glass-rim: color-mix(in srgb, white 60%, var(--line));
+  --glass-shadow: inset 0 1px 1px rgb(255 255 255 / .82), 0 3px 12px rgb(25 17 42 / .13);
+  --glass-glow: 15%;
+}
+.n-device[data-appearance="glass"][data-theme="light"],
+.n-device[data-appearance="glass"][data-theme="light"] [data-glass-poster] {
+  --poster-action: hsl(var(--poster-hue) 63% 28%);
+  --poster-action-text: white;
+  --poster-surface: color-mix(in srgb, var(--poster-color) 18%, var(--surface));
+  --poster-veil: linear-gradient(180deg, color-mix(in srgb, var(--poster-surface) 60%, transparent), var(--poster-surface) 70%);
+}
+.n-device[data-appearance="glass"][data-poster-theme] {
+  background:
+    radial-gradient(ellipse 104% 39% at 82% 5%, color-mix(in srgb, var(--poster-color) var(--glass-glow), transparent), transparent 100%),
+    var(--bg);
+}
+.n-device[data-appearance="glass"] > .n-system-bar { background: transparent; }
+.n-device[data-appearance="glass"] > .q-shell {
+  background: transparent;
+  border-bottom-color: color-mix(in srgb, var(--line) 75%, transparent);
+  backdrop-filter: none;
+}
+.n-device[data-appearance="glass"] :is(
+  .n-logo, .n-search, .n-tool, .n-ipad-tabs, .n-show-back, .n-show-cluster,
+  .n-global-entry .q-input, .n-global-entry > .q-btn, .n-search-scope, .q-heading-actions > summary
+) {
+  background: var(--glass-reflection), var(--glass-fill);
+  border: 1px solid var(--glass-rim);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  border-radius: 999px;
+}
+.n-device[data-appearance="glass"] :is(.n-menu-panel, .n-show-panel, .q-heading-actions[open] > .q-wrap) {
+  background: var(--glass-reflection), var(--glass-menu);
+  border-color: var(--glass-rim);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  border-radius: 19px;
+}
+.n-device[data-appearance="glass"] :is(.n-ipad-tabs a, .n-show-trigger, .n-search-scope button) { border-radius: 999px; }
+.n-device[data-appearance="glass"] .n-ipad-tabs a[aria-current] { background: var(--tint); }
+.n-device[data-appearance="glass"] .n-search-scope { padding: 3px; z-index: 2; }
+.n-device[data-appearance="glass"] .q-heading-actions { background: transparent; border: 0; }
+.n-device[data-appearance="glass"] .q-heading-actions > summary { min-height: 44px; }
+
+.n-device[data-appearance="glass"] [data-glass-poster]:not(.n-hero-feature) {
+  position: relative;
+  isolation: isolate;
+  padding: 17px;
+  border-radius: 22px;
+  border-color: color-mix(in srgb, var(--poster-color) 30%, var(--line));
+  background: var(--poster-surface);
+}
+.n-device[data-appearance="glass"] [data-glass-poster]:not(.n-hero-feature)::before,
+.n-device[data-appearance="glass"] [data-glass-poster]:not(.n-hero-feature)::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.n-device[data-appearance="glass"] [data-glass-poster]:not(.n-hero-feature)::before {
+  background: url(artwork.jpg) var(--poster-x) var(--poster-y) / 300% 200% no-repeat;
+  opacity: .8;
+  filter: blur(9px) saturate(1.16);
+  clip-path: inset(0 round 22px);
+}
+.n-device[data-appearance="glass"] [data-glass-poster]:not(.n-hero-feature)::after { background: var(--poster-veil); }
+.n-device[data-appearance="glass"] [data-glass-poster] .q-hero > .q-poster {
+  width: 96px;
+  border: 1px solid var(--glass-rim);
+  border-radius: 12px;
+  box-shadow: 0 10px 24px rgb(0 0 0 / .31);
+}
+.n-device[data-appearance="glass"] [data-glass-poster] .q-hero { align-items: end; }
+.n-device[data-appearance="glass"] [data-glass-poster] .q-hero p { color: var(--muted); }
+.n-device[data-appearance="glass"] [data-glass-poster] .q-btn.primary {
+  padding-inline: 14px;
+  background: var(--poster-action);
+  color: var(--poster-action-text);
+  border-color: transparent;
+  border-radius: 999px;
+}
+.n-device[data-appearance="glass"] [data-glass-poster] .q-btn.primary:hover { filter: brightness(.92); }
+.n-device[data-appearance="glass"] .n-hero-feature[data-glass-poster] {
+  min-height: 184px;
+  background: linear-gradient(115deg, hsl(var(--poster-hue) 41% 15%), hsl(var(--poster-hue) 43% 35%));
+  border-radius: 22px;
+}
+.n-device[data-appearance="glass"] .n-hero-feature .q-poster.n-feature-art { width: 53%; top: -30%; }
+
+@container qwb (max-width: 719px) {
+  .n-device[data-appearance="glass"] .n-dock :is(.n-live-strip, .n-phone-tabs, .n-dock-button) {
+    background: var(--glass-reflection), var(--glass-dock);
+    -webkit-backdrop-filter: var(--glass-filter);
+    backdrop-filter: var(--glass-filter);
+    border: 1px solid var(--glass-rim);
+    box-shadow: var(--glass-shadow);
+    border-radius: 999px;
+  }
+  .n-device[data-appearance="glass"] .n-phone-tabs a { border-radius: 999px; }
+  .n-device[data-appearance="glass"] .n-dock-expanded .n-live-strip { padding-inline: 12px; }
+  .n-device[data-appearance="glass"] .n-dock-compact .n-live-strip { padding-inline: 9px; }
+  .n-device[data-appearance="glass"] .n-show-toolbar { gap: 10px; }
+  .n-device[data-appearance="glass"] [data-glass-poster] .q-hero { padding-top: 40px; }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .n-device[data-appearance="glass"] {
+    --glass-fill: var(--surface);
+    --glass-dock: var(--surface);
+    --glass-menu: var(--surface);
+    --glass-filter: none;
+    --glass-reflection: none;
+    --glass-rim: var(--line);
+  }
+  .n-device[data-appearance="glass"] [data-glass-poster]:not(.n-hero-feature)::before { opacity: 0; }
+}

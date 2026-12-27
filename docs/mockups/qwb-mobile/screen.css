@@ -1,0 +1,101 @@
+.n-device {
+  --screen-top: 0px;
+  --screen-bottom: 0px;
+  padding-block: var(--screen-top) var(--screen-bottom);
+}
+.n-device[data-profile="iphone"] {
+  --screen-top: 59px;
+  --screen-bottom: 28px;
+  border-radius: 54px;
+}
+.n-device[data-profile="ipad"] {
+  --screen-top: 24px;
+  border-radius: 2px;
+}
+.n-device[data-profile="mac"] {
+  --screen-top: 31px;
+  border-radius: 13px 13px 0 0;
+}
+
+.n-system-bar {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 5;
+  height: var(--screen-top);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-inline: 16px;
+  color: var(--text);
+  background: var(--surface);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  pointer-events: none;
+}
+.n-device:has(> .q-shell[hidden]) .n-system-bar { background: var(--bg); }
+.n-device[data-profile="iphone"] .n-system-bar { padding: 0 34px 3px 44px; font-size: 15px; }
+.n-device[data-profile="mac"] .n-system-bar { padding-inline: 21px; background: var(--surface-2); }
+.n-system-menu, .n-system-status { display: flex; align-items: center; gap: 7px; }
+.n-system-menu, .n-system-mac-time, .n-system-signal, .n-system-cellular, .n-screen-cutout, .n-home-indicator { display: none; }
+.n-device[data-profile="iphone"] :is(.n-system-signal, .n-system-cellular, .n-screen-cutout, .n-home-indicator),
+.n-device[data-profile="mac"] :is(.n-system-mac-time, .n-screen-cutout) { display: block; }
+.n-device[data-profile="mac"] .n-system-menu { display: flex; gap: 17px; }
+.n-device[data-profile="mac"] .n-system-time, .n-device[data-profile="iphone"] .n-system-wifi { display: none; }
+.n-system-cellular { font-size: 12px; }
+.n-system-signal {
+  width: 16px;
+  height: 11px;
+  background: currentColor;
+  clip-path: polygon(0 100%, 0 65%, 17% 65%, 17% 100%, 27% 100%, 27% 46%, 44% 46%, 44% 100%, 55% 100%, 55% 24%, 72% 24%, 72% 100%, 82% 100%, 82% 0, 100% 0, 100% 100%);
+}
+.n-system-wifi {
+  width: 14px;
+  height: 10px;
+  border-top: 2px solid currentColor;
+  border-radius: 50%;
+}
+.n-system-wifi::after {
+  content: '';
+  display: block;
+  width: 7px;
+  height: 6px;
+  margin: 2px auto 0;
+  border-top: 2px solid currentColor;
+  border-radius: 50%;
+}
+.n-system-battery {
+  position: relative;
+  display: block;
+  width: 22px;
+  height: 11px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+}
+.n-system-battery::before, .n-system-battery::after { content: ''; position: absolute; background: currentColor; }
+.n-system-battery::before { inset: 1px 5px 1px 1px; border-radius: 1px; }
+.n-system-battery::after { inset: 3px -3px 3px auto; width: 2px; border-radius: 1px; opacity: .7; }
+
+.n-screen-cutout, .n-home-indicator { position: absolute; left: 50%; translate: -50% 0; }
+.n-screen-cutout { background: #08080b; }
+.n-device[data-profile="iphone"] .n-screen-cutout { top: 10px; width: 125px; height: 34px; border-radius: 22px; }
+.n-device[data-profile="mac"] .n-screen-cutout { top: 0; width: 164px; height: var(--screen-top); border-radius: 0 0 9px 9px; }
+.n-home-indicator {
+  z-index: 5;
+  bottom: 8px;
+  width: 136px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--text);
+  opacity: .65;
+  pointer-events: none;
+}
+
+.n-context { inset-block: var(--screen-top) var(--screen-bottom); }
+.n-device .q-toast { bottom: calc(76px + var(--screen-bottom)); }
+
+@container qwb (max-width: 719px) {
+  .n-dock { bottom: calc(10px + var(--screen-bottom)); }
+  .n-device[data-mobile-dock="true"] .q-toast { bottom: calc(var(--dock-clearance) + var(--screen-bottom) + 10px); }
+}
