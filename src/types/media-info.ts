@@ -1,7 +1,8 @@
 import type { LibraryFolderRef } from './library-folder-actions.ts'
 import type { LibraryRootId } from './library-inventory.ts'
 
-export type MediaInfoTarget = { kind: 'file'; root: LibraryRootId; path: string } | { kind: 'torrent'; hash: string; index: number }
+export type MediaHdrPlotTarget = { kind: 'file'; root: LibraryRootId; path: string } | { kind: 'torrent'; hash: string; index: number }
+export type MediaInfoTarget = MediaHdrPlotTarget | { kind: 'youtube'; sourceId: number; path: string }
 
 export interface MediaInfoResult {
 	name: string

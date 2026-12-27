@@ -150,14 +150,26 @@ export function useYouTubeDownloads(sourceId: number, resumeEnabled: boolean, wa
 		}
 	}, [observe, resumeEnabled, sourceId, watchAutomatic])
 
-	function download(videoId: string) {
+	function download(videoId: string, redownload: boolean) {
+		const path = `sources/${sourceId}/videos/${encodeURIComponent(videoId)}/download`
 		return observe(
 			videoId,
-			(signal) =>
-				requestYouTube<YouTubeDownloadJob>(`sources/${sourceId}/videos/${encodeURIComponent(videoId)}/download`, 'POST', signal),
+			(signal) => requestYouTube<YouTubeDownloadJob>(redownload ? `${path}?redownload=1` : path, 'POST', signal),
 			true
 		)
 	}
 
-	return { download, jobs }
+	function clearFinishedDownload(videoId: string) {
+		setJobs((current) => {
+			const job = current.get(videoId)
+			if (!job || downloadRunning(job)) {
+				return current
+			}
+			const next = new Map(current)
+			next.delete(videoId)
+			return next
+		})
+	}
+
+	return { clearFinishedDownload, download, jobs }
 }

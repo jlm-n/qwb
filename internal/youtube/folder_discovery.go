@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"net/http"
 	"net/url"
 	"os"
 	"path"
@@ -47,7 +48,17 @@ type discoveryFolderIndex struct {
 	skipped int
 }
 
-var sourceVideosSuffix = regexp.MustCompile(`(?i)\s+[-–—]\s+vid[eé]os\s*$`)
+const (
+	maxFolderDiscoveryEntries    = 500000
+	maxFolderDiscoveryCandidates = 20000
+)
+
+var (
+	sourceVideosSuffix         = regexp.MustCompile(`(?i)\s+[-–—]\s+vid[eé]os\s*$`)
+	errDiscoveryRootLimit      = folderReviewError{http.StatusUnprocessableEntity, "The YouTube media root has too many top-level entries to list. Assign source folders individually."}
+	errDiscoveryEntryLimit     = folderReviewError{http.StatusUnprocessableEntity, "The YouTube folder preview reached its limit of 500,000 entries. Assign some source folders individually before scanning again."}
+	errDiscoveryCandidateLimit = folderReviewError{http.StatusUnprocessableEntity, "The scan found too many possible YouTube folder matches. Assign some source folders individually before scanning again."}
+)
 
 func (s *Service) discoverFolderMatches(ctx context.Context) (folderDiscovery, error) {
 	sources, err := s.listSources(ctx)
@@ -62,11 +73,15 @@ func (s *Service) discoverFolderMatches(ctx context.Context) (folderDiscovery, e
 			reserved[localFolderKey(top)] = true
 		}
 	}
-	index, err := s.discoverLocalFolders(ctx, reserved)
+	sourcesByVideo, err := s.discoverySourcesByVideo(ctx)
 	if err != nil {
 		return folderDiscovery{}, err
 	}
-	counts, err := s.discoveryVideoMatches(ctx, index.byVideo)
+	index, err := s.discoverLocalFolders(ctx, reserved, sourcesByVideo)
+	if err != nil {
+		return folderDiscovery{}, err
+	}
+	counts, err := discoveryVideoMatches(ctx, index.byVideo, sourcesByVideo)
 	if err != nil {
 		return folderDiscovery{}, err
 	}
@@ -79,8 +94,8 @@ func (s *Service) discoverFolderMatches(ctx context.Context) (folderDiscovery, e
 	for _, source := range sources {
 		match := discoveryMatch(source, index, counts[source.ID])
 		pairs += len(match.Candidates)
-		if pairs > maxScanVideos {
-			return folderDiscovery{}, errLocalScanLimit
+		if pairs > maxFolderDiscoveryCandidates {
+			return folderDiscovery{}, errDiscoveryCandidateLimit
 		}
 		for _, candidate := range match.Candidates {
 			claims[localFolderKey(candidate.Folder)]++
@@ -96,13 +111,13 @@ func (s *Service) discoverFolderMatches(ctx context.Context) (folderDiscovery, e
 	return result, nil
 }
 
-func (s *Service) discoverLocalFolders(ctx context.Context, reserved map[string]bool) (discoveryFolderIndex, error) {
+func (s *Service) discoverLocalFolders(ctx context.Context, reserved map[string]bool, sourcesByVideo map[string][]int64) (discoveryFolderIndex, error) {
 	root, err := s.openMediaRoot()
 	if err != nil {
 		return discoveryFolderIndex{}, err
 	}
 	defer root.Close()
-	directory, err := root.Open(".")
+	directory, err := openDiscoveryDirectory(root, ".")
 	if err != nil {
 		return discoveryFolderIndex{}, errStorageUnavailable
 	}
@@ -112,12 +127,12 @@ func (s *Service) discoverLocalFolders(ctx context.Context, reserved map[string]
 		return discoveryFolderIndex{}, errStorageUnavailable
 	}
 	if len(entries) > maxFolderChoices {
-		return discoveryFolderIndex{}, errLocalScanLimit
+		return discoveryFolderIndex{}, errDiscoveryRootLimit
 	}
 	index := discoveryFolderIndex{
 		infos: make(map[string]fs.FileInfo), byName: make(map[string][]string), byVideo: make(map[string][]string),
 	}
-	var visited, videoLocations int
+	var visited int
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
 			return discoveryFolderIndex{}, err
@@ -126,17 +141,16 @@ func (s *Service) discoverLocalFolders(ctx context.Context, reserved map[string]
 		if !entry.IsDir() || validateLocalFolder(name) != nil || reserved[localFolderKey(name)] {
 			continue
 		}
-		info, ids, err := discoverDirectory(ctx, root, name, &visited)
+		info, ids, err := discoverDirectory(ctx, root, name, &visited, sourcesByVideo)
 		if err != nil {
-			if errors.Is(err, errLocalScanLimit) || ctx.Err() != nil {
+			if errors.Is(err, errLocalScanLimit) {
+				return discoveryFolderIndex{}, errDiscoveryEntryLimit
+			}
+			if ctx.Err() != nil {
 				return discoveryFolderIndex{}, err
 			}
 			index.skipped++
 			continue
-		}
-		videoLocations += len(ids)
-		if videoLocations > maxScanVideos {
-			return discoveryFolderIndex{}, errLocalScanLimit
 		}
 		index.infos[name] = info
 		if key := normalizeFolderName(name); key != "" {
@@ -149,21 +163,17 @@ func (s *Service) discoverLocalFolders(ctx context.Context, reserved map[string]
 	return index, nil
 }
 
-func discoverDirectory(ctx context.Context, root *os.Root, name string, visited *int) (fs.FileInfo, map[string]bool, error) {
-	info, err := root.Lstat(name)
-	if err != nil || !info.IsDir() {
-		return nil, nil, errLocalFolderUnavailable
-	}
-	opened, err := root.OpenRoot(name)
+func discoverDirectory(ctx context.Context, root *os.Root, name string, visited *int, sourcesByVideo map[string][]int64) (fs.FileInfo, map[string]bool, error) {
+	info, err := inspectSourceFolder(root, name, false)
 	if err != nil {
-		return nil, nil, errLocalFolderUnavailable
+		return nil, nil, err
+	}
+	opened, err := openInspectedSourceFolder(root, name, info)
+	if err != nil {
+		return nil, nil, err
 	}
 	defer opened.Close()
-	actual, err := opened.Stat(".")
-	if err != nil || !os.SameFile(info, actual) {
-		return nil, nil, errLocalFolderChanged
-	}
-	ids, err := discoveryVideoIDs(ctx, opened, visited)
+	ids, err := discoveryVideoIDs(ctx, opened, visited, sourcesByVideo)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -174,133 +184,74 @@ func discoverDirectory(ctx context.Context, root *os.Root, name string, visited 
 	return info, ids, nil
 }
 
-func discoveryVideoIDs(ctx context.Context, root *os.Root, visited *int) (map[string]bool, error) {
+func discoveryVideoIDs(ctx context.Context, root *os.Root, visited *int, sourcesByVideo map[string][]int64) (map[string]bool, error) {
 	ids := make(map[string]bool)
-	pending := []string{"."}
-	for len(pending) > 0 {
-		if err := ctx.Err(); err != nil {
-			return nil, err
+	if len(sourcesByVideo) == 0 {
+		return ids, ctx.Err()
+	}
+	err := walkLocalVideoEntries(ctx, root, visited, maxFolderDiscoveryEntries, func(name string) error {
+		base := path.Base(name)
+		match := localVideoSuffix.FindStringSubmatch(strings.TrimSuffix(base, path.Ext(base)))
+		if len(match) == 0 || ids[match[1]] || len(sourcesByVideo[match[1]]) == 0 {
+			return nil
 		}
-		if *visited >= maxScanEntries {
-			return nil, errLocalScanLimit
+		info, err := root.Lstat(name)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
 		}
-		name := pending[len(pending)-1]
-		pending = pending[:len(pending)-1]
-		children, err := readDiscoveryDirectory(ctx, root, name, ids, visited)
 		if err != nil {
-			return nil, err
+			return errLocalScanRead
 		}
-		pending = append(pending, children...)
-	}
-	return ids, nil
+		if info.Mode().IsRegular() && info.Size() > 0 {
+			ids[match[1]] = true
+		}
+		return nil
+	})
+	return ids, err
 }
 
-func readDiscoveryDirectory(ctx context.Context, root *os.Root, name string, ids map[string]bool, visited *int) ([]string, error) {
-	info, err := root.Lstat(name)
-	if err != nil || !info.IsDir() {
-		return nil, errLocalScanRead
-	}
-	directory, err := root.Open(name)
-	if err != nil {
-		return nil, errLocalScanRead
-	}
-	defer directory.Close()
-	opened, err := directory.Stat()
-	if err != nil || !os.SameFile(info, opened) {
-		return nil, errLocalScanRead
-	}
-	var children []string
-	for {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		entries, err := directory.ReadDir(256)
-		if err != nil && !errors.Is(err, io.EOF) {
-			return nil, errLocalScanRead
-		}
-		*visited += len(entries)
-		if *visited > maxScanEntries {
-			return nil, errLocalScanLimit
-		}
-		for _, entry := range entries {
-			if strings.HasPrefix(entry.Name(), ".") {
-				continue
-			}
-			if entry.IsDir() {
-				children = append(children, path.Join(name, entry.Name()))
-				continue
-			}
-			if err := collectDiscoveryVideoID(entry, ids); err != nil {
-				return nil, err
-			}
-		}
-		if errors.Is(err, io.EOF) {
-			return children, nil
-		}
-	}
-}
-
-func collectDiscoveryVideoID(entry fs.DirEntry, ids map[string]bool) error {
-	extension := path.Ext(entry.Name())
-	if !entry.Type().IsRegular() || !isLocalVideoExtension(extension) {
-		return nil
-	}
-	match := localVideoSuffix.FindStringSubmatch(strings.TrimSuffix(entry.Name(), extension))
-	if len(match) == 0 || ids[match[1]] {
-		return nil
-	}
-	info, err := entry.Info()
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return errLocalScanRead
-	}
-	if info.Mode().IsRegular() && info.Size() > 0 {
-		if len(ids) == maxScanVideos {
-			return errLocalScanLimit
-		}
-		ids[match[1]] = true
-	}
-	return nil
-}
-
-func (s *Service) discoveryVideoMatches(ctx context.Context, foldersByVideo map[string][]string) (map[int64]map[string]int, error) {
-	counts := make(map[int64]map[string]int)
-	if len(foldersByVideo) == 0 {
-		return counts, nil
-	}
+func (s *Service) discoverySourcesByVideo(ctx context.Context) (map[string][]int64, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT video.source_id, video.video_id
 		FROM source_videos AS video JOIN sources AS source ON source.id=video.source_id WHERE source.local_folder=''`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	pairs := 0
+	sourcesByVideo := make(map[string][]int64)
 	for rows.Next() {
 		var sourceID int64
 		var id string
 		if err := rows.Scan(&sourceID, &id); err != nil {
 			return nil, err
 		}
-		folders := foldersByVideo[id]
-		if len(folders) == 0 {
-			continue
+		sourcesByVideo[id] = append(sourcesByVideo[id], sourceID)
+	}
+	return sourcesByVideo, rows.Err()
+}
+
+func discoveryVideoMatches(ctx context.Context, foldersByVideo map[string][]string, sourcesByVideo map[string][]int64) (map[int64]map[string]int, error) {
+	counts := make(map[int64]map[string]int)
+	pairs := 0
+	for id, folders := range foldersByVideo {
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
-		if counts[sourceID] == nil {
-			counts[sourceID] = make(map[string]int)
-		}
-		for _, folder := range folders {
-			if counts[sourceID][folder] == 0 {
-				pairs++
-				if pairs > maxScanVideos {
-					return nil, errLocalScanLimit
-				}
+		for _, sourceID := range sourcesByVideo[id] {
+			if counts[sourceID] == nil {
+				counts[sourceID] = make(map[string]int)
 			}
-			counts[sourceID][folder]++
+			for _, folder := range folders {
+				if counts[sourceID][folder] == 0 {
+					pairs++
+					if pairs > maxFolderDiscoveryCandidates {
+						return nil, errDiscoveryCandidateLimit
+					}
+				}
+				counts[sourceID][folder]++
+			}
 		}
 	}
-	return counts, rows.Err()
+	return counts, nil
 }
 
 func discoveryMatch(source Source, index discoveryFolderIndex, videoCounts map[string]int) folderMatch {

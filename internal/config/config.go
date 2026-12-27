@@ -35,10 +35,6 @@ type Config struct {
 	MCPToken            string
 	LibraryEnabled      bool
 	LibraryDatabase     string
-	YouTubeEnabled      bool
-	YouTubeDatabase     string
-	YouTubeYTDLPPath    string
-	YouTubeMediaDir     string
 	MonitoringDatabase  string
 	MonitoringMounts    string
 	MoviesTorrentPath   string
@@ -70,6 +66,12 @@ type Config struct {
 	QBittorrentTimeout  time.Duration
 	QBittorrentURL      string
 	QBittorrentToken    string
+
+	YouTubeEnabled             bool
+	YouTubeDatabase            string
+	YouTubeYTDLPPath           string
+	YouTubeMediaDir            string
+	YouTubeDownloadConcurrency int
 }
 
 // Load reads QWB's runtime settings without opening its data stores.
@@ -170,14 +172,17 @@ func load(workingDir string, lookupEnv func(string) (string, bool)) (Config, err
 		}
 		return fallback
 	}
+	const downloadConcurrencyKey = "QWB_YOUTUBE_DOWNLOAD_CONCURRENCY"
+	downloadConcurrency, err := strconv.Atoi(value(downloadConcurrencyKey, "1"))
+	if err != nil || downloadConcurrency < 1 || downloadConcurrency > 8 {
+		return Config{}, fmt.Errorf("%s must be an integer between 1 and 8", downloadConcurrencyKey)
+	}
 	result := Config{
 		ListenAddress: address, Origin: origin, AuthDatabase: authPath, DevDisableAuth: devDisableAuth,
 		PollInterval: interval, QBittorrentTimeout: timeout,
 		IdlePollInterval: idle, ActiveWindow: active,
 		LibraryEnabled:     value("QWB_LIBRARY_ENABLED", "") == "1",
 		LibraryDatabase:    resolvePath(workingDir, value("QWB_LIBRARY_DATABASE", filepath.Join(dataDir, "inventory.sqlite"))),
-		YouTubeEnabled:     value("QWB_YOUTUBE_ENABLED", "") == "1",
-		YouTubeDatabase:    resolvePath(workingDir, value("QWB_YOUTUBE_DATABASE", filepath.Join(dataDir, "youtube.sqlite"))),
 		MonitoringDatabase: resolvePath(workingDir, value("QWB_MONITORING_DATABASE", filepath.Join(dataDir, "monitoring.sqlite"))),
 		MonitoringMounts:   value("QWB_MONITORING_MOUNTS", ""),
 		MoviesDir:          resolvePath(workingDir, value("QWB_LIBRARY_MOVIES_DIR", "/movies")),
@@ -192,6 +197,10 @@ func load(workingDir string, lookupEnv func(string) (string, bool)) (Config, err
 		TMDBRegion:         value("QWB_TMDB_RELEASE_REGION", ""),
 		TVDBKey:            value("TVDB_API_KEY", ""),
 		MCPToken:           value("QWB_MCP_HTTP_TOKEN", ""),
+
+		YouTubeEnabled:             value("QWB_YOUTUBE_ENABLED", "") == "1",
+		YouTubeDatabase:            resolvePath(workingDir, value("QWB_YOUTUBE_DATABASE", filepath.Join(dataDir, "youtube.sqlite"))),
+		YouTubeDownloadConcurrency: downloadConcurrency,
 	}
 	result.MCPEnabled = result.MCPToken != ""
 	result.ResumeAddJobs = value("QWB_GO_ADD_RECOVERY_ON_STARTUP", "") == "1"

@@ -163,14 +163,36 @@ func TestDiscoveryWalkStopsAtBudgetAndCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer directory.Close()
-	count := maxScanEntries
-	if _, err := discoveryVideoIDs(t.Context(), directory, &count); !errors.Is(err, errLocalScanLimit) {
+	known := map[string][]int64{"FolderID000": {1}}
+	count := maxFolderDiscoveryEntries
+	if _, err := discoveryVideoIDs(t.Context(), directory, &count, known); !errors.Is(err, errLocalScanLimit) {
 		t.Fatalf("walk ignored shared budget: %v", err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	count = 0
-	if _, err := discoveryVideoIDs(ctx, directory, &count); !errors.Is(err, context.Canceled) {
+	if _, err := discoveryVideoIDs(ctx, directory, &count, known); !errors.Is(err, context.Canceled) {
 		t.Fatalf("walk ignored cancellation: %v", err)
+	}
+}
+
+func TestDiscoveryUsesOnlyKnownVideoIDsInLargeShares(t *testing.T) {
+	root := t.TempDir()
+	const knownID = "FolderID000"
+	discoveryVideo(t, root, "Season.2024/Known-["+knownID+"].mp4")
+	discoveryVideo(t, root, "Season.2024/Not in the index-[FolderID001].mp4")
+	if err := os.WriteFile(filepath.Join(root, "Season.2024/Empty-[FolderID002].mp4"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	directory, err := os.OpenRoot(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer directory.Close()
+	// The preview accepts a share that has already consumed the former global entry budget.
+	count := 100000
+	ids, err := discoveryVideoIDs(t.Context(), directory, &count, map[string][]int64{knownID: {1}, "FolderID002": {1}})
+	if err != nil || len(ids) != 1 || !ids[knownID] {
+		t.Fatalf("got evidence %v and error %v, want only %q", ids, err, knownID)
 	}
 }

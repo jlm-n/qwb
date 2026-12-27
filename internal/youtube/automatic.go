@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"io/fs"
 	"log/slog"
 	"time"
 )
@@ -76,13 +77,15 @@ func (s *Service) startAutomaticVerification(ctx context.Context, id int64, now 
 		return err
 	}
 	folder, err := s.openMediaFolder(source)
-	if err != nil {
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		_, updateErr := s.db.ExecContext(ctx, `UPDATE sources SET automatic_checked_at=?, automatic_error=?
 			WHERE id=? AND automatic_revision=? AND folder_revision=?`, now.Unix(), compactError(err.Error()), id,
 			source.automaticRevision, source.folderRevision)
 		return errors.Join(err, updateErr)
 	}
-	folder.Close()
+	if folder != nil {
+		folder.Close()
+	}
 	_, err = s.queueVerificationJob(ctx, id, true, &source)
 	if errors.Is(err, errSourcePaused) || errors.Is(err, errAutomaticScheduleChanged) ||
 		errors.Is(err, errActiveJob) || errors.Is(err, errQueueFull) {
@@ -157,6 +160,15 @@ func (q *downloadQueue) canQueueAutomatic() bool {
 
 func (s *Service) dispatchAutomaticSource(ctx context.Context, id int64, now time.Time) error {
 	source, err := s.scanLocal(ctx, id)
+	if errors.Is(err, fs.ErrNotExist) {
+		folder, prepareErr := s.prepareDownloadFolder(ctx, source, true)
+		if prepareErr != nil {
+			err = prepareErr
+		} else {
+			folder.Close()
+			source, err = s.scanLocal(ctx, id)
+		}
+	}
 	if err != nil {
 		_, updateErr := s.db.ExecContext(ctx, `UPDATE automatic_pending SET not_before=?
 			WHERE source_id=? AND leased_folder_revision IS NULL AND not_before<=?`,

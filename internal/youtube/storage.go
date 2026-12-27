@@ -3,9 +3,12 @@ package youtube
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"os"
 	"path"
@@ -17,14 +20,15 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/jlm-n/qwb/internal/mediaanalysis"
 	"golang.org/x/text/unicode/norm"
 )
 
 const (
-	maxFolderBytes   = 2048
-	maxFolderChoices = 2000
-	maxScanEntries   = 100000
-	maxScanVideos    = 20000
+	maxFolderBytes      = 2048
+	maxFolderChoices    = 2000
+	maxLocalScanEntries = 500_000
+	maxLocalScanFiles   = 100_000
 )
 
 var (
@@ -35,6 +39,8 @@ var (
 	errLocalFolderOverlap     = errors.New("This folder overlaps a folder assigned to another YouTube source.")
 	errLocalFolderChanged     = errors.New("The YouTube folder changed while this operation was in progress.")
 	errLocalScanLimit         = errors.New("The YouTube source folder exceeds the scan limit.")
+	errLocalScanEntries       = sourceScanLimitError("This YouTube source folder contains more than 500,000 entries. Select a smaller folder for this source.")
+	errLocalScanFiles         = sourceScanLimitError("This YouTube source folder contains more than 100,000 recognized video files. Select a smaller folder for this source.")
 	errLocalScanRead          = errors.New("Some files in the YouTube source folder could not be read.")
 	localVideoSuffix          = regexp.MustCompile(`-?\[([A-Za-z0-9_-]{11})\]$`)
 	legacyReleaseMarker       = regexp.MustCompile(`(?i)(?:^|[. _-])S(20[0-9]{2})E([0-9]{2})([0-9]{2})[0-9]{6}(?:[. _-]|$)`)
@@ -42,9 +48,25 @@ var (
 	localSeasonFolder         = regexp.MustCompile(`(?i)^Season[. _-]+(20[0-9]{2})$`)
 )
 
+type sourceScanLimitError string
+
+func (err sourceScanLimitError) Error() string { return string(err) }
+func (err sourceScanLimitError) Unwrap() error { return errLocalScanLimit }
+
+type missingSourceFolder string
+
+func (err missingSourceFolder) Error() string {
+	return fmt.Sprintf("%s %q was not found inside the configured YouTube media root. Check the mount or save the folder again in Set local folder.", errLocalFolderUnavailable, string(err))
+}
+
+func (err missingSourceFolder) Unwrap() []error {
+	return []error{errLocalFolderUnavailable, fs.ErrNotExist}
+}
+
 type LocalFile struct {
-	Path string `json:"path"`
-	Size int64  `json:"size"`
+	Path      string          `json:"path"`
+	Size      int64           `json:"size"`
+	MediaInfo json.RawMessage `json:"mediaInfo,omitempty"`
 }
 
 type localEpisodeFile struct {
@@ -53,6 +75,9 @@ type localEpisodeFile struct {
 	title      string
 	airDate    string
 	seasonYear int
+	published  bool
+	identity   string
+	modifiedAt string
 }
 
 func validateLocalFolder(folder string) error {
@@ -80,7 +105,10 @@ func (s *Service) openMediaRoot() (*os.Root, error) {
 }
 
 func (s *Service) openMediaFolder(source Source) (*os.Root, error) {
-	folder := source.LocalFolder
+	return s.openSourceFolder(source.LocalFolder, false)
+}
+
+func (s *Service) openSourceFolder(folder string, create bool) (*os.Root, error) {
 	if folder == "" {
 		return nil, errNoLocalFolder
 	}
@@ -92,19 +120,48 @@ func (s *Service) openMediaFolder(source Source) (*os.Root, error) {
 		return nil, err
 	}
 	defer root.Close()
+	return openSourceFolderAt(root, folder, create)
+}
 
+func openSourceFolderAt(root *os.Root, folder string, create bool) (*os.Root, error) {
 	var name string
 	var observed fs.FileInfo
+	var err error
 	for part := range strings.SplitSeq(folder, "/") {
 		name = filepath.Join(name, part)
-		observed, err = root.Lstat(name)
-		if err != nil || !observed.IsDir() {
-			return nil, errLocalFolderUnavailable
+		observed, err = inspectSourceFolder(root, name, create)
+		if err != nil {
+			return nil, err
 		}
 	}
+	return openInspectedSourceFolder(root, name, observed)
+}
+
+func inspectSourceFolder(root *os.Root, name string, create bool) (fs.FileInfo, error) {
+	info, err := root.Lstat(name)
+	if create && errors.Is(err, fs.ErrNotExist) {
+		if mkdirErr := root.Mkdir(name, 0o755); mkdirErr != nil && !errors.Is(mkdirErr, fs.ErrExist) {
+			slog.Warn("Could not create YouTube source folder", "folder", name, "error", mkdirErr)
+			return nil, fmt.Errorf("%w Could not create %q. Check that the YouTube media root is writable by QWB.", errLocalFolderUnavailable, name)
+		}
+		info, err = root.Lstat(name)
+	}
+	if err != nil {
+		return nil, sourceFolderOpenError(name, err)
+	}
+	if info.Mode()&fs.ModeSymlink != 0 {
+		return nil, fmt.Errorf("%w %q is a symbolic link. Choose the actual directory inside the YouTube media root.", errLocalFolderUnavailable, name)
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("%w %q is not a directory.", errLocalFolderUnavailable, name)
+	}
+	return info, nil
+}
+
+func openInspectedSourceFolder(root *os.Root, name string, observed fs.FileInfo) (*os.Root, error) {
 	opened, err := root.OpenRoot(name)
 	if err != nil {
-		return nil, errLocalFolderUnavailable
+		return nil, sourceFolderOpenError(name, err)
 	}
 	actual, err := opened.Stat(".")
 	if err != nil || !os.SameFile(observed, actual) {
@@ -112,6 +169,18 @@ func (s *Service) openMediaFolder(source Source) (*os.Root, error) {
 		return nil, errLocalFolderChanged
 	}
 	return opened, nil
+}
+
+func sourceFolderOpenError(name string, err error) error {
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return missingSourceFolder(name)
+	case errors.Is(err, fs.ErrPermission):
+		return fmt.Errorf("%w QWB does not have permission to open %q. Check the server process permissions and the YouTube mount.", errLocalFolderUnavailable, name)
+	default:
+		slog.Warn("Could not open YouTube source folder", "folder", name, "error", err)
+		return fmt.Errorf("%w Check that %q is accessible inside the YouTube media root.", errLocalFolderUnavailable, name)
+	}
 }
 
 func (s *Service) serveFolders(w http.ResponseWriter, r *http.Request) {
@@ -166,24 +235,47 @@ func (s *Service) serveSetLocalFolder(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) setLocalFolder(ctx context.Context, id int64, folder string) (Source, error) {
+	if folder != "" {
+		if err := validateLocalFolder(folder); err != nil {
+			return Source{}, err
+		}
+	}
 	s.mediaMutation.Lock()
 	defer s.mediaMutation.Unlock()
+	source, err := readSource(ctx, s.db, id)
+	if err != nil {
+		return Source{}, err
+	}
+	changed := source.LocalFolder != folder
+	missing := false
 	if folder != "" {
-		root, err := s.openMediaFolder(Source{LocalFolder: folder})
+		if changed {
+			if err := checkFolderOverlap(ctx, s.db, id, folder); err != nil {
+				return Source{}, err
+			}
+		}
+		if err := ctx.Err(); err != nil {
+			return Source{}, err
+		}
+		opened, err := s.openSourceFolder(folder, false)
+		missing = errors.Is(err, fs.ErrNotExist)
+		if missing {
+			opened, err = s.openSourceFolder(folder, true)
+		}
 		if err != nil {
 			return Source{}, err
 		}
-		defer root.Close()
+		opened.Close()
 	}
+	if !changed && !missing {
+		return readSource(ctx, s.db, id)
+	}
+	// An existing assignment that was recreated has no current file inventory.
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Source{}, err
 	}
 	defer tx.Rollback()
-	source, err := readSource(ctx, tx, id)
-	if err != nil || folder == source.LocalFolder {
-		return source, err
-	}
 	source, err = updateLocalFolder(ctx, tx, id, folder)
 	if err != nil {
 		return Source{}, err
@@ -278,44 +370,122 @@ func identifyLocalFile(scope, name string, size int64) (localEpisodeFile, bool) 
 	return file, true
 }
 
-func readLocalFiles(ctx context.Context, root *os.Root, scope string) ([]localEpisodeFile, error) {
-	files := []localEpisodeFile{}
-	entries := 0
-	err := fs.WalkDir(root.FS(), ".", func(name string, entry fs.DirEntry, visitErr error) error {
+func walkLocalVideoEntries(ctx context.Context, root *os.Root, visited *int, maxEntries int, visit func(name string) error) error {
+	pending := []string{"."}
+	for len(pending) > 0 {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if visitErr != nil {
-			return errLocalScanRead
+		name := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		children, err := walkLocalDirectory(ctx, root, name, visited, maxEntries, visit)
+		if err != nil {
+			return err
 		}
-		entries++
-		if entries > maxScanEntries || len(files) >= maxScanVideos {
-			return errLocalScanLimit
+		pending = append(pending, children...)
+	}
+	return nil
+}
+
+func walkLocalDirectory(ctx context.Context, root *os.Root, name string, visited *int, maxEntries int, visit func(name string) error) ([]string, error) {
+	info, err := root.Lstat(name)
+	if err != nil || !info.IsDir() {
+		return nil, errLocalScanRead
+	}
+	directory, err := openDiscoveryDirectory(root, name)
+	if err != nil {
+		return nil, errLocalScanRead
+	}
+	defer directory.Close()
+	opened, err := directory.Stat()
+	if err != nil || !os.SameFile(info, opened) {
+		return nil, errLocalScanRead
+	}
+	var children []string
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
-		if name != "." && strings.HasPrefix(entry.Name(), ".") {
-			if entry.IsDir() {
-				return fs.SkipDir
+		entries, err := directory.ReadDir(256)
+		if err != nil && !errors.Is(err, io.EOF) {
+			return nil, errLocalScanRead
+		}
+		*visited += len(entries)
+		if *visited > maxEntries {
+			return nil, errLocalScanLimit
+		}
+		for _, entry := range entries {
+			if strings.HasPrefix(entry.Name(), ".") {
+				continue
 			}
+			if entry.IsDir() {
+				children = append(children, path.Join(name, entry.Name()))
+				continue
+			}
+			if entry.Type().IsRegular() && isLocalVideoExtension(path.Ext(entry.Name())) {
+				if err := ctx.Err(); err != nil {
+					return nil, err
+				}
+				if err := visit(path.Join(name, entry.Name())); err != nil {
+					return nil, err
+				}
+			}
+		}
+		if errors.Is(err, io.EOF) {
+			return children, nil
+		}
+	}
+}
+
+func readLocalFilesWithLimits(ctx context.Context, root *os.Root, scope string, maxEntries, maxFiles int) ([]localEpisodeFile, error) {
+	return readLocalFilesWithPublished(ctx, root, scope, nil, maxEntries, maxFiles)
+}
+
+func readLocalFilesWithPublished(ctx context.Context, root *os.Root, scope string, published map[string]publishedVideo, maxEntries, maxFiles int) ([]localEpisodeFile, error) {
+	files := []localEpisodeFile{}
+	entries := 0
+	err := walkLocalVideoEntries(ctx, root, &entries, maxEntries, func(name string) error {
+		known, mapped := published[path.Join(scope, name)]
+		if !mapped && !localVideoSuffix.MatchString(strings.TrimSuffix(path.Base(name), path.Ext(name))) {
 			return nil
 		}
-		if !entry.Type().IsRegular() || !isLocalVideoExtension(path.Ext(name)) {
-			return nil
-		}
-		info, err := entry.Info()
+		info, err := root.Lstat(name)
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
 		}
 		if err != nil {
 			return errLocalScanRead
 		}
-		if info.Mode().IsRegular() {
+		if mapped {
+			valid, err := known.verify(ctx, root, name, info)
+			if err != nil {
+				return err
+			}
+			if valid {
+				if len(files) >= maxFiles {
+					return errLocalScanFiles
+				}
+				files = append(files, known.localEpisodeFile)
+			}
+		} else if info.Mode().IsRegular() {
 			if file, ok := identifyLocalFile(scope, name, info.Size()); ok {
+				if len(files) >= maxFiles {
+					return errLocalScanFiles
+				}
+				file.identity, _ = mediaanalysis.Identity(info)
+				file.modifiedAt = info.ModTime().UTC().Format(time.RFC3339Nano)
 				files = append(files, file)
 			}
 		}
 		return nil
 	})
-	return files, err
+	if err == errLocalScanLimit {
+		return nil, errLocalScanEntries
+	}
+	if err != nil {
+		return nil, err
+	}
+	return files, nil
 }
 
 func (s *Service) startLocalScan(ctx context.Context, id int64) (Source, error) {
@@ -360,7 +530,11 @@ func (s *Service) observeLocalFiles(ctx context.Context, source Source) ([]local
 		return nil, err
 	}
 	defer root.Close()
-	files, err := readLocalFiles(ctx, root, source.LocalFolder)
+	published, err := s.downloadPaths(ctx, source.ID, "")
+	if err != nil {
+		return nil, err
+	}
+	files, err := readLocalFilesWithPublished(ctx, root, source.LocalFolder, published, maxLocalScanEntries, maxLocalScanFiles)
 	if err != nil {
 		return nil, err
 	}
@@ -411,16 +585,31 @@ func replaceLocalFiles(ctx context.Context, tx *sql.Tx, id int64, files []localE
 	if _, err := tx.ExecContext(ctx, "DELETE FROM source_files WHERE source_id = ?", id); err != nil {
 		return err
 	}
-	insert, err := tx.PrepareContext(ctx, `INSERT INTO source_files(source_id, path, video_id, size, title, air_date, season_year)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`)
+	insert, err := tx.PrepareContext(ctx, `INSERT INTO source_files(source_id, path, video_id, size, title, air_date, season_year, identity, modified_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return err
 	}
 	defer insert.Close()
 	for _, file := range files {
-		if _, err := insert.ExecContext(ctx, id, file.Path, file.videoID, file.Size, file.title, file.airDate, file.seasonYear); err != nil {
+		if _, err := insert.ExecContext(ctx, id, file.Path, file.videoID, file.Size, file.title, file.airDate, file.seasonYear, file.identity, file.modifiedAt); err != nil {
 			return err
 		}
+		if file.published {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO archive(video_id) VALUES (?) ON CONFLICT(video_id) DO NOTHING`, file.videoID); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE source_download_paths SET identity=?, modified_at=?
+				WHERE source_id=? AND path=? AND video_id=? AND (identity<>? OR modified_at<>?)`,
+				file.identity, file.modifiedAt, id, file.Path, file.videoID, file.identity, file.modifiedAt); err != nil {
+				return err
+			}
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM source_media_info AS m WHERE m.source_id = ? AND NOT EXISTS (
+		SELECT 1 FROM source_files f WHERE f.source_id = m.source_id AND f.path = m.path
+		AND f.size = m.size AND f.identity = m.identity AND f.modified_at = m.modified_at)`, id); err != nil {
+		return err
 	}
 	_, err = tx.ExecContext(ctx, "UPDATE sources SET last_scan_at = ?, scan_error = NULL WHERE id = ?", nowText(), id)
 	return err

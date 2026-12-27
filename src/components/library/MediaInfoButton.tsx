@@ -1,17 +1,17 @@
 import { readMediaHdrPlot, readMediaInfo } from '@/api/mediaInfo'
-import type { MediaHdrPlotFormat, MediaHdrPlotResult, MediaInfoResult, MediaInfoTarget } from '@/types/media-info'
+import type { MediaHdrPlotFormat, MediaHdrPlotResult, MediaHdrPlotTarget, MediaInfoResult, MediaInfoTarget } from '@/types/media-info'
 import { Alert, Button, Image, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Spinner } from '@heroui/react'
 import { IconChartLine, IconInfoCircle } from '@tabler/icons-react'
 import { useEffect, useRef, useState } from 'react'
 
 const plotLabels: Record<MediaHdrPlotFormat, string> = { dv: 'Dolby Vision', hdr10plus: 'HDR10+' }
 
-function useMediaHdrPlot(target: MediaInfoTarget) {
+function useMediaHdrPlot(target: MediaHdrPlotTarget | undefined) {
 	const [plot, setPlot] = useState<{ pending?: true; result?: MediaHdrPlotResult; error?: string }>({})
 	const active = useRef<AbortController>()
 	useEffect(() => () => active.current?.abort(), [])
 	async function generate(format: MediaHdrPlotFormat) {
-		if (active.current) {
+		if (!target || active.current) {
 			return
 		}
 		const controller = new AbortController()
@@ -48,7 +48,8 @@ function MediaInfoDialog({
 	const [error, setError] = useState<string>()
 	const [revision, setRevision] = useState(0)
 	const savedCallback = useRef(onSaved)
-	const plot = useMediaHdrPlot(target)
+	const plotTarget = target.kind !== 'youtube' ? target : undefined
+	const plot = useMediaHdrPlot(plotTarget)
 
 	useEffect(() => {
 		savedCallback.current = onSaved
@@ -115,22 +116,18 @@ function MediaInfoDialog({
 					<Button variant="flat" onPress={regenerate} isDisabled={!(result || error)}>
 						Refresh report
 					</Button>
-					<Button
-						variant="flat"
-						isDisabled={!result || plot.pending}
-						startContent={<IconChartLine size={16} aria-hidden="true" />}
-						onPress={() => plot.generate('dv')}
-					>
-						Dolby Vision plot
-					</Button>
-					<Button
-						variant="flat"
-						isDisabled={!result || plot.pending}
-						startContent={<IconChartLine size={16} aria-hidden="true" />}
-						onPress={() => plot.generate('hdr10plus')}
-					>
-						HDR10+ plot
-					</Button>
+					{plotTarget &&
+						(Object.entries(plotLabels) as [MediaHdrPlotFormat, string][]).map(([format, label]) => (
+							<Button
+								key={format}
+								variant="flat"
+								isDisabled={!result || plot.pending}
+								startContent={<IconChartLine size={16} aria-hidden="true" />}
+								onPress={() => plot.generate(format)}
+							>
+								{label} plot
+							</Button>
+						))}
 					<Button variant="flat" onPress={onClose}>
 						Close
 					</Button>

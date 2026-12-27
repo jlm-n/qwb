@@ -17,7 +17,7 @@ func (s *Service) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]bool{
 			"available": true, "verificationAvailable": s.probe != nil, "tvdbAvailable": s.hasTVDB(),
 			"storageAvailable": s.mediaRoot != "", "downloadAvailable": s.downloads != nil,
-			"automaticDownloadAvailable": s.automaticDownloadAvailable(),
+			"automaticDownloadAvailable": s.automaticDownloadAvailable(), "mediaInfoAvailable": s.mediaInfo != nil,
 		})
 	})
 	mux.HandleFunc("GET "+basePath+"/sources", s.serveSources)
@@ -25,7 +25,11 @@ func (s *Service) Handler() http.Handler {
 	mux.HandleFunc("GET "+basePath+"/sources/{id}", s.serveSource)
 	mux.HandleFunc("PATCH "+basePath+"/sources/{id}", s.serveEditSource)
 	mux.HandleFunc("DELETE "+basePath+"/sources/{id}", s.serveDeleteSource)
+	mux.HandleFunc("DELETE "+basePath+"/sources/{id}/files", s.serveDeleteSourceFile)
 	mux.HandleFunc("GET "+basePath+"/sources/{id}/videos", s.serveVideos)
+	mux.HandleFunc("POST "+basePath+"/sources/{id}/media-info", s.serveMediaInfo)
+	mux.HandleFunc("GET "+basePath+"/sources/{id}/media-info/scan", s.serveMediaInfoScan)
+	mux.HandleFunc("POST "+basePath+"/sources/{id}/media-info/scan", s.serveMediaInfoScan)
 	mux.HandleFunc("GET "+basePath+"/sources/{id}/tvdb-matches", s.serveTVDBMatches)
 	mux.HandleFunc("PUT "+basePath+"/sources/{id}/tvdb-match", s.serveTVDBMatch)
 	mux.HandleFunc("POST "+basePath+"/sources/{id}/verify", s.serveVerify)
@@ -92,7 +96,7 @@ func (s *Service) serveDeleteSource(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := s.deleteSource(r.Context(), id); err != nil {
+	if err := s.deleteSource(r.Context(), id, r.URL.Query().Get("folder")); err != nil {
 		writeError(w, err)
 		return
 	}
@@ -192,15 +196,17 @@ func writeError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, errInvalidSource), errors.Is(err, errUnsupported), errors.Is(err, errInvalidLimit), errors.Is(err, errInvalidLabel),
 		errors.Is(err, errInterval), errors.Is(err, errImportEmpty), errors.Is(err, errImportSize), errors.Is(err, errTVDBQuery), errors.Is(err, errTVDBID),
-		errors.Is(err, errScanUnavailable), errors.Is(err, errInvalidLocalFolder), errors.Is(err, errNoLocalFolder):
+		errors.Is(err, errScanUnavailable), errors.Is(err, errInvalidLocalFolder), errors.Is(err, errNoLocalFolder), errors.Is(err, errInvalidSourceFile):
 		status, message = http.StatusBadRequest, err.Error()
-	case errors.Is(err, errNotFound), errors.Is(err, errTVDBNotFound):
+	case errors.Is(err, errNotFound), errors.Is(err, errTVDBNotFound), errors.Is(err, errSourceFileNotFound):
 		status, message = http.StatusNotFound, err.Error()
 	case errors.Is(err, errActiveJob), errors.Is(err, errSourceTaken), errors.Is(err, errSourceLimit), errors.Is(err, errSourceChanged),
-		errors.Is(err, errLocalFolderOverlap), errors.Is(err, errLocalFolderChanged):
+		errors.Is(err, errLocalFolderOverlap), errors.Is(err, errLocalFolderChanged), errors.Is(err, errDeleteFolderConfirmation),
+		errors.Is(err, errSourceDownloadActive), errors.Is(err, errSourceFileChanged), errors.Is(err, errEpisodeDownloadActive):
 		status, message = http.StatusConflict, err.Error()
 	case errors.Is(err, errUnavailable), errors.Is(err, errQueueFull), errors.Is(err, errTVDBUnavailable), errors.Is(err, errTVDBRateLimited),
-		errors.Is(err, errRefreshUnavailable), errors.Is(err, errStorageUnavailable), errors.Is(err, errLocalFolderUnavailable), errors.Is(err, errLocalScanRead):
+		errors.Is(err, errRefreshUnavailable), errors.Is(err, errStorageUnavailable), errors.Is(err, errLocalFolderUnavailable), errors.Is(err, errLocalScanRead),
+		errors.Is(err, errSourceFolderDelete), errors.Is(err, errSourceFileDelete):
 		status, message = http.StatusServiceUnavailable, err.Error()
 	case errors.Is(err, errLocalScanLimit):
 		status, message = http.StatusUnprocessableEntity, err.Error()

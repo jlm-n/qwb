@@ -9,7 +9,8 @@ import (
 	"syscall"
 )
 
-func identity(info fs.FileInfo) (string, bool) {
+// Identity returns the device and inode of a filesystem object.
+func Identity(info fs.FileInfo) (string, bool) {
 	stat, ok := info.Sys().(*syscall.Stat_t)
 	if !ok {
 		return "", false

@@ -17,7 +17,7 @@ export function YouTubeFolderDialog({
 	const suggestions = useId()
 	const save = useYouTubeAction()
 	const selected = folder.trim()
-	const changed = selected !== (source.localFolder ?? '')
+	const canSave = selected !== '' || Boolean(source.localFolder)
 
 	useEffect(() => {
 		const controller = new AbortController()
@@ -34,13 +34,14 @@ export function YouTubeFolderDialog({
 	}, [])
 
 	async function submit() {
-		if (changed) {
-			const updated = await save.run((signal) =>
-				requestYouTube<YouTubeSource>(`sources/${source.id}/folder`, 'PUT', signal, { folder: selected })
-			)
-			if (updated) {
-				onSaved(updated)
-			}
+		if (!canSave || save.pending) {
+			return
+		}
+		const updated = await save.run((signal) =>
+			requestYouTube<YouTubeSource>(`sources/${source.id}/folder`, 'PUT', signal, { folder: selected })
+		)
+		if (updated) {
+			onSaved(updated)
 		}
 	}
 
@@ -65,7 +66,7 @@ export function YouTubeFolderDialog({
 						<Input
 							label="Local folder"
 							placeholder="Channel or playlist folder"
-							description="Choose an existing folder relative to the YouTube media root. Leave empty to unlink it."
+							description="Enter a path relative to the YouTube media root. Saving creates the folder if needed. Leave empty to unlink it."
 							value={folder}
 							onValueChange={setFolder}
 							isDisabled={save.pending}
@@ -84,7 +85,7 @@ export function YouTubeFolderDialog({
 						<Button variant="flat" onPress={onClose} isDisabled={save.pending}>
 							Cancel
 						</Button>
-						<Button type="submit" color="primary" isDisabled={!changed} isLoading={save.pending}>
+						<Button type="submit" color="primary" isDisabled={!canSave} isLoading={save.pending}>
 							Save folder
 						</Button>
 					</ModalFooter>

@@ -73,6 +73,33 @@ func TestYouTubeConfigurationUsesItsOwnDatabase(t *testing.T) {
 	}
 }
 
+func TestYouTubeDownloadConcurrency(t *testing.T) {
+	const key = "QWB_YOUTUBE_DOWNLOAD_CONCURRENCY"
+	work := t.TempDir()
+	got, err := load(work, lookup(nil))
+	if err != nil || got.YouTubeDownloadConcurrency != 1 {
+		t.Fatalf("expected one YouTube download worker by default, got %d: %v", got.YouTubeDownloadConcurrency, err)
+	}
+	path := filepath.Join(work, "config", "qwb.conf")
+	fixture(t, path, key+"=3\n")
+	settings := map[string]string{"QWB_CONFIG_PATH": path}
+	got, err = load(work, lookup(settings))
+	if err != nil || got.YouTubeDownloadConcurrency != 3 {
+		t.Fatalf("expected qwb.conf to configure three workers, got %d: %v", got.YouTubeDownloadConcurrency, err)
+	}
+	settings[key] = "8"
+	got, err = load(work, lookup(settings))
+	if err != nil || got.YouTubeDownloadConcurrency != 8 {
+		t.Fatalf("expected environment override with eight workers, got %d: %v", got.YouTubeDownloadConcurrency, err)
+	}
+	for _, value := range []string{"0", "-1", "9", "2.5", "bad"} {
+		settings[key] = value
+		if _, err := load(work, lookup(settings)); err == nil || !strings.Contains(err.Error(), key) {
+			t.Errorf("expected invalid concurrency %q to be rejected, got %v", value, err)
+		}
+	}
+}
+
 func TestLocalDevelopmentAuthRequiresDirectLoopback(t *testing.T) {
 	for _, test := range []struct {
 		name        string

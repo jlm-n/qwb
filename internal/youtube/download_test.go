@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"hash/crc32"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -24,25 +27,32 @@ set -eu
 seen_watch=false
 seen_no_playlist=false
 seen_no_config=false
+seen_date_template=false
 for arg do
   case "$arg" in
     'https://www.youtube.com/watch?v=AbCdEfGhIj0') seen_watch=true ;;
     --no-playlist) seen_no_playlist=true ;;
     --ignore-config) seen_no_config=true ;;
+    'after_move:QWB_DATE %(release_date,release_timestamp>%Y%m%d,upload_date,timestamp>%Y%m%d)j') seen_date_template=true ;;
     --yes-playlist|--write-thumbnail|--exec|--cookies|--download-archive) exit 7 ;;
   esac
 done
 [ "$seen_watch" = true ]
 [ "$seen_no_playlist" = true ]
 [ "$seen_no_config" = true ]
+[ "$seen_date_template" = true ]
 printf '%s\n' 'QWB_PROGRESS 240 800 NA'
 while [ ! -f "$QWB_TEST_DOWNLOAD_GATE" ]; do sleep 0.02; done
 printf '%s\n' 'QWB_POSTPROCESS'
 printf 'synthetic video bytes\n' > video.mp4
 printf 'QWB_FILE "%s/video.mp4"\n' "$(pwd -P)"
 printf '%s\n' 'QWB_DATE "20231231"'
+printf '%s\n' 'QWB_INDEX 7' 'QWB_TIMESTAMP 1704033000'
 `
 	root, handler, source := downloadFixture(t, builder)
+	if err := os.Remove(filepath.Join(root, source.LocalFolder)); err != nil {
+		t.Fatal(err)
+	}
 	destination := fmt.Sprintf("/sources/%d/videos/%s/download", source.ID, sampleID)
 	request[map[string]string](t, handler, http.MethodPost, fmt.Sprintf("/sources/%d/videos/%s/download", source.ID, secondID), nil, http.StatusNotFound)
 	job := request[DownloadJob](t, handler, http.MethodPost, destination, nil, http.StatusAccepted)
@@ -72,7 +82,7 @@ printf '%s\n' 'QWB_DATE "20231231"'
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(files) != 1 || files[0].Name() != "2023-12-31 Manual Fixture-[AbCdEfGhIj0].mp4" {
+	if len(files) != 1 || files[0].Name() != "Example.S2023E20231231000007.Manual.Fixture.53D827AA.mp4" {
 		t.Fatalf("unexpected season files: %v", files)
 	}
 	body, err := os.ReadFile(filepath.Join(season, files[0].Name()))
@@ -86,10 +96,142 @@ printf '%s\n' 'QWB_DATE "20231231"'
 		t.Fatalf("unexpected video results: %+v", videos)
 	}
 	video := videos.Videos[0]
-	if !video.Archived || video.AirDate != "2023-12-31" || video.DateApproximate || len(video.LocalFiles) != 1 {
+	if video.ID != sampleID || !video.Archived || video.AirDate != "2023-12-31" || video.DateApproximate || len(video.LocalFiles) != 1 {
 		t.Fatalf("completed download not reflected in video inventory: %+v", video)
 	}
+	scan := request[refreshJob](t, handler, http.MethodPost, sourcePath(source.ID)+"/scan", nil, http.StatusAccepted)
+	waitRefresh(t, handler, scan.ID, func(job refreshJob) bool { return job.Status == "succeeded" })
+	videos = request[struct {
+		Videos []Video `json:"videos"`
+	}](t, handler, http.MethodGet, sourcePath(source.ID)+"/videos", nil, http.StatusOK)
+	if len(videos.Videos) != 1 || videos.Videos[0].ID != sampleID || len(videos.Videos[0].LocalFiles) != 1 || videos.Videos[0].LocalFiles[0].Path != video.LocalFiles[0].Path {
+		t.Fatalf("rescan lost the ID or renamed file: %+v", videos)
+	}
 	request[map[string]string](t, handler, http.MethodPost, destination, nil, http.StatusConflict)
+}
+
+func TestDownloadWithNoDateUsesUndatedFolder(t *testing.T) {
+	var output downloadOutput
+	_, _ = output.Write([]byte("QWB_DATE NA\n"))
+	output.flush()
+	if got := downloadSeason(downloadAirDate(output.date)); got != "Undated" {
+		t.Fatalf("got season folder %q for a missing date, want Undated", got)
+	}
+}
+
+func TestDownloadWriteErrorShowsTheSeasonAndCause(t *testing.T) {
+	for _, item := range []struct {
+		err  error
+		want string
+	}{
+		{fs.ErrPermission, "does not have write permission"},
+		{syscall.EROFS, "read-only"},
+		{syscall.ENOSPC, "out of space"},
+		{syscall.EDQUOT, "quota"},
+	} {
+		stage := &fs.PathError{Op: "open", Path: ".qwb-download-hidden", Err: item.err}
+		err := downloadWriteError("stage the video", "Fixture/Season.2026", stage)
+		if !errors.Is(err, item.err) || !strings.Contains(err.Error(), item.want) ||
+			!strings.Contains(err.Error(), "Fixture/Season.2026") || strings.Contains(err.Error(), stage.Path) {
+			t.Errorf("unexpected staging error: %v", err)
+		}
+	}
+}
+
+func TestUnwritableKnownSeasonStopsDownloadBeforeYTDLP(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX permissions and a shell fixture")
+	}
+	media := t.TempDir()
+	season := filepath.Join(media, "Example", "Season.2026")
+	if err := os.MkdirAll(season, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(season, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(season, 0o700) })
+	if probe, err := os.CreateTemp(season, "test-write-"); err == nil {
+		probe.Close()
+		os.Remove(probe.Name())
+		t.Skip("the test process can write to a non-writable directory")
+	} else if !errors.Is(err, fs.ErrPermission) {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(t.TempDir(), "yt-dlp")
+	marker := filepath.Join(t.TempDir(), "started")
+	t.Setenv("QWB_TEST_STAGE_MARKER", marker)
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\ntouch \"$QWB_TEST_STAGE_MARKER\"\nexit 1\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	service := testService(t, Options{Binary: bin, MediaRoot: media, Probe: func(context.Context, string, int) (ProbeResult, error) {
+		return ProbeResult{Videos: []Video{{ID: sampleID, AirDate: "2026-12-17"}}}, nil
+	}})
+	handler := service.Handler()
+	source := testSource(t, handler, "https://youtube.com/@Example", true)
+	base := sourcePath(source.ID)
+	request[Source](t, handler, http.MethodPut, base+"/folder", map[string]string{"folder": "Example"}, http.StatusOK)
+	verify := request[Job](t, handler, http.MethodPost, base+"/verify", nil, http.StatusAccepted)
+	waitForJob(t, handler, verify.ID, "succeeded")
+	job := request[DownloadJob](t, handler, http.MethodPost, base+"/videos/"+sampleID+"/download", nil, http.StatusAccepted)
+	job = waitForDownload(t, handler, job.ID, func(job DownloadJob) bool { return job.Status == "failed" })
+	if !strings.Contains(job.Error, "Example/Season.2026") || !strings.Contains(job.Error, "does not have write permission") {
+		t.Fatalf("expected the specific write failure: %+v", job)
+	}
+	if _, err := os.Stat(marker); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("yt-dlp started despite the write failure: %v", err)
+	}
+}
+
+func TestRecoverLinkedDownloadFromPublicationIntent(t *testing.T) {
+	ctx := t.Context()
+	root := t.TempDir()
+	store := testService(t, Options{MediaRoot: root, Binary: filepath.Join(t.TempDir(), "no-yt-dlp")})
+	source := testSource(t, store.Handler(), "https://youtube.com/@Example", true)
+	source, err := store.setLocalFolder(ctx, source.ID, "Example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	checksum := crc32.ChecksumIEEE([]byte("fixture"))
+	name := fmt.Sprintf("Example.S2023E20231231000001.Sample.%08X.mkv", checksum)
+	rel := filepath.ToSlash(filepath.Join("Example", "Season.2023", name))
+	fixtureLocalVideo(t, root, rel)
+	body, err := os.ReadFile(filepath.Join(root, rel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// This represents a restart after the completed file was linked but before
+	// its archive and inventory records were committed.
+	tx, err := store.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	intent := publishedVideo{localEpisodeFile: localEpisodeFile{
+		LocalFile: LocalFile{Path: rel, Size: int64(len(body))}, videoID: sampleID,
+		title: "Sample", airDate: "2023-12-31", seasonYear: 2023,
+	}, checksum: checksum}
+	if err := savePublicationIntent(ctx, tx, source.ID, intent); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	folder, err := store.openMediaFolder(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer folder.Close()
+	if recovered, err := store.recoverDownload(ctx, source, folder, sampleID); err != nil || !recovered {
+		t.Fatalf("expected the completed file to be reused before retrying yt-dlp: %v, %v", recovered, err)
+	}
+	if _, err := store.scanLocal(ctx, source.ID); err != nil {
+		t.Fatal(err)
+	}
+	videos, err := store.listVideos(ctx, source.ID)
+	if err != nil || len(videos) != 1 || videos[0].ID != sampleID || !videos[0].Archived || len(videos[0].LocalFiles) != 1 || videos[0].LocalFiles[0].Path != rel {
+		t.Fatalf("publication intent did not restore the YouTube ID: %+v, %v", videos, err)
+	}
 }
 
 func TestManualDownloadRejectsSymlinkDestinationAndKeepsArchiveUnchanged(t *testing.T) {
@@ -136,7 +278,7 @@ printf '%s\n' 'QWB_FILE "video.mp4"' 'QWB_DATE "20231231"'
 	if err := os.Mkdir(season, 0700); err != nil {
 		t.Fatal(err)
 	}
-	existing := filepath.Join(season, "2023-12-31 Manual Fixture-[AbCdEfGhIj0].mp4")
+	existing := filepath.Join(season, "Example.S2023E20231231000001.Manual.Fixture.43D3FABE.mp4")
 	if err := os.WriteFile(existing, []byte("existing video"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -163,6 +305,42 @@ while [ ! -f "$QWB_TEST_DOWNLOAD_GATE" ]; do sleep 0.02; done
 printf 'automatic synthetic fixture\n' > video.mp4
 printf '%s\n' 'QWB_FILE "video.mp4"' 'QWB_DATE "20231231"'
 `
+
+func TestAutomaticDownloadCreatesMissingSourceFolder(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a shell fixture")
+	}
+	root, store, source := automaticQueueFixture(t)
+	folder := filepath.Join(root, source.LocalFolder)
+	if err := os.Remove(folder); err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	if err := store.startAutomaticVerification(ctx, source.ID, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	waitAutomaticVerification(t, store, source.ID, 0)
+	if _, err := os.Stat(folder); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("metadata verification created a media folder: %v", err)
+	}
+	if _, err := store.db.ExecContext(ctx, `UPDATE automatic_pending SET leased_folder_revision=NULL WHERE source_id=?`, source.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(os.Getenv("QWB_TEST_DOWNLOAD_GATE"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.dispatchAutomaticSource(ctx, source.ID, time.Now().Add(2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	jobs := store.downloads.recentForSource(source.ID)
+	if len(jobs) != 1 || !jobs[0].Automatic {
+		t.Fatalf("expected one automatic download: %+v", jobs)
+	}
+	waitForDownload(t, store.Handler(), jobs[0].ID, func(job DownloadJob) bool { return job.Status == "succeeded" })
+	if _, err := os.Stat(filepath.Join(folder, "Season.2023", "Example.S2023E20231231000001.Automatic.Fixture.BA5176D0.mp4")); err != nil {
+		t.Fatalf("automatic download did not publish to the recreated folder: %v", err)
+	}
+}
 
 func TestAutomaticDownloadIgnoresArchivedAndLocalVideos(t *testing.T) {
 	if runtime.GOOS == "windows" {
@@ -205,7 +383,7 @@ func TestAutomaticDownloadIgnoresArchivedAndLocalVideos(t *testing.T) {
 				t.Fatalf("queued an automatic download instead of reusing existing media: %+v, %v", job, err)
 			}
 			if state == "archive" {
-				if _, err := store.queueDownload(t.Context(), source.ID, sampleID); err != nil {
+				if _, err := store.queueDownload(t.Context(), source.ID, sampleID, false); err != nil {
 					t.Fatalf("an archive entry should not prevent an explicit manual download: %v", err)
 				}
 			}
@@ -244,7 +422,7 @@ func TestAutomaticDownloadRechecksPublicationAfterPauseOrImport(t *testing.T) {
 				}
 				verification := request[Job](t, store.Handler(), http.MethodPost, sourcePath(other.ID)+"/verify", nil, http.StatusAccepted)
 				waitForJob(t, store.Handler(), verification.ID, "succeeded")
-				if _, err := store.queueDownload(t.Context(), other.ID, sampleID); !errors.Is(err, errAutomaticBusy) {
+				if _, err := store.queueDownload(t.Context(), other.ID, sampleID, false); !errors.Is(err, errAutomaticBusy) {
 					t.Fatalf("allowed a duplicate while an automatic download was active: %v", err)
 				}
 				request[Source](t, store.Handler(), http.MethodPatch, sourcePath(source.ID), map[string]bool{"paused": true}, http.StatusOK)

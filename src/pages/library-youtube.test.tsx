@@ -147,6 +147,30 @@ test('adds, edits, changes pause state and confirms removal of a YouTube source'
 	expect(requests).toEqual(['POST sources', 'PATCH sources/1', 'PATCH sources/1', 'DELETE sources/1'])
 })
 
+test('confirms deletion of the assigned YouTube folder and sends its exact path', async () => {
+	const localFolder = 'Channels/Épisodes 100% & extras'
+	let removed = false
+	const fetch = youtubeApi((path, method) => {
+		if (path === 'sources' && method === 'GET') {
+			return Response.json({ sources: removed ? [] : [{ ...source, localFolder }] })
+		}
+		if (path === 'sources/1' && method === 'DELETE') {
+			removed = true
+			return new Response(null, { status: 204 })
+		}
+		throw new Error(`Unexpected request ${method} ${path}`)
+	})
+	renderSources()
+	await openSourceAction(source.label, 'Remove')
+	const dialog = within(await screen.findByRole('dialog', { name: 'Remove YouTube source' }))
+	expect(dialog.getByText(localFolder).closest('p')?.textContent).toContain('permanently deletes')
+	expect(removed).toBe(false)
+	fireEvent.click(dialog.getByRole('button', { name: 'Delete source and files' }))
+	expect(await screen.findByText('No YouTube sources.')).toBeTruthy()
+	const deletes = fetch.mock.calls.filter(([, init]) => init?.method === 'DELETE')
+	expect(deletes.map(([input]) => new URL(String(input)).searchParams.get('folder'))).toEqual([localFolder])
+})
+
 test('shows progress for a manual check and links to the channel episodes', async () => {
 	let checked = false
 	const requests: string[] = []

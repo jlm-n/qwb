@@ -205,6 +205,7 @@ func openNative(ctx context.Context, cfg config.Config, sample bool) (*nativeSer
 	if sample && cfg.YouTubeEnabled {
 		service, err := youtube.Open(cfg.YouTubeDatabase, youtube.Options{
 			Binary: cfg.YouTubeYTDLPPath, MediaRoot: cfg.YouTubeMediaDir, TVDB: metadata,
+			DownloadConcurrency: cfg.YouTubeDownloadConcurrency,
 		})
 		if err != nil {
 			slog.Error("Could not open YouTube storage", "error", err)

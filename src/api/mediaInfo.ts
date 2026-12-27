@@ -1,8 +1,8 @@
-import type { MediaHdrPlotFormat, MediaHdrPlotResult, MediaInfoResult, MediaInfoTarget } from '@/types/media-info'
+import type { MediaHdrPlotFormat, MediaHdrPlotResult, MediaHdrPlotTarget, MediaInfoResult, MediaInfoTarget } from '@/types/media-info'
 import { qwbFetch } from './qwbFetch.ts'
 
 async function requestMediaInfo(path: string, value: object, signal: AbortSignal, fallback: string) {
-	const url = new URL(`api/library/v1/mediainfo${path}`, document.baseURI)
+	const url = new URL(path, document.baseURI)
 	const response = await qwbFetch(url, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
@@ -20,7 +20,15 @@ async function requestMediaInfo(path: string, value: object, signal: AbortSignal
 
 export async function readMediaInfo(target: MediaInfoTarget, signal: AbortSignal, preferSaved = true): Promise<MediaInfoResult> {
 	const fallback = 'Could not read MediaInfo for this file.'
-	const result = await requestMediaInfo('', { ...target, preferSaved }, signal, fallback)
+	const result =
+		target.kind === 'youtube'
+			? await requestMediaInfo(
+					`api/youtube/v1/sources/${target.sourceId}/media-info`,
+					{ path: target.path, preferSaved },
+					signal,
+					fallback
+				)
+			: await requestMediaInfo('api/library/v1/mediainfo', { ...target, preferSaved }, signal, fallback)
 	if (typeof result.text !== 'string') {
 		throw new Error(fallback)
 	}
@@ -28,12 +36,12 @@ export async function readMediaInfo(target: MediaInfoTarget, signal: AbortSignal
 }
 
 export async function readMediaHdrPlot(
-	target: MediaInfoTarget,
+	target: MediaHdrPlotTarget,
 	format: MediaHdrPlotFormat,
 	signal: AbortSignal
 ): Promise<MediaHdrPlotResult> {
 	const fallback = 'Could not generate an HDR plot for this file.'
-	const result = await requestMediaInfo('/plot', { ...target, format }, signal, fallback)
+	const result = await requestMediaInfo('api/library/v1/mediainfo/plot', { ...target, format }, signal, fallback)
 	if (result.format !== format || typeof result.png !== 'string' || !result.png) {
 		throw new Error(fallback)
 	}

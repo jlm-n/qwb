@@ -5,12 +5,15 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
+	"net/http"
 	"os/exec"
 	"regexp"
 	"strings"
 	"sync"
 	"time"
 	"unicode"
+
+	"github.com/jlm-n/qwb/internal/mediaanalysis"
 )
 
 const maxActiveJobs = 32
@@ -27,11 +30,12 @@ var (
 )
 
 type Options struct {
-	Binary    string
-	MediaRoot string
-	Timeout   time.Duration
-	Probe     func(context.Context, string, int) (ProbeResult, error)
-	TVDB      TVDBProvider
+	Binary              string
+	MediaRoot           string
+	Timeout             time.Duration
+	Probe               func(context.Context, string, int) (ProbeResult, error)
+	TVDB                TVDBProvider
+	DownloadConcurrency int
 }
 
 type Job struct {
@@ -47,19 +51,21 @@ type Job struct {
 }
 
 type Service struct {
-	db            *sql.DB
-	probe         func(context.Context, string, int) (ProbeResult, error)
-	tvdb          TVDBProvider
-	timeout       time.Duration
-	wake          chan struct{}
-	ctx           context.Context
-	cancel        context.CancelFunc
-	worker        sync.WaitGroup
-	mediaRoot     string
-	mediaMutation sync.Mutex
-	folderReviews folderReviewCache
-	refresh       *refreshQueue
-	downloads     *downloadQueue
+	db             *sql.DB
+	probe          func(context.Context, string, int) (ProbeResult, error)
+	tvdb           TVDBProvider
+	timeout        time.Duration
+	wake           chan struct{}
+	ctx            context.Context
+	cancel         context.CancelFunc
+	worker         sync.WaitGroup
+	mediaRoot      string
+	mediaMutation  sync.Mutex
+	folderReviews  folderReviewCache
+	refresh        *refreshQueue
+	downloads      *downloadQueue
+	mediaInfo      *mediaanalysis.Analyzer
+	mediaInfoScans *mediaInfoScanQueue
 
 	closeOnce sync.Once
 	closeErr  error
@@ -81,8 +87,12 @@ func Open(databasePath string, opts Options) (*Service, error) {
 	executable, _ := exec.LookPath(binary)
 	probe := opts.Probe
 	if probe == nil && executable != "" {
+		client := &http.Client{
+			Timeout:       4 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		}
 		probe = func(ctx context.Context, sourceURL string, limit int) (ProbeResult, error) {
-			return runProbe(ctx, executable, sourceURL, limit)
+			return runProbe(ctx, executable, sourceURL, limit, client)
 		}
 	}
 	timeout := opts.Timeout
@@ -94,11 +104,18 @@ func Open(databasePath string, opts Options) (*Service, error) {
 		db: db, probe: probe, tvdb: opts.TVDB, timeout: timeout, wake: make(chan struct{}, 1), ctx: ctx, cancel: cancel,
 		mediaRoot: opts.MediaRoot, refresh: newRefreshQueue(),
 	}
+	if service.mediaRoot != "" {
+		if _, err := exec.LookPath("mediainfo"); err == nil {
+			service.mediaInfo = mediaanalysis.New()
+			service.mediaInfoScans = newMediaInfoScanQueue()
+			service.worker.Go(service.runMediaInfoScanWorker)
+		}
+	}
 	if probe != nil {
 		service.worker.Go(service.runWorker)
 	}
 	service.worker.Go(service.runRefreshWorker)
-	service.initDownloads(executable)
+	service.initDownloads(executable, opts.DownloadConcurrency)
 	if service.automaticDownloadAvailable() {
 		service.worker.Go(service.runAutomatic)
 	}
@@ -155,6 +172,8 @@ func (s *Service) queueVerificationJob(ctx context.Context, id int64, enabledOnl
 	if s.probe == nil || s.ctx.Err() != nil {
 		return Job{}, errUnavailable
 	}
+	s.mediaMutation.Lock()
+	defer s.mediaMutation.Unlock()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Job{}, err
@@ -380,20 +399,22 @@ func saveObservedVideos(ctx context.Context, tx *sql.Tx, sourceID int64, videos 
 	}
 	for i, video := range videos {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO source_videos
-			(source_id, video_id, position, title, channel, thumbnail_url, air_date, duration, date_approximate)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(source_id, video_id) DO UPDATE SET
+			(source_id, video_id, position, title, channel, thumbnail_url, air_date, duration, date_approximate, youtube_index, publication_time)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(source_id, video_id) DO UPDATE SET
 			position=excluded.position,
 			title=CASE WHEN excluded.title=excluded.video_id THEN source_videos.title ELSE excluded.title END,
 			channel=coalesce(nullif(excluded.channel,''), source_videos.channel),
 			thumbnail_url=coalesce(nullif(excluded.thumbnail_url,''), source_videos.thumbnail_url),
 			duration=coalesce(nullif(excluded.duration,0), source_videos.duration),
+			youtube_index=coalesce(nullif(excluded.youtube_index,0), source_videos.youtube_index),
+			publication_time=coalesce(nullif(excluded.publication_time,0), source_videos.publication_time),
 			air_date=CASE WHEN excluded.air_date='' OR
 				(excluded.date_approximate AND source_videos.air_date<>'' AND NOT source_videos.date_approximate)
 				THEN source_videos.air_date ELSE excluded.air_date END,
 			date_approximate=CASE WHEN excluded.air_date='' OR
 				(excluded.date_approximate AND source_videos.air_date<>'' AND NOT source_videos.date_approximate)
 				THEN source_videos.date_approximate ELSE excluded.date_approximate END`, sourceID, video.ID, first+i, video.Title,
-			video.Channel, video.ThumbnailURL, video.AirDate, video.Duration, video.DateApproximate); err != nil {
+			video.Channel, video.ThumbnailURL, video.AirDate, video.Duration, video.DateApproximate, video.YouTubeIndex, video.PublishedTimestamp); err != nil {
 			return err
 		}
 	}

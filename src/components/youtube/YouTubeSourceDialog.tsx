@@ -166,7 +166,9 @@ export function RemoveYouTubeSourceDialog({
 
 	async function removeSource() {
 		const removed = await remove.run(async (signal) => {
-			await requestYouTube(`sources/${source.id}`, 'DELETE', signal)
+			const path = `sources/${source.id}`
+			const query = source.localFolder ? new URLSearchParams({ folder: source.localFolder }) : undefined
+			await requestYouTube(query ? `${path}?${query}` : path, 'DELETE', signal)
 			return true
 		})
 		if (removed) {
@@ -188,6 +190,11 @@ export function RemoveYouTubeSourceDialog({
 					<p className="[overflow-wrap:anywhere]">
 						Remove <strong>{youTubeSourceName(source)}</strong> from YouTube sources?
 					</p>
+					{source.localFolder && (
+						<p className="[overflow-wrap:anywhere]">
+							This permanently deletes the folder <strong>{source.localFolder}</strong> and everything inside it.
+						</p>
+					)}
 					<MediaError message={remove.error} />
 				</ModalBody>
 				<ModalFooter>
@@ -195,7 +202,7 @@ export function RemoveYouTubeSourceDialog({
 						Cancel
 					</Button>
 					<Button color="danger" isLoading={remove.pending} onPress={removeSource}>
-						Remove source
+						{source.localFolder ? 'Delete source and files' : 'Remove source'}
 					</Button>
 				</ModalFooter>
 			</ModalContent>

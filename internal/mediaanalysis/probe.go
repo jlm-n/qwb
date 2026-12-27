@@ -25,6 +25,8 @@ type Error struct {
 
 func (e Error) Error() string { return e.Message }
 
+func (e Error) HTTPStatus() int { return e.Status }
+
 var (
 	changed          = Error{http.StatusConflict, "The file changed or is no longer at the selected location."}
 	mountUnavailable = Error{http.StatusNotFound, "The file location is unavailable. Check the media mount and read permissions on the QWB server."}
@@ -51,6 +53,16 @@ type Handle struct {
 // Open pins a verified file inside the configured mount. Callers pass only indexed
 // paths or resolved qBittorrent members, never arbitrary browser paths.
 func (file File) Open() (*Handle, error) {
+	return file.open(true)
+}
+
+// OpenCurrent pins the current occupant of an indexed path so that a scan can
+// reconcile changed file metadata. It uses the same rooted path checks as Open.
+func (file File) OpenCurrent() (*Handle, error) {
+	return file.open(false)
+}
+
+func (file File) open(checkInventory bool) (*Handle, error) {
 	if file.Path == "." || !fs.ValidPath(file.Path) || strings.Contains(file.Path, "\\") {
 		return nil, changed
 	}
@@ -72,7 +84,7 @@ func (file File) Open() (*Handle, error) {
 	if err != nil || !os.SameFile(rootStat, openedRoot) {
 		return nil, mountUnavailable
 	}
-	rootID, ok := identity(openedRoot)
+	rootID, ok := Identity(openedRoot)
 	if !ok || (file.RootIdentity != "" && file.RootIdentity != rootID) {
 		return nil, changed
 	}
@@ -91,7 +103,7 @@ func (file File) Open() (*Handle, error) {
 		return nil, changed
 	}
 	before, err := root.Lstat(file.Path)
-	if err != nil || !before.Mode().IsRegular() || !file.matches(before) {
+	if err != nil || !before.Mode().IsRegular() || (checkInventory && !file.matches(before)) {
 		return nil, changed
 	}
 	handle, err := openFile(root, file.Path)
@@ -103,6 +115,11 @@ func (file File) Open() (*Handle, error) {
 		_ = handle.Close()
 		return nil, changed
 	}
+	if !checkInventory {
+		file.Size = after.Size()
+		file.Identity, _ = Identity(after)
+		file.Date = after.ModTime().UTC().Format(time.RFC3339Nano)
+	}
 	return &Handle{File: handle, info: after, file: file, root: real, id: rootID}, nil
 }
 
@@ -110,7 +127,7 @@ func (file File) matches(info fs.FileInfo) bool {
 	if info.Size() != file.Size {
 		return false
 	}
-	id, ok := identity(info)
+	id, ok := Identity(info)
 	if file.Identity != "" && (!ok || id != file.Identity) {
 		return false
 	}
@@ -130,7 +147,7 @@ func (h *Handle) Verify() error {
 }
 
 func (h *Handle) Fingerprint() (string, string) {
-	id, _ := identity(h.info)
+	id, _ := Identity(h.info)
 	return filepath.Join(h.root, filepath.FromSlash(h.file.Path)),
 		fmt.Sprintf("%s:%s:%d:%d", h.id, id, h.info.Size(), h.info.ModTime().UnixNano())
 }

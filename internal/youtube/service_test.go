@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -326,16 +327,48 @@ func TestProbeUsesOnlyFixedMetadataArguments(t *testing.T) {
 	script := strings.Join([]string{
 		"#!/bin/sh",
 		"printf '%s\\n' \"$@\" > \"$QWB_FIXTURE_YTDLP_ARGS\"",
-		"printf '%s' '{\"title\":\"Fixture channel\",\"thumbnail\":\"https://yt3.ggpht.com/fixture=s100\",\"entries\":[{\"id\":\"AbCdEfGhIj0\",\"title\":\"Local fixture\"}]}'",
+		`printf '%s' '{"title":"Localized channel","channel_id":"UCabcdefghijklmnopqrstuv","thumbnail":"https://yt3.ggpht.com/fixture=s100","entries":[{"id":"AbCdEfGhIj0","title":"Localized title","playlist_index":1,"timestamp":1704326400},{"id":"ZyXwVuTsRq1","title":"Another localized title","playlist_index":2,"timestamp":1704326400},{"id":"NoEmbedID00","title":"Only watch page","release_timestamp":1704326465},{"id":"NoTitleID00","title":"Unavailable localized title"}]}'`,
 	}, "\n")
 	if err := os.WriteFile(path, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
 	source := "https://www.youtube.com/@Fixture/videos"
-	result, err := runProbe(t.Context(), path, source, 3)
-	if err != nil || result.Title != "Fixture channel" || result.ThumbnailURL != "https://yt3.ggpht.com/fixture=s100" ||
-		len(result.Videos) != 1 || result.Videos[0].Title != "Local fixture" {
+	client := &http.Client{Transport: fixtureMetadataTransport(func(r *http.Request) (int, string) {
+		query := r.URL.Query()
+		switch {
+		case r.URL.Path == "/feeds/videos.xml" && query.Get("channel_id") == "UCabcdefghijklmnopqrstuv":
+			return http.StatusOK, `<feed xmlns="http://www.w3.org/2005/Atom" xmlns:yt="http://www.youtube.com/xml/schemas/2015">
+				<title>Chaîne de test</title><entry><yt:videoId>AbCdEfGhIj0</yt:videoId>
+				<title>Épisode original</title><published>2024-01-03T11:32:45+01:00</published>
+				<author><name>Chaîne de test</name></author></entry></feed>`
+		case r.URL.Path == "/oembed" && query.Get("url") == watchURL(secondID):
+			return http.StatusOK, `{"title":"Autre épisode","author_name":"Chaîne de test"}`
+		case r.URL.Path == "/oembed" && (query.Get("url") == watchURL("NoEmbedID00") || query.Get("url") == watchURL("NoTitleID00")):
+			return http.StatusUnauthorized, ""
+		case r.URL.Path == "/watch" && query.Get("v") == "NoEmbedID00":
+			return http.StatusOK, `<script>var ytInitialPlayerResponse = {"videoDetails":{"videoId":"NoEmbedID00","title":"Vidéo sans intégration","author":"Chaîne de test"}};</script>`
+		case r.URL.Path == "/watch" && query.Get("v") == "NoTitleID00":
+			return http.StatusOK, `<script>var ytInitialPlayerResponse = {"videoDetails":{"videoId":"NoTitleID00"},"microformat":{"playerMicroformatRenderer":{"title":{"simpleText":"Only a translation"}}}};</script>`
+		default:
+			t.Errorf("unexpected metadata request: %s", r.URL)
+			return http.StatusNotFound, ""
+		}
+	})}
+	result, err := runProbe(t.Context(), path, source, 4, client)
+	if err != nil || result.Title != "Chaîne de test" || result.ThumbnailURL != "https://yt3.ggpht.com/fixture=s100" || len(result.Videos) != 4 ||
+		result.Videos[0].Title != "Épisode original" || result.Videos[0].Channel != "Chaîne de test" ||
+		result.Videos[1].Title != "Autre épisode" || result.Videos[2].Title != "Vidéo sans intégration" || result.Videos[3].Title != "" {
 		t.Fatalf("local probe returned %+v, %v", result, err)
+	}
+	if first := result.Videos[0]; first.YouTubeIndex != 1 || first.PublishedTimestamp != time.Date(2024, 1, 3, 10, 32, 45, 0, time.UTC).Unix() ||
+		first.AirDate != "2024-01-03" || first.DateApproximate {
+		t.Fatalf("feed did not replace the estimated publication date with exact naming data: %+v", first)
+	}
+	if second := result.Videos[1]; second.YouTubeIndex != 2 || second.PublishedTimestamp != 0 || !second.DateApproximate {
+		t.Fatalf("flat timestamp was used as a precise time: %+v", second)
+	}
+	if third := result.Videos[2]; third.YouTubeIndex != 0 || third.PublishedTimestamp != 1704326465 || third.DateApproximate {
+		t.Fatalf("flat release_timestamp was not preserved: %+v", third)
 	}
 	actual, err := os.ReadFile(argsPath)
 	if err != nil {
@@ -344,10 +377,42 @@ func TestProbeUsesOnlyFixedMetadataArguments(t *testing.T) {
 	want := strings.Join([]string{
 		"--ignore-config", "--no-plugin-dirs", "--no-cache-dir", "--skip-download", "--simulate", "--flat-playlist",
 		"--extractor-args", "youtubetab:approximate_date",
-		"--dump-single-json", "--playlist-end", "3", "--", source, "",
+		"--dump-single-json", "--playlist-end", "4", "--", source, "",
 	}, "\n")
 	if string(actual) != want {
 		t.Fatalf("unexpected process arguments:\n%s", actual)
+	}
+}
+
+type fixtureMetadataTransport func(*http.Request) (int, string)
+
+func (transport fixtureMetadataTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	status, body := transport(request)
+	return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body))}, nil
+}
+
+func TestVerificationKeepsKnownNamingMetadata(t *testing.T) {
+	service := testService(t, Options{Binary: filepath.Join(t.TempDir(), "missing-yt-dlp")})
+	source := testSource(t, service.Handler(), "https://youtube.com/@Example", true)
+	observed := Video{ID: sampleID, Title: "Episode", AirDate: "2024-01-04", YouTubeIndex: 12, PublishedTimestamp: 1704326465}
+	for _, video := range []Video{observed, {ID: sampleID, Title: "Episode", AirDate: "2024-01-05", DateApproximate: true}} {
+		tx, err := service.db.BeginTx(t.Context(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = saveObservedVideos(t.Context(), tx, source.ID, []Video{video})
+		if err != nil {
+			_ = tx.Rollback()
+			t.Fatal(err)
+		}
+		if err := tx.Commit(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	videos, err := service.listVideos(t.Context(), source.ID)
+	if err != nil || len(videos) != 1 || videos[0].YouTubeIndex != observed.YouTubeIndex ||
+		videos[0].PublishedTimestamp != observed.PublishedTimestamp || videos[0].AirDate != observed.AirDate || videos[0].DateApproximate {
+		t.Fatalf("verification discarded known naming metadata: %v, %v", videos, err)
 	}
 }
 

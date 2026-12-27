@@ -30,8 +30,8 @@ func TestProbeSelectsPreviewImages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.ThumbnailURL != "https://yt3.googleusercontent.com/avatar=s88" || result.Title != "Fixture channel" {
-		t.Fatalf("expected the avatar and title of the channel: %+v", result)
+	if result.ThumbnailURL != "https://yt3.googleusercontent.com/avatar=s88" || result.Title != "" {
+		t.Fatalf("expected the avatar without the flat playlist title: %+v", result)
 	}
 	if len(result.Videos) != 1 || result.Videos[0].ThumbnailURL != "https://i.ytimg.com/vi/AbCdEfGhIj0/mqdefault.jpg" {
 		t.Fatalf("expected a video preview of an appropriate size: %+v", result.Videos)
@@ -61,6 +61,26 @@ func TestProbeSelectsPreviewImages(t *testing.T) {
 	} {
 		if got := safeThumbnailURL(candidate); got != "" {
 			t.Errorf("unexpectedly kept thumbnail URL %q", got)
+		}
+	}
+}
+
+func TestFlatProbeReadsSourcePlaylistIndices(t *testing.T) {
+	partial := []byte(`{"playlist_count":10,"requested_entries":[4,8],"entries":[{"id":"AbCdEfGhIj0"},{"id":"ZyXwVuTsRq1","playlist_index":9}]}`)
+	complete := []byte(`{"playlist_count":2,"entries":[{"id":"AbCdEfGhIj0"},{"id":"ZyXwVuTsRq1"}]}`)
+	for _, test := range []struct {
+		kind  string
+		data  []byte
+		first int
+		last  int
+	}{
+		{"playlist", partial, 4, 9},
+		{"playlist", complete, 1, 2},
+		{"channel", partial, 0, 9},
+	} {
+		result, err := parseProbeResult(test.data, test.kind)
+		if err != nil || len(result.Videos) != 2 || result.Videos[0].YouTubeIndex != test.first || result.Videos[1].YouTubeIndex != test.last {
+			t.Errorf("unexpected naming indices for %s data %s: %+v, %v", test.kind, test.data, result.Videos, err)
 		}
 	}
 }
@@ -95,7 +115,7 @@ func TestV1UpgradePreservesSourcesArchiveAndSnapshots(t *testing.T) {
 	}
 	defer service.Close()
 	var version int
-	if err := service.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 6 {
+	if err := service.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 8 {
 		t.Fatalf("unexpected database version %d: %v", version, err)
 	}
 	handler := service.Handler()

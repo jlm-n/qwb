@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/http"
 	"net/url"
 	"os/exec"
 	"strconv"
@@ -22,6 +23,7 @@ type ProbeResult struct {
 	Title        string
 	ThumbnailURL string
 	Videos       []Video
+	channelID    string
 }
 
 type probeThumbnail struct {
@@ -65,7 +67,7 @@ func probeArgs(sourceURL string, limit int) []string {
 	}
 }
 
-func runProbe(ctx context.Context, binary, sourceURL string, limit int) (ProbeResult, error) {
+func runProbe(ctx context.Context, binary, sourceURL string, limit int, client *http.Client) (ProbeResult, error) {
 	canonical, kind, err := normalizeSource(sourceURL)
 	if err != nil {
 		return ProbeResult{}, err
@@ -90,17 +92,25 @@ func runProbe(ctx context.Context, binary, sourceURL string, limit int) (ProbeRe
 	if stdout.capped {
 		return ProbeResult{}, errors.New("YouTube verification returned too much data.")
 	}
-	return parseProbeResult(stdout.buffer.Bytes(), kind)
+	result, err := parseProbeResult(stdout.buffer.Bytes(), kind)
+	if err != nil {
+		return ProbeResult{}, err
+	}
+	result.Videos = result.Videos[:min(len(result.Videos), limit)]
+	loadOriginalTitles(ctx, client, canonical, kind, &result)
+	return result, nil
 }
 
 func parseProbeResult(data []byte, kind string) (ProbeResult, error) {
 	var result struct {
 		probeImages
-		ID      string `json:"id"`
-		Title   string `json:"title"`
-		Entries *[]struct {
-			Video
+		ChannelID        string `json:"channel_id"`
+		PlaylistCount    int    `json:"playlist_count"`
+		RequestedEntries []int  `json:"requested_entries"`
+		Entries          *[]struct {
 			probeImages
+			ID               string  `json:"id"`
+			PlaylistIndex    int     `json:"playlist_index"`
 			UploadDate       string  `json:"upload_date"`
 			ReleaseDate      string  `json:"release_date"`
 			Timestamp        float64 `json:"timestamp"`
@@ -111,35 +121,50 @@ func parseProbeResult(data []byte, kind string) (ProbeResult, error) {
 	if err := json.Unmarshal(data, &result); err != nil || result.Entries == nil {
 		return ProbeResult{}, errors.New("YouTube verification returned an invalid source list.")
 	}
-	output := ProbeResult{ThumbnailURL: result.probeImages.forKind(kind)}
-	if title := strings.TrimSpace(result.Title); title != strings.TrimSpace(result.ID) {
-		output.Title = title
-	}
-	for _, entry := range *result.Entries {
-		entry.Video.ThumbnailURL = entry.probeImages.forKind("video")
-		entry.Video.AirDate = videoDate(entry.ReleaseDate, entry.ReleaseTimestamp)
-		if entry.Video.AirDate == "" {
-			entry.Video.AirDate = videoDate(entry.UploadDate, 0)
+	output := ProbeResult{ThumbnailURL: result.probeImages.forKind(kind), channelID: result.ChannelID}
+	for i, entry := range *result.Entries {
+		index := entry.PlaylistIndex
+		// In flat JSON, yt-dlp can emit playlist indices beside the entries
+		// rather than on each entry. A complete playlist omits that array.
+		if index == 0 && kind == "playlist" {
+			if len(result.RequestedEntries) == len(*result.Entries) {
+				index = result.RequestedEntries[i]
+			} else if len(result.RequestedEntries) == 0 && result.PlaylistCount == len(*result.Entries) {
+				index = i + 1
+			}
 		}
-		if entry.Video.AirDate == "" {
-			entry.Video.AirDate = videoDate("", entry.Timestamp)
-			entry.Video.DateApproximate = entry.Video.AirDate != ""
+		video := Video{ID: entry.ID, ThumbnailURL: entry.probeImages.forKind("video"), YouTubeIndex: max(0, index)}
+		// The flat extractor estimates timestamp from relative text. Only use
+		// release_timestamp as a precise time for ordering same-day episodes.
+		if entry.ReleaseTimestamp > 0 && entry.ReleaseTimestamp < maxPublicationTimestamp {
+			video.PublishedTimestamp = int64(entry.ReleaseTimestamp)
+		}
+		video.AirDate = videoDate(entry.ReleaseDate, entry.ReleaseTimestamp)
+		if video.AirDate == "" {
+			video.AirDate = videoDate(entry.UploadDate, 0)
+		}
+		if video.AirDate == "" {
+			video.AirDate = videoDate("", entry.Timestamp)
+			video.DateApproximate = video.AirDate != ""
 		}
 		if entry.Duration > 0 && entry.Duration <= maxVideoDuration {
-			entry.Video.Duration = int(math.Round(entry.Duration))
+			video.Duration = int(math.Round(entry.Duration))
 		}
-		output.Videos = append(output.Videos, entry.Video)
+		output.Videos = append(output.Videos, video)
 	}
 	return output, nil
 }
 
-const maxVideoDuration = 365 * 24 * 60 * 60
+const (
+	maxVideoDuration        = 365 * 24 * 60 * 60
+	maxPublicationTimestamp = 253402300800
+)
 
 func videoDate(date string, timestamp float64) string {
 	if day, err := time.Parse("20060102", date); err == nil && day.Year() > 0 {
 		return day.Format(time.DateOnly)
 	}
-	if timestamp > 0 && timestamp < 253402300800 {
+	if timestamp > 0 && timestamp < maxPublicationTimestamp {
 		return time.Unix(int64(timestamp), 0).UTC().Format(time.DateOnly)
 	}
 	return ""

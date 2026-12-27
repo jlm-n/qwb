@@ -161,9 +161,7 @@ function DownloadProfileFields({
 					Embed thumbnail
 				</Switch>
 			</div>
-			{settings.embedThumbnail && settings.container === 'auto' && (
-				<p className="text-tiny text-default-600">Automatic container selection uses MKV when embedding a thumbnail.</p>
-			)}
+			{settings.container === 'auto' && <p className="text-tiny text-default-600">Automatic container selection uses MKV.</p>}
 		</>
 	)
 }

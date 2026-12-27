@@ -23,7 +23,7 @@ import { useQBittorrentMaindata } from '@/hooks/useQBittorrentMaindata'
 import { useSettings } from '@/hooks/useSettings'
 import { clearTorrentDetailsParams } from '@/lib/torrentLinks'
 import { Alert, Button, useDisclosure } from '@heroui/react'
-import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { type RefObject, startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Panel, PanelGroup } from 'react-resizable-panels'
 import { useSearchParams } from 'react-router-dom'
 
@@ -49,6 +49,39 @@ function resolveTorrentPageSize(rowsPerPage: TablePageSize, autoRowsPerPage: num
 		return autoRowsPerPage
 	}
 	return rowsPerPage === 'all' ? rowsPerPage : Number(rowsPerPage)
+}
+
+function useTorrentAutoPageSize(rowsPerPage: TablePageSize, tableRef: RefObject<HTMLTableElement>, rowHeight: number) {
+	const [availableHeight, setAvailableHeight] = useState<number>()
+
+	useEffect(() => {
+		const table = tableRef.current
+		const viewport = table?.parentElement
+		if (rowsPerPage !== 'auto' || !table || !viewport) {
+			return
+		}
+
+		const measure = () => {
+			const style = getComputedStyle(viewport)
+			const verticalInsets = [style.paddingTop, style.paddingBottom, style.borderTopWidth, style.borderBottomWidth].reduce(
+				(total, value) => total + (Number.parseFloat(value) || 0),
+				0
+			)
+			const headerHeight = table.tHead?.getBoundingClientRect().height ?? 0
+			// The current rows and their scrollbars must not change which rows belong on the page.
+			setAvailableHeight(Math.floor(viewport.getBoundingClientRect().height - verticalInsets - headerHeight))
+		}
+
+		const observer = new ResizeObserver(measure)
+		observer.observe(viewport, { box: 'border-box' })
+		if (table.tHead) {
+			observer.observe(table.tHead, { box: 'border-box' })
+		}
+		measure()
+		return () => observer.disconnect()
+	}, [rowsPerPage, tableRef])
+
+	return availableHeight === undefined ? undefined : Math.max(1, Math.floor(availableHeight / rowHeight))
 }
 
 function scrollTorrentListToStart(viewport: HTMLElement | null | undefined) {
@@ -105,6 +138,17 @@ function useTorrentTablePreferences() {
 		sortDescriptor: isTorrentSort(storedSort) ? storedSort : DEFAULT_SORT,
 		setSortDescriptor,
 	}
+}
+
+function useTorrentTableLayout(visibleColumns: Selection, groupCopies: boolean) {
+	const headerColumns = useMemo(() => {
+		if (visibleColumns === 'all') {
+			return TORRENT_TABLE_COLUMNS
+		}
+		return TORRENT_TABLE_COLUMNS.filter((column) => visibleColumns.has(column.uid))
+	}, [visibleColumns])
+	const groupTorrents = groupCopies && headerColumns.some(({ uid }) => uid === 'name')
+	return { headerColumns, groupTorrents, rowHeight: groupTorrents ? 40 : 36 }
 }
 
 function TorrentConnectionAlert({ description, isLoading, retry }: { description: string; isLoading: boolean; retry: () => void }) {
@@ -200,7 +244,6 @@ export function IndexPage() {
 	const [selectedTorrents, setSelectedTorrents] = useState<TorrentSelection>(() => new Set())
 	const [expandedGroups, setExpandedGroups] = useState(new Set<string>())
 	const { rowsPerPage, setRowsPerPage, sortDescriptor, setSortDescriptor } = useTorrentTablePreferences()
-	const [autoRowsPerPage, setAutoRowsPerPage] = useState<number>()
 	const [serverState, setServerState] = useState<QBittorrentServerState>({})
 	const [autoRefreshEnabled, setAutoRefreshEnabled] = usePersistentState('autoRefresh', true)
 	const [showBottomPanel, setShowBottomPanel] = usePersistentState('showBottomPanel', false)
@@ -218,36 +261,8 @@ export function IndexPage() {
 	const { linkedHash, linkedTorrent, focusedTorrent, filterLinkedTorrent, openedTorrent, clearTorrentLink, torrentDetailsTitle } =
 		useTorrentDetailsLink(TORRENTS, showBottomPanel, openLinkedTorrent)
 
-	const headerColumns = useMemo(() => {
-		if (visibleColumns === 'all') {
-			return TORRENT_TABLE_COLUMNS
-		}
-		return TORRENT_TABLE_COLUMNS.filter((column) => visibleColumns.has(column.uid))
-	}, [visibleColumns])
-	const canGroupCopies = headerColumns.some(({ uid }) => uid === 'name')
-
-	useEffect(() => {
-		const table = torrentTableRef.current
-		const viewport = table?.parentElement
-		if (rowsPerPage !== 'auto' || !table || !viewport) {
-			return
-		}
-
-		const updatePageSize = () => {
-			const { paddingTop, paddingBottom } = getComputedStyle(viewport)
-			const headerHeight = table.tHead?.getBoundingClientRect().height ?? 0
-			const rowHeight = table.querySelector('[data-role="torrent-table-row"]')?.getBoundingClientRect().height || 40
-			const padding = (Number.parseFloat(paddingTop) || 0) + (Number.parseFloat(paddingBottom) || 0)
-			const availableHeight = viewport.clientHeight - padding - headerHeight
-			setAutoRowsPerPage(Math.max(1, Math.floor(availableHeight / rowHeight)))
-		}
-
-		const observer = new ResizeObserver(updatePageSize)
-		observer.observe(viewport)
-		observer.observe(table)
-		updatePageSize()
-		return () => observer.disconnect()
-	}, [rowsPerPage])
+	const { headerColumns, groupTorrents, rowHeight } = useTorrentTableLayout(visibleColumns, groupCopies)
+	const autoRowsPerPage = useTorrentAutoPageSize(rowsPerPage, torrentTableRef, rowHeight)
 
 	const onRowsPerPageChange = useCallback(
 		(value: Selection) => {
@@ -298,7 +313,7 @@ export function IndexPage() {
 					pageSize,
 					page,
 					trackerAlertFilter,
-					canGroupCopies && groupCopies
+					groupTorrents
 				)
 				const lastPage = Math.max(1, pages)
 				if (page > lastPage) {
@@ -326,8 +341,7 @@ export function IndexPage() {
 			pageParam,
 			trackerAlertFilter,
 			updatePage,
-			canGroupCopies,
-			groupCopies,
+			groupTorrents,
 		]
 	)
 
@@ -381,16 +395,16 @@ export function IndexPage() {
 		}
 	}, [accessDenied, autoRefreshEnabled, torrentListRefreshRate, getIncrementalMaindataCallback])
 
-	const previousGrouping = useRef(groupCopies)
+	const previousGrouping = useRef(groupTorrents)
 	useEffect(() => {
-		const changed = previousGrouping.current !== groupCopies
-		previousGrouping.current = groupCopies
-		if (changed && canGroupCopies && page > 1) {
+		const changed = previousGrouping.current !== groupTorrents
+		previousGrouping.current = groupTorrents
+		if (changed && page > 1) {
 			updatePage(1)
 			return
 		}
 		sortAndFilterTorrentsCallback(torrents)
-	}, [groupCopies, canGroupCopies, page, updatePage, sortAndFilterTorrentsCallback, torrents])
+	}, [groupTorrents, page, updatePage, sortAndFilterTorrentsCallback, torrents])
 
 	const toggleCopies = useCallback(
 		(group: TorrentTableGroup, expanded: boolean) => {
@@ -544,6 +558,7 @@ export function IndexPage() {
 						virtualized={virtualizeRows}
 						columns={headerColumns}
 						items={items}
+						rowHeight={rowHeight}
 						tableRef={torrentTableRef}
 						viewportRef={virtualizedViewportRef}
 						isLoading={isLoading}

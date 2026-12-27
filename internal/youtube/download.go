@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -15,18 +16,22 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
-	"unicode"
+
+	"github.com/jlm-n/qwb/internal/mediaanalysis"
 )
 
 const (
 	maxDownloadQueue   = 16
 	maxDownloadHistory = 100
+	maxDownloadWorkers = 8
 	downloadTimeout    = 6 * time.Hour
 	maxDownloadLine    = 16 << 10
 )
@@ -54,6 +59,7 @@ type DownloadJob struct {
 
 	folderRevision    int64
 	automaticRevision int64
+	redownload        bool
 }
 
 type downloadQueue struct {
@@ -65,12 +71,14 @@ type downloadQueue struct {
 	queued []int64
 }
 
-func (s *Service) initDownloads(binary string) {
+func (s *Service) initDownloads(binary string, concurrency int) {
 	if binary == "" || s.mediaRoot == "" {
 		return
 	}
-	s.downloads = &downloadQueue{binary: binary, wake: make(chan struct{}, 1), jobs: make(map[int64]DownloadJob)}
-	s.worker.Go(s.runDownloads)
+	s.downloads = &downloadQueue{binary: binary, wake: make(chan struct{}, maxDownloadQueue), jobs: make(map[int64]DownloadJob)}
+	for range min(max(concurrency, 1), maxDownloadWorkers) {
+		s.worker.Go(s.runDownloads)
+	}
 }
 
 func (s *Service) serveDownload(w http.ResponseWriter, r *http.Request) {
@@ -83,7 +91,8 @@ func (s *Service) serveDownload(w http.ResponseWriter, r *http.Request) {
 		writeError(w, errNotFound)
 		return
 	}
-	job, err := s.queueDownload(r.Context(), id, videoID)
+	redownload := r.URL.Query().Get("redownload") == "1"
+	job, err := s.queueDownload(r.Context(), id, videoID, redownload)
 	switch {
 	case errors.Is(err, errDownloadUnavailable), errors.Is(err, errDownloadQueueFull):
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
@@ -148,8 +157,8 @@ func (q *downloadQueue) recentForSource(id int64) []DownloadJob {
 
 func validDownloadID(id string) bool { return videoID.MatchString(id) }
 
-func (s *Service) queueDownload(ctx context.Context, id int64, videoID string) (DownloadJob, error) {
-	return s.enqueueDownload(ctx, id, videoID, false, nil)
+func (s *Service) queueDownload(ctx context.Context, id int64, videoID string, redownload bool) (DownloadJob, error) {
+	return s.enqueueDownload(ctx, id, videoID, false, redownload, nil)
 }
 
 func (s *Service) queueAutomaticDownload(ctx context.Context, id int64, videoID string, expectedRevision ...int64) (DownloadJob, error) {
@@ -157,12 +166,17 @@ func (s *Service) queueAutomaticDownload(ctx context.Context, id int64, videoID 
 	if len(expectedRevision) != 0 {
 		expected = &expectedRevision[0]
 	}
-	return s.enqueueDownload(ctx, id, videoID, true, expected)
+	return s.enqueueDownload(ctx, id, videoID, true, false, expected)
 }
 
-func (s *Service) enqueueDownload(ctx context.Context, id int64, videoID string, automatic bool, expectedRevision *int64) (DownloadJob, error) {
+func (s *Service) enqueueDownload(ctx context.Context, id int64, videoID string, automatic, redownload bool, expectedRevision *int64) (DownloadJob, error) {
 	q := s.downloads
-	if q == nil || s.ctx.Err() != nil {
+	if q == nil {
+		return DownloadJob{}, errDownloadUnavailable
+	}
+	s.mediaMutation.Lock()
+	defer s.mediaMutation.Unlock()
+	if s.ctx.Err() != nil {
 		return DownloadJob{}, errDownloadUnavailable
 	}
 	source, video, err := s.downloadDestination(ctx, id, videoID)
@@ -175,33 +189,40 @@ func (s *Service) enqueueDownload(ctx context.Context, id int64, videoID string,
 	if expectedRevision != nil && source.folderRevision != *expectedRevision {
 		return DownloadJob{}, errLocalFolderChanged
 	}
-	if automatic {
-		if err := s.checkAutomaticDownload(ctx, id, videoID); err != nil {
-			return DownloadJob{}, err
-		}
-	} else if len(video.LocalFiles) != 0 {
-		return DownloadJob{}, errVideoOnDisk
-	}
+	// Other enqueues hold mediaMutation. An active job may finish while checking
+	// the inventory, but a second job cannot be added for this video in that gap.
 	q.mu.Lock()
-	defer q.mu.Unlock()
+	var active DownloadJob
 	for _, job := range q.jobs {
 		if job.VideoID != videoID || (job.Status != "queued" && job.Status != "running") {
 			continue
 		}
-		if job.SourceID == id && (!automatic || job.Automatic) {
-			return job, nil
-		}
-		if automatic || job.Automatic {
-			return DownloadJob{}, errAutomaticBusy
-		}
+		active = job
+		break
 	}
+	q.mu.Unlock()
+	if active.ID != 0 {
+		if active.SourceID == id && (!automatic || active.Automatic) && (!redownload || active.redownload) {
+			return active, nil
+		}
+		return DownloadJob{}, errAutomaticBusy
+	}
+	if automatic {
+		if err := s.checkAutomaticDownload(ctx, id, videoID); err != nil {
+			return DownloadJob{}, err
+		}
+	} else if !redownload && len(video.LocalFiles) != 0 {
+		return DownloadJob{}, errVideoOnDisk
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
 	if len(q.queued) >= maxDownloadQueue {
 		return DownloadJob{}, errDownloadQueueFull
 	}
 	q.nextID++
 	job := DownloadJob{
 		ID: q.nextID, SourceID: id, VideoID: videoID, Status: "queued", Automatic: automatic,
-		folderRevision: source.folderRevision, automaticRevision: source.automaticRevision,
+		folderRevision: source.folderRevision, automaticRevision: source.automaticRevision, redownload: redownload,
 	}
 	q.jobs[job.ID] = job
 	q.queued = append(q.queued, job.ID)
@@ -210,10 +231,8 @@ func (s *Service) enqueueDownload(ctx context.Context, id int64, videoID string,
 			delete(q.jobs, id)
 		}
 	}
-	select {
-	case q.wake <- struct{}{}:
-	default:
-	}
+	// Each queue slot contributes one signal. Workers take one FIFO job per signal.
+	q.wake <- struct{}{}
 	return job, nil
 }
 
@@ -291,18 +310,19 @@ func (s *Service) runDownloads() {
 		case <-s.ctx.Done():
 			return
 		case <-q.wake:
-			for s.ctx.Err() == nil {
-				job, ok := q.next()
-				if !ok {
-					break
-				}
-				ctx, cancel := context.WithTimeout(s.ctx, downloadTimeout)
-				err := s.executeDownload(ctx, job)
-				cancel()
-				q.finish(job.ID, err)
-				if job.Automatic {
-					s.finishAutomaticDownload(job, err)
-				}
+			if s.ctx.Err() != nil {
+				return
+			}
+			job, ok := q.next()
+			if !ok {
+				continue
+			}
+			ctx, cancel := context.WithTimeout(s.ctx, downloadTimeout)
+			err := s.executeDownload(ctx, job)
+			cancel()
+			q.finish(job.ID, err)
+			if job.Automatic {
+				s.finishAutomaticDownload(job, err)
 			}
 		}
 	}
@@ -364,7 +384,9 @@ func downloadArgs(id string, settings DownloadSettings) []string {
 		"--progress-template", "download:QWB_PROGRESS %(progress.downloaded_bytes)j %(progress.total_bytes)j %(progress.total_bytes_estimate)j",
 		"--progress-template", "postprocess:QWB_POSTPROCESS",
 		"--print", "after_move:QWB_FILE %(filepath)j",
-		"--print", "after_move:QWB_DATE %(upload_date)j",
+		"--print", "after_move:QWB_DATE %(release_date,release_timestamp>%Y%m%d,upload_date,timestamp>%Y%m%d)j",
+		"--print", "after_move:QWB_INDEX %(playlist_index)j",
+		"--print", "after_move:QWB_TIMESTAMP %(release_timestamp,timestamp)j",
 	}
 	args = append(args, downloadFormatArgs(settings)...)
 	if settings.Subtitles == "manual" || settings.Subtitles == "auto" {
@@ -392,8 +414,7 @@ func downloadFormatArgs(settings DownloadSettings) []string {
 		format = "bv*" + filter + "+ba/b" + filter
 	}
 	container := settings.Container
-	if container == "auto" && settings.EmbedThumbnail {
-		// Cover art cannot be embedded in every container that yt-dlp can select.
+	if container == "auto" {
 		container = "mkv"
 	}
 	sort := "ext:mp4:m4a"
@@ -413,6 +434,8 @@ type downloadOutput struct {
 	diagnostic string
 	filename   string
 	date       string
+	index      int
+	timestamp  int64
 	progress   func(phase string, value *float64)
 }
 
@@ -450,6 +473,14 @@ func (output *downloadOutput) flush() {
 		_ = json.Unmarshal([]byte(strings.TrimPrefix(line, "QWB_FILE ")), &output.filename)
 	case strings.HasPrefix(line, "QWB_DATE "):
 		_ = json.Unmarshal([]byte(strings.TrimPrefix(line, "QWB_DATE ")), &output.date)
+	case strings.HasPrefix(line, "QWB_INDEX "):
+		if n, err := strconv.Atoi(strings.Trim(strings.TrimPrefix(line, "QWB_INDEX "), `"`)); err == nil && n > 0 {
+			output.index = n
+		}
+	case strings.HasPrefix(line, "QWB_TIMESTAMP "):
+		if ts, err := strconv.ParseFloat(strings.Trim(strings.TrimPrefix(line, "QWB_TIMESTAMP "), `"`), 64); err == nil && ts > 0 && ts < 253402300800 {
+			output.timestamp = int64(ts)
+		}
 	case strings.HasPrefix(line, "ERROR:"):
 		output.diagnostic = compactError(line)
 	}
@@ -491,18 +522,26 @@ func (s *Service) downloadVideo(ctx context.Context, job DownloadJob) error {
 		if err := s.checkAutomaticDownload(ctx, source.ID, video.ID); err != nil {
 			return err
 		}
-	} else if len(video.LocalFiles) != 0 {
+	} else if !job.redownload && len(video.LocalFiles) != 0 {
 		return errVideoOnDisk
 	}
-	folder, err := s.openMediaFolder(source)
+	folder, err := s.prepareDownloadFolder(ctx, source, job.Automatic)
 	if err != nil {
 		return err
 	}
 	defer folder.Close()
-	if job.Automatic {
-		if err := checkAutomaticFolder(ctx, folder, source.LocalFolder, video.ID); err != nil {
+	if !job.redownload {
+		if recovered, err := s.recoverDownload(ctx, source, folder, video.ID); recovered || err != nil {
 			return err
 		}
+	}
+	if job.Automatic {
+		if err := s.checkAutomaticFolder(ctx, folder, source, video.ID); err != nil {
+			return err
+		}
+	}
+	if err := checkDownloadSeasonWritable(folder, source.LocalFolder, video); err != nil {
+		return err
 	}
 	settings, err := s.effectiveDownloadSettings(ctx, source.ID)
 	if err != nil {
@@ -554,42 +593,75 @@ func (s *Service) downloadVideo(ctx context.Context, job DownloadJob) error {
 	}
 
 	exactDate := downloadAirDate(output.date)
+	if output.index > 0 {
+		video.YouTubeIndex = output.index
+	}
+	if output.timestamp > 0 {
+		video.PublishedTimestamp = output.timestamp
+	}
+	if exactDate == "" && video.PublishedTimestamp > 0 {
+		exactDate = downloadAirDate(time.Unix(video.PublishedTimestamp, 0).UTC().Format("20060102"))
+	}
 	seasonDate := exactDate
 	if seasonDate == "" {
 		seasonDate = video.AirDate
 	}
 	seasonName := downloadSeason(seasonDate)
-	season, err := openDownloadSeason(folder, seasonName)
+	destination := path.Join(source.LocalFolder, seasonName)
+	season, err := openDownloadSeason(folder, seasonName, destination)
 	if err != nil {
 		return err
 	}
 	defer season.Close()
 	s.downloads.progress(job.ID, "publish", nil)
-	pending, err := copyDownload(ctx, season, movie)
+	pending, checksum, err := copyDownload(ctx, season, movie, destination)
 	if err != nil {
 		return err
 	}
 	defer season.Remove(pending)
 	if job.Automatic {
-		if err := checkAutomaticFolder(ctx, folder, source.LocalFolder, video.ID); err != nil {
+		if err := s.checkAutomaticFolder(ctx, folder, source, video.ID); err != nil {
 			return err
 		}
 	}
-	final := downloadFilename(video.Title, video.ID, exactDate, ext)
-	published, err := s.publishDownload(ctx, job, source, exactDate, folder, season, seasonName, pending, final)
-	if published {
-		// Reconcile only the source that received the published file.
-		scanContext, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
-		defer cancel()
-		if _, scanErr := s.scanLocal(scanContext, source.ID); scanErr != nil {
-			slog.Warn("YouTube video published but source scan failed", "source", source.ID, "error", scanErr)
-		}
+	namingDate := exactDate
+	if namingDate == "" && !video.DateApproximate {
+		namingDate = downloadAirDate(strings.ReplaceAll(seasonDate, "-", ""))
 	}
-	return err
+	return s.publishDownload(ctx, job, source, folder, season, seasonName, stagedDownload{
+		video: video, pending: pending, extension: ext, namingDate: namingDate, exactDate: exactDate, checksum: checksum,
+	})
 }
 
-func checkAutomaticFolder(ctx context.Context, folder *os.Root, scope string, videoID string) error {
-	files, err := readLocalFiles(ctx, folder, scope)
+func (s *Service) prepareDownloadFolder(ctx context.Context, source Source, automatic bool) (*os.Root, error) {
+	folder, err := s.openMediaFolder(source)
+	if !errors.Is(err, fs.ErrNotExist) {
+		return folder, err
+	}
+	s.mediaMutation.Lock()
+	defer s.mediaMutation.Unlock()
+	current, err := readSource(ctx, s.db, source.ID)
+	if err != nil {
+		return nil, err
+	}
+	if current.folderRevision != source.folderRevision {
+		return nil, errLocalFolderChanged
+	}
+	if automatic && (!current.automaticEnabled() || current.automaticRevision != source.automaticRevision) {
+		return nil, errAutomaticDisabled
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return s.openSourceFolder(current.LocalFolder, true)
+}
+
+func (s *Service) checkAutomaticFolder(ctx context.Context, folder *os.Root, source Source, videoID string) error {
+	published, err := s.downloadPaths(ctx, source.ID, "")
+	if err != nil {
+		return err
+	}
+	files, err := readLocalFilesWithPublished(ctx, folder, source.LocalFolder, published, maxLocalScanEntries, maxLocalScanFiles)
 	if err != nil {
 		return err
 	}
@@ -646,26 +718,9 @@ func downloadSeason(airDate string) string {
 	return "Season." + date.Format("2006")
 }
 
-func downloadFilename(title, id, exactDate, extension string) string {
-	title = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || strings.ContainsRune("\\/<>:\"|?*", r) {
-			return ' '
-		}
-		return r
-	}, title)
-	title = strings.Trim(boundedText(strings.Join(strings.Fields(title), " "), 140), " .")
-	if title == "" {
-		title = "Video"
-	}
-	if exactDate != "" {
-		title = exactDate + " " + title
-	}
-	return title + "-[" + id + "]" + extension
-}
-
-func openDownloadSeason(folder *os.Root, name string) (*os.Root, error) {
+func openDownloadSeason(folder *os.Root, name, destination string) (*os.Root, error) {
 	if err := folder.Mkdir(name, 0755); err != nil && !errors.Is(err, fs.ErrExist) {
-		return nil, errors.New("Could not create the YouTube season folder.")
+		return nil, downloadWriteError("prepare the season folder", destination, err)
 	}
 	info, err := folder.Lstat(name)
 	if err != nil || !info.IsDir() {
@@ -683,6 +738,35 @@ func openDownloadSeason(folder *os.Root, name string) (*os.Root, error) {
 	return season, nil
 }
 
+func checkDownloadSeasonWritable(folder *os.Root, sourcePath string, video Video) error {
+	name := downloadSeason(video.AirDate)
+	if video.DateApproximate || name == "Undated" {
+		return nil
+	}
+	// An existing season with a known publication year is a useful early check.
+	// Leave new folders and dates not yet confirmed to the publication step.
+	info, err := inspectSourceFolder(folder, name, false)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	season, err := openInspectedSourceFolder(folder, name, info)
+	if err != nil {
+		return err
+	}
+	defer season.Close()
+	file, temporary, err := createDownloadStage(season)
+	if err == nil {
+		err = errors.Join(file.Close(), season.Remove(temporary))
+	}
+	if err != nil {
+		return downloadWriteError("write to the YouTube season folder", path.Join(sourcePath, name), err)
+	}
+	return nil
+}
+
 type downloadReader struct {
 	ctx context.Context
 	io.Reader
@@ -695,74 +779,165 @@ func (reader downloadReader) Read(buffer []byte) (int, error) {
 	return reader.Reader.Read(buffer)
 }
 
-func copyDownload(ctx context.Context, folder *os.Root, movie *os.File) (string, error) {
+func createDownloadStage(folder *os.Root) (*os.File, string, error) {
 	var random [16]byte
 	if _, err := rand.Read(random[:]); err != nil {
-		return "", errors.New("Could not allocate a temporary YouTube filename.")
+		return nil, "", err
 	}
 	name := ".qwb-download-" + hex.EncodeToString(random[:])
 	file, err := folder.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
-	if err != nil {
-		return "", errors.New("Could not stage the video in the YouTube season folder.")
-	}
-	_, copyErr := io.Copy(file, downloadReader{ctx: ctx, Reader: movie})
-	if err := errors.Join(copyErr, file.Sync(), file.Close()); err != nil {
-		_ = folder.Remove(name)
-		return "", fmt.Errorf("Could not stage the video: %w", err)
-	}
-	return name, nil
+	return file, name, err
 }
 
-func (s *Service) publishDownload(ctx context.Context, job DownloadJob, source Source, exactDate string, folder, season *os.Root, seasonName, pending, final string) (bool, error) {
+func copyDownload(ctx context.Context, folder *os.Root, movie *os.File, destination string) (string, uint32, error) {
+	file, name, err := createDownloadStage(folder)
+	if err != nil {
+		return "", 0, downloadWriteError("stage the video", destination, err)
+	}
+	checksum := crc32.NewIEEE()
+	_, copyErr := io.Copy(io.MultiWriter(file, checksum), downloadReader{ctx: ctx, Reader: movie})
+	if err := errors.Join(copyErr, file.Sync(), file.Close()); err != nil {
+		_ = folder.Remove(name)
+		return "", 0, downloadWriteError("stage the video", destination, err)
+	}
+	return name, checksum.Sum32(), nil
+}
+
+func downloadWriteError(operation, destination string, err error) error {
+	slog.Warn("YouTube download filesystem operation failed", "operation", operation, "folder", destination, "error", err)
+	var detail string
+	switch {
+	case errors.Is(err, syscall.EROFS):
+		detail = "The YouTube mount is read-only."
+	case errors.Is(err, fs.ErrPermission):
+		detail = "QWB does not have write permission in this folder."
+	case errors.Is(err, syscall.ENOSPC), errors.Is(err, syscall.EDQUOT):
+		detail = "The YouTube mount is out of space or has reached a quota."
+	default:
+		detail = "Check access to the YouTube mount."
+	}
+	cause := err
+	var fileError *fs.PathError
+	if errors.As(err, &fileError) {
+		cause = fileError.Err
+	}
+	return fmt.Errorf("Could not %s at %q: %s (%w)", operation, destination, detail, cause)
+}
+
+type stagedDownload struct {
+	video      Video
+	pending    string
+	extension  string
+	namingDate string
+	exactDate  string
+	checksum   uint32
+}
+
+func (s *Service) publishDownload(ctx context.Context, job DownloadJob, source Source, folder, season *os.Root, seasonName string, staged stagedDownload) error {
 	s.mediaMutation.Lock()
 	defer s.mediaMutation.Unlock()
 	fresh, err := readSource(ctx, s.db, source.ID)
 	if err != nil || fresh.folderRevision != source.folderRevision {
-		return false, errLocalFolderChanged
+		return errLocalFolderChanged
 	}
 	if err := s.validateDownloadFolders(source, folder, season, seasonName); err != nil {
-		return false, err
+		return err
 	}
 	if job.Automatic {
 		if err := s.checkAutomaticRevision(fresh, job); err != nil {
-			return false, err
+			return err
 		}
 		if err := s.checkAutomaticDownload(ctx, source.ID, job.VideoID); err != nil {
-			return false, err
+			return err
 		}
 	}
-	// Keep the final duplicate check and archive write in the same SQLite transaction.
-	// Once the file is published, record it even if the request context is canceled.
-	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-	defer cancel()
-	tx, err := s.db.BeginTx(saveCtx, nil)
+	file, recovered, err := s.preparePublication(ctx, source, season, seasonName, staged)
 	if err != nil {
-		return false, err
+		return err
 	}
-	defer tx.Rollback()
-	if job.Automatic {
-		if err := checkAutomaticDuplicate(saveCtx, tx, job.VideoID); err != nil {
-			return false, err
+	if !recovered {
+		if err := ctx.Err(); err != nil {
+			return err
 		}
-	}
-	if err := ctx.Err(); err != nil {
-		return false, err
-	}
-	if err := season.Link(pending, final); err != nil {
-		if errors.Is(err, fs.ErrExist) {
-			if job.Automatic {
-				return false, errAutomaticSatisfied
+		if err := season.Link(staged.pending, path.Base(file.Path)); err != nil {
+			if errors.Is(err, fs.ErrExist) {
+				return errVideoOnDisk
 			}
-			return false, errVideoOnDisk
+			return downloadWriteError("publish the video", path.Join(source.LocalFolder, seasonName), err)
 		}
-		return false, errors.New("Could not publish the video to the season folder without overwriting files.")
 	}
 
-	if err := recordDownload(saveCtx, tx, source.ID, job.VideoID, exactDate); err != nil {
+	// The path-to-ID intent was committed before linking the file, so a later
+	// folder scan can recover the inventory and archive if this write fails.
+	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if err := s.recordDownload(saveCtx, source.ID, file); err != nil {
 		slog.Error("Could not record the published YouTube video", "source", source.ID, "error", err)
-		return true, errors.New("The video is on disk, but its archive entry could not be saved.")
+		return errors.New("The video is on disk, but its archive entry could not be saved.")
 	}
-	return true, nil
+	return nil
+}
+
+func (s *Service) preparePublication(ctx context.Context, source Source, season *os.Root, seasonName string, staged stagedDownload) (publishedVideo, bool, error) {
+	info, err := season.Lstat(staged.pending)
+	if err != nil || !info.Mode().IsRegular() {
+		return publishedVideo{}, false, errLocalFolderChanged
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return publishedVideo{}, false, err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `UPDATE source_videos SET air_date=CASE WHEN ?='' THEN air_date ELSE ? END,
+		date_approximate=CASE WHEN ?='' THEN date_approximate ELSE 0 END,
+		youtube_index=CASE WHEN ?>0 THEN ? ELSE youtube_index END,
+		publication_time=CASE WHEN ?>0 THEN ? ELSE publication_time END WHERE source_id=? AND video_id=?`,
+		staged.exactDate, staged.exactDate, staged.exactDate, staged.video.YouTubeIndex, staged.video.YouTubeIndex,
+		staged.video.PublishedTimestamp, staged.video.PublishedTimestamp, source.ID, staged.video.ID); err != nil {
+		return publishedVideo{}, false, err
+	}
+	index := 0
+	if staged.namingDate != "" {
+		index, err = reserveEpisodeIndex(ctx, tx, source.ID, staged.video, staged.namingDate)
+		if err != nil {
+			return publishedVideo{}, false, err
+		}
+	}
+	final := downloadFilename(source, staged.video, staged.namingDate, staged.extension, index, staged.checksum)
+	file := publishedVideo{localEpisodeFile: localEpisodeFile{
+		LocalFile: LocalFile{Path: path.Join(source.LocalFolder, seasonName, final), Size: info.Size()},
+		videoID:   staged.video.ID, title: staged.video.Title, airDate: staged.namingDate,
+		modifiedAt: info.ModTime().UTC().Format(time.RFC3339Nano), published: true,
+	}, checksum: staged.checksum}
+	file.identity, _ = mediaanalysis.Identity(info)
+	file.seasonYear, _ = strconv.Atoi(strings.TrimPrefix(seasonName, "Season."))
+	if existing, err := season.Lstat(final); err == nil {
+		known, err := scanPublishedVideo(tx.QueryRowContext(ctx, `SELECT `+publishedVideoColumns+` FROM source_download_paths
+			WHERE source_id=? AND path=?`, source.ID, file.Path))
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && (known.videoID != file.videoID || known.checksum != file.checksum)) {
+			return publishedVideo{}, false, errVideoOnDisk
+		}
+		if err != nil {
+			return publishedVideo{}, false, err
+		}
+		if err := tx.Commit(); err != nil {
+			return publishedVideo{}, false, err
+		}
+		valid, err := known.verify(ctx, season, final, existing)
+		if err != nil {
+			return publishedVideo{}, false, err
+		}
+		if !valid {
+			return publishedVideo{}, false, errVideoOnDisk
+		}
+		return known, true, nil
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return publishedVideo{}, false, errLocalFolderChanged
+	}
+	if err := savePublicationIntent(ctx, tx, source.ID, file); err != nil {
+		return publishedVideo{}, false, err
+	}
+	return file, false, tx.Commit()
 }
 
 func (s *Service) validateDownloadFolders(source Source, folder, season *os.Root, seasonName string) error {
@@ -782,15 +957,26 @@ func (s *Service) validateDownloadFolders(source Source, folder, season *os.Root
 	return nil
 }
 
-func recordDownload(ctx context.Context, tx *sql.Tx, sourceID int64, videoID, exactDate string) error {
-	if _, err := tx.ExecContext(ctx, "INSERT INTO archive(video_id) VALUES (?) ON CONFLICT(video_id) DO NOTHING", videoID); err != nil {
+func (s *Service) recordDownload(ctx context.Context, sourceID int64, file publishedVideo) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
 		return err
 	}
-	if exactDate != "" {
-		if _, err := tx.ExecContext(ctx, `UPDATE source_videos SET air_date = ?, date_approximate = 0
-			WHERE source_id = ? AND video_id = ?`, exactDate, sourceID, videoID); err != nil {
-			return err
-		}
+	defer tx.Rollback()
+	if err := savePublicationIntent(ctx, tx, sourceID, file); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO source_files (source_id,path,video_id,size,title,air_date,season_year,identity,modified_at)
+		VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(source_id,path) DO UPDATE SET video_id=excluded.video_id,size=excluded.size,
+			title=excluded.title,air_date=excluded.air_date,season_year=excluded.season_year,identity=excluded.identity,modified_at=excluded.modified_at`,
+		sourceID, file.Path, file.videoID, file.Size, file.title, file.airDate, file.seasonYear, file.identity, file.modifiedAt); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT INTO archive(video_id) VALUES (?) ON CONFLICT(video_id) DO NOTHING", file.videoID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE sources SET scan_revision=scan_revision+1 WHERE id=?`, sourceID); err != nil {
+		return err
 	}
 	return tx.Commit()
 }

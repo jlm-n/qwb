@@ -59,7 +59,7 @@ printf '%s\n' 'QWB_FILE "video.mkv"' 'QWB_DATE "20231231"'
 			t.Errorf("missing %s", option)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(root, "Example", "Season.2023", "2023-12-31 Manual Fixture-[AbCdEfGhIj0].mkv")); err != nil {
+	if _, err := os.Stat(filepath.Join(root, "Example", "Season.2023", "Example.S2023E20231231000001.Manual.Fixture.77E7ED9A.mkv")); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -67,7 +67,7 @@ printf '%s\n' 'QWB_FILE "video.mkv"' 'QWB_DATE "20231231"'
 func TestDownloadProfileDefaultsAndThumbnailContainer(t *testing.T) {
 	settings := DownloadSettings{Container: "auto", Subtitles: "off"}
 	args := downloadArgs(sampleID, settings)
-	if argumentValue(args, "--format") != "bv*+ba/b" || argumentValue(args, "--merge-output-format") != "" ||
+	if argumentValue(args, "--format") != "bv*+ba/b" || argumentValue(args, "--merge-output-format") != "mkv" ||
 		slices.Contains(args, "--write-subs") || slices.Contains(args, "--embed-thumbnail") {
 		t.Fatalf("default downloader behavior changed: %v", args)
 	}
@@ -75,5 +75,9 @@ func TestDownloadProfileDefaultsAndThumbnailContainer(t *testing.T) {
 	args = downloadArgs(sampleID, settings)
 	if argumentValue(args, "--remux-video") != "mkv" || !slices.Contains(args, "--embed-thumbnail") {
 		t.Fatalf("automatic container selection must support thumbnails: %v", args)
+	}
+	settings.Container = "mp4"
+	if args := downloadArgs(sampleID, settings); argumentValue(args, "--remux-video") != "mp4" {
+		t.Fatalf("the explicit MP4 profile must be preserved: %v", args)
 	}
 }

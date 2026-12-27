@@ -72,7 +72,7 @@ test('opens the global settings and saves typed download options', async () => {
 	expect(dialog.getByRole<HTMLButtonElement>('button', { name: 'Save settings' }).disabled).toBe(true)
 	fireEvent.change(languages, { target: { value: 'en, fr-CA' } })
 	fireEvent.click(dialog.getByRole('switch', { name: 'Embed thumbnail' }))
-	expect(dialog.getByText('Automatic container selection uses MKV when embedding a thumbnail.')).toBeTruthy()
+	expect(dialog.getByText('Automatic container selection uses MKV.')).toBeTruthy()
 	fireEvent.click(dialog.getByRole('button', { name: 'Save settings' }))
 	await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 	expect(requests).toEqual([

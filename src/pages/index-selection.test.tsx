@@ -31,6 +31,12 @@ function press(element: HTMLElement, shiftKey = false) {
 	fireEvent.click(element, { shiftKey, detail: 1 })
 }
 
+function renderedRowHeight(row: HTMLElement) {
+	if (row.classList.contains('h-[var(--torrent-row-height)]')) {
+		return row.closest<HTMLElement>('[role="grid"]')?.style.getPropertyValue('--torrent-row-height')
+	}
+}
+
 it('extends and shrinks Shift selection in displayed order across filtered and expanded torrent rows', async () => {
 	localStorage.setItem('autoRefresh', 'false')
 	localStorage.setItem('qwbVisibleColumns', JSON.stringify(['name']))
@@ -233,6 +239,7 @@ it('applies the saved copy grouping from App Settings and shows transfer speeds 
 	)
 	const table = within(screen.getByRole('grid', { name: 'Torrent list' }))
 	await table.findByRole('button', { name: 'Show copies of Fixture Release' })
+	expect(renderedRowHeight(table.getByRole('row', { name: fixtureReleaseRow }))).toBe('40px')
 	const footer = screen.getByText('4 kB/s (20 kB)').closest('[data-table-pagination]') as HTMLElement
 	expect(within(footer).getByText('3 kB/s (10 kB)')).toBeTruthy()
 	expect(screen.queryByRole('switch', { name: 'Group copies' })).toBeNull()
@@ -242,7 +249,11 @@ it('applies the saved copy grouping from App Settings and shows transfer speeds 
 	fireEvent.click(grouping)
 	expect(localStorage.getItem('groupTorrentCopies')).toBe('false')
 	fireEvent.click(screen.getByRole('button', { name: 'Close' }))
-	await waitFor(() => expect(table.getAllByRole('row', { name: fixtureReleaseRow })).toHaveLength(2))
+	await waitFor(() => {
+		const rows = table.getAllByRole('row', { name: fixtureReleaseRow })
+		expect(rows).toHaveLength(2)
+		expect(rows.map(renderedRowHeight)).toEqual(['36px', '36px'])
+	})
 })
 
 function TorrentLocation() {
@@ -261,17 +272,30 @@ function TorrentLocation() {
 	)
 }
 
-function renderTorrentPage(url: string, pageSize?: string) {
+function renderTorrentPage(url: string, pageSize?: string, withSettings = false) {
 	localStorage.setItem('autoRefresh', 'false')
 	localStorage.setItem('qwbVisibleColumns', JSON.stringify(['name', 'added_on']))
 	if (pageSize !== undefined || !localStorage.getItem('rowsPerPage')) {
 		localStorage.setItem('rowsPerPage', JSON.stringify(pageSize ?? '5'))
 	}
+	const page = (
+		<>
+			<IndexPage />
+			<TorrentLocation />
+		</>
+	)
 	return render(
 		<MemoryRouter initialEntries={[url]}>
 			<SettingsProvider>
-				<IndexPage />
-				<TorrentLocation />
+				{withSettings ? (
+					<Routes>
+						<Route element={<LibraryLayout />}>
+							<Route index={true} element={page} />
+						</Route>
+					</Routes>
+				) : (
+					page
+				)}
 			</SettingsProvider>
 		</MemoryRouter>
 	)
@@ -292,6 +316,12 @@ function pagedSnapshot(length = 12) {
 
 function torrentQuery() {
 	return screen.getByTestId('torrent-location').textContent
+}
+
+async function toggleCopyGrouping(checked: boolean) {
+	fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+	fireEvent.click(await screen.findByRole('switch', { name: 'Group copies', checked }))
+	fireEvent.click(screen.getByRole('button', { name: 'Close' }))
 }
 
 it.each([
@@ -363,12 +393,14 @@ it('shows, filters, sorts and selects across all torrents, and remembers All unt
 		vi.fn(async () => pagedSnapshot())
 	)
 	const view = renderTorrentPage('/?page=2&extra=keep')
-	await screen.findByText('Torrent 07')
+	const pagedRow = await screen.findByRole('row', { name: seventhTorrentRow })
+	expect(renderedRowHeight(pagedRow)).toBe('40px')
 	const rowsPerPage = () => screen.getByLabelText('Rows per page', { selector: 'button' })
 	fireEvent.click(rowsPerPage())
 	fireEvent.click(await screen.findByRole('option', { name: 'All' }))
 	const table = within(await screen.findByRole('grid', { name: 'Torrent list' }))
-	await table.findByRole('row', { name: firstTorrentRow })
+	const allRow = await table.findByRole('row', { name: firstTorrentRow })
+	expect(renderedRowHeight(allRow)).toBe('40px')
 	expect(torrentQuery()).toBe('?page=1&extra=keep')
 	expect(screen.queryByRole('button', { name: 'next page button' })).toBeNull()
 	fireEvent.click(table.getByRole('columnheader', { name: 'NAME' }))
@@ -409,16 +441,20 @@ it('virtualizes a large All torrent list and supports keyboard ranges through un
 		if (input === '/api/v2/torrents/setForceStart') {
 			return new Response()
 		}
+		if (!String(input).startsWith('/api/v2/sync/maindata')) {
+			return new Response(null, { status: 404 })
+		}
 		const snapshot = await pagedSnapshot(800).json()
 		snapshot.torrents.copy = torrent('Torrent 800', 0)
 		return Response.json(snapshot)
 	})
 	vi.stubGlobal('fetch', fetchMaindata)
 	try {
-		renderTorrentPage('/', 'all')
+		renderTorrentPage('/', 'all', true)
 		const first = await screen.findByRole('row', { name: eightHundredthTorrentRow })
 		const grid = screen.getByRole('grid', { name: 'Torrent list' })
 		const table = within(grid)
+		expect(first.parentElement?.style.height).toBe('40px')
 		expect(grid.getAttribute('aria-rowcount')).toBe('801')
 		expect(table.getAllByRole('row').length).toBeLessThan(30)
 		expect(table.queryByText('Torrent 01')).toBeNull()
@@ -445,6 +481,10 @@ it('virtualizes a large All torrent list and supports keyboard ranges through un
 			expect(hashes).toContain(firstTorrentHash)
 			expect(hashes).not.toContain('copy')
 		})
+		grid.scrollTop = 0
+		fireEvent.scroll(grid)
+		await toggleCopyGrouping(true)
+		await waitFor(() => expect(table.getByRole('row', { name: eightHundredthTorrentRow }).parentElement?.style.height).toBe('36px'))
 	} finally {
 		testStyles.remove()
 		bounds.mockRestore()
@@ -466,26 +506,93 @@ it.each([
 	expect(torrentQuery()).toBe(`?page=${page}&extra=keep`)
 })
 
-it('waits for the automatic page size before clamping the URL page', async () => {
+it('keeps the automatic page stable as rows change and resizes with the viewport', async () => {
 	vi.stubGlobal(
 		'fetch',
-		vi.fn(async () => pagedSnapshot())
+		vi.fn(async (input: RequestInfo | URL) =>
+			String(input).startsWith('/api/v2/sync/maindata') ? pagedSnapshot() : new Response(null, { status: 404 })
+		)
 	)
+	const observers: Array<{ targets: Set<Element>; update: () => void }> = []
 	vi.stubGlobal(
 		'ResizeObserver',
 		class {
-			observe = vi.fn()
-			disconnect = vi.fn()
-			unobserve = vi.fn()
+			readonly targets = new Set<Element>()
+
+			constructor(update: () => void) {
+				observers.push({ targets: this.targets, update })
+			}
+
+			observe(target: Element) {
+				this.targets.add(target)
+			}
+
+			disconnect() {
+				this.targets.clear()
+			}
+
+			unobserve(target: Element) {
+				this.targets.delete(target)
+			}
 		}
 	)
-	const viewportHeight = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(200)
+	const notifyResize = (target: Element) =>
+		act(() => {
+			for (const { targets, update } of observers) {
+				if (targets.has(target)) {
+					update()
+				}
+			}
+		})
+	let viewportHeight = 200
+	let rowHeight = 40
+	const clientHeight = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => viewportHeight)
+	const bounds = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+		if (this.tagName === 'THEAD') {
+			return new DOMRect(0, 0, 800, 40)
+		}
+		if (this.dataset.role === 'torrent-table-row') {
+			return new DOMRect(0, 0, 800, rowHeight)
+		}
+		return new DOMRect(0, 0, 800, viewportHeight)
+	})
 	try {
-		renderTorrentPage('/?page=2', 'auto')
-		await screen.findByText('Torrent 07')
+		renderTorrentPage('/?page=2', 'auto', true)
+		const grid = screen.getByRole('grid', { name: 'Torrent list' })
+		const table = within(grid)
+		const viewport = grid.parentElement as HTMLElement
+		const rows = () => table.getAllByRole('row', { selected: false })
+		await table.findByText('Torrent 08')
+		expect(rows()).toHaveLength(4)
+
+		rowHeight = 80
+		notifyResize(grid)
+		expect(rows()).toHaveLength(4)
+		expect(table.getByText('Torrent 08')).toBeTruthy()
 		expect(torrentQuery()).toBe('?page=2')
+
+		viewportHeight = 300
+		notifyResize(viewport)
+		await table.findByText('Torrent 06')
+		expect(rows()).toHaveLength(6)
+		expect(table.queryByText('Torrent 08')).toBeNull()
+		expect(torrentQuery()).toBe('?page=2')
+		expect(new Set(rows().map(renderedRowHeight))).toEqual(new Set(['40px']))
+
+		await toggleCopyGrouping(true)
+		await waitFor(() => {
+			expect(rows()).toHaveLength(7)
+			expect(new Set(rows().map(renderedRowHeight))).toEqual(new Set(['36px']))
+		})
+
+		await toggleCopyGrouping(false)
+		await waitFor(() => {
+			expect(rows()).toHaveLength(6)
+			expect(new Set(rows().map(renderedRowHeight))).toEqual(new Set(['40px']))
+		})
 	} finally {
-		viewportHeight.mockRestore()
+		bounds.mockRestore()
+		clientHeight.mockRestore()
 	}
 })
 

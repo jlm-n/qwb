@@ -1,4 +1,4 @@
-import type { YouTubeSource, YouTubeVideo } from '@/components/youtube/api'
+import type { YouTubeMediaInfoScanJob, YouTubeSource, YouTubeVideo } from '@/components/youtube/api'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, expect, test, vi } from 'vitest'
@@ -31,7 +31,8 @@ const frequencyUnitLabel = /Frequency unit/
 
 function renderSourcePage(
 	handle: (path: string, method: string, init?: RequestInit) => Response | Promise<Response>,
-	storageAvailable = false
+	storageAvailable = false,
+	mediaInfoAvailable = false
 ) {
 	const fetch = vi.fn<typeof globalThis.fetch>((input, init) => {
 		const { pathname, search } = new URL(String(input))
@@ -45,6 +46,7 @@ function renderSourcePage(
 						storageAvailable,
 						downloadAvailable: storageAvailable,
 						automaticDownloadAvailable: storageAvailable,
+						mediaInfoAvailable,
 					})
 				: handle(path, init?.method ?? 'GET', init)
 		)
@@ -283,7 +285,7 @@ test('groups dated and imported episodes into years and keeps undated episodes s
 	expect(screen.queryByRole('navigation', { name: paginationLabel })).toBeNull()
 })
 
-test('assigns a source folder then scans it and displays indexed local files', async () => {
+test('assigns a new source folder then scans it and displays indexed local files', async () => {
 	const local = 'Demo Channel/Season.2026/An episode-[episode0001].mp4'
 	let current = { ...source, localFileCount: 0, videoCount: 1 }
 	let scanJob: 'running' | 'succeeded' | undefined
@@ -295,7 +297,7 @@ test('assigns a source folder then scans it and displays indexed local files', a
 			case 'GET sources/42/videos':
 				return Response.json({ videos })
 			case 'GET folders':
-				return Response.json({ folders: ['Demo Channel'] })
+				return Response.json({ folders: ['Existing Channel'] })
 			case 'PUT sources/42/folder': {
 				const { folder } = JSON.parse(String(init?.body))
 				expect(folder).toBe('Demo Channel')
@@ -338,6 +340,198 @@ test('assigns a source folder then scans it and displays indexed local files', a
 	expect(scanJob).toBe('succeeded')
 })
 
+test('analyzes an indexed YouTube file and reloads its MediaInfo tags', async () => {
+	const fileName = 'An episode-[episode0001].mp4'
+	const filePath = `Demo Channel/Season.2026/${fileName}`
+	const tags = { videoCodecs: ['H265'], hdr: ['HDR10'], audio: ['fr'], subtitles: ['en'] }
+	let saved = false
+	let finish: (() => void) | undefined
+	const report = new Promise<Response>((resolve) => {
+		finish = () => {
+			saved = true
+			resolve(Response.json({ name: fileName, text: 'YouTube MediaInfo report', saved: true }))
+		}
+	})
+	const fetch = renderSourcePage(
+		(path, method, init) => {
+			switch (`${method} ${path}`) {
+				case 'GET sources/42':
+					return Response.json({ ...source, localFolder: 'Demo Channel', localFileCount: 1, videoCount: 1 })
+				case 'GET sources/42/videos':
+					return Response.json({
+						videos: [{ ...episode, localFiles: [{ path: filePath, size: 2_000, mediaInfo: saved ? tags : undefined }] }],
+					})
+				case 'GET sources/42/scan':
+				case 'GET sources/42/media-info/scan':
+					return new Response(null, { status: 204 })
+				case 'GET sources/42/downloads':
+					return Response.json({ jobs: [] })
+				case 'POST sources/42/media-info': {
+					expect(JSON.parse(String(init?.body))).toEqual({ path: filePath, preferSaved: true })
+					return report
+				}
+				default:
+					throw new Error(`Unexpected request ${method} ${path}`)
+			}
+		},
+		true,
+		true
+	)
+	fireEvent.click(await screen.findByRole('button', { name: `Local files for ${episode.title}` }))
+	const files = within(screen.getByRole('list', { name: 'Episode files' }))
+	fireEvent.click(files.getByRole('button', { name: `MediaInfo for ${fileName}` }))
+	const dialog = within(await screen.findByRole('dialog'))
+	expect(await dialog.findByText('Analyzing file')).toBeTruthy()
+	await act(async () => finish?.())
+	expect(await dialog.findByText('YouTube MediaInfo report')).toBeTruthy()
+	expect(dialog.queryByRole('button', { name: 'Dolby Vision plot' })).toBeNull()
+	fireEvent.click(dialog.getByText('Close', { exact: true }))
+	expect(await files.findByText('H265')).toBeTruthy()
+	expect(files.getByText('HDR10')).toBeTruthy()
+	expect(within(files.getByRole('list', { name: 'Audio languages' })).getByText('FR')).toBeTruthy()
+	expect(within(files.getByRole('list', { name: 'Subtitle languages' })).getByText('EN')).toBeTruthy()
+	expect(fetch.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1)
+})
+
+test('scans all indexed files or a single YouTube season and shows counted progress', async () => {
+	const filePath = 'Demo Channel/Season.2026/An episode-[episode0001].mp4'
+	const otherPath = 'Demo Channel/Undated episode-[episode0002].mp4'
+	const tags = { videoCodecs: ['H265'], hdr: [], audio: [], subtitles: [] }
+	const postedScopes: Array<{ season?: number }> = []
+	let job: YouTubeMediaInfoScanJob | undefined
+	let saved = false
+	renderSourcePage(
+		(path, method, init) => {
+			switch (`${method} ${path}`) {
+				case 'GET sources/42':
+					return Response.json({ ...source, localFolder: 'Demo Channel', localFileCount: 2, videoCount: 2 })
+				case 'GET sources/42/videos':
+					return Response.json({
+						videos: [
+							{ ...episode, localFiles: [{ path: filePath, size: 2_000, mediaInfo: saved ? tags : undefined }] },
+							{
+								...episode,
+								id: 'episode0002',
+								title: 'Undated episode',
+								airDate: undefined,
+								localFiles: [{ path: otherPath, size: 3_000 }],
+							},
+						],
+					})
+				case 'GET sources/42/scan':
+				case 'GET sources/42/downloads':
+					return new Response(null, { status: 204 })
+				case 'POST sources/42/media-info/scan': {
+					const scope = JSON.parse(String(init?.body))
+					postedScopes.push(scope)
+					job = {
+						id: postedScopes.length,
+						sourceId: 42,
+						...scope,
+						status: 'running',
+						total: 2,
+						completed: 1,
+						analyzed: 0,
+						skipped: 1,
+						failed: 0,
+					}
+					return Response.json(job, { status: 202 })
+				}
+				case 'GET sources/42/media-info/scan': {
+					if (job) {
+						saved = true
+						return Response.json({ ...job, status: 'succeeded', completed: 2, analyzed: 1 })
+					}
+					return new Response(null, { status: 204 })
+				}
+				default:
+					throw new Error(`Unexpected request ${method} ${path}`)
+			}
+		},
+		true,
+		true
+	)
+	const channel = await screen.findByRole<HTMLButtonElement>('button', { name: 'Scan MediaInfo for Demo Channel' })
+	const season = screen.getByRole<HTMLButtonElement>('button', { name: 'Scan MediaInfo for Season 2026' })
+	const undated = screen.getByRole<HTMLButtonElement>('button', { name: 'Scan MediaInfo for Undated' })
+	fireEvent.click(season)
+	const progress = await screen.findByRole('progressbar', { name: 'YouTube MediaInfo · Season 2026' })
+	expect(progress.getAttribute('aria-valuenow')).toBe('1')
+	expect(progress.getAttribute('aria-valuemax')).toBe('2')
+	expect(channel.disabled).toBe(true)
+	expect(undated.disabled).toBe(true)
+	expect(await screen.findByText('YouTube MediaInfo · Season 2026 · 1 analyzed · 1 already up to date')).toBeTruthy()
+	fireEvent.click(screen.getByRole('button', { name: `Local files for ${episode.title}` }))
+	expect(await within(screen.getByRole('list', { name: 'Episode files' })).findByText('H265')).toBeTruthy()
+	fireEvent.click(channel)
+	expect(await screen.findByText('YouTube MediaInfo · Entire source · 1 analyzed · 1 already up to date')).toBeTruthy()
+	fireEvent.click(undated)
+	expect(await screen.findByRole('progressbar', { name: 'YouTube MediaInfo · Undated' })).toBeTruthy()
+	expect(postedScopes).toEqual([{ season: 2026 }, {}, { season: 0 }])
+})
+
+test('recovers active YouTube MediaInfo progress when opening the source', async () => {
+	const filePath = 'Demo Channel/Season.2026/An episode-[episode0001].mp4'
+	const current = { ...source, localFolder: 'Demo Channel', localFileCount: 1, videoCount: 1 }
+	const job = { id: 5, sourceId: 42, season: 2026, total: 1, completed: 0, analyzed: 0, skipped: 0, failed: 0 }
+	let polls = 0
+	const fetch = renderSourcePage(
+		(path) => {
+			switch (path) {
+				case 'sources/42':
+					return Response.json(current)
+				case 'sources/42/videos':
+					return Response.json({ videos: [{ ...episode, localFiles: [{ path: filePath, size: 2_000 }] }] })
+				case 'sources/42/scan':
+				case 'sources/42/downloads':
+					return new Response(null, { status: 204 })
+				case 'sources/42/media-info/scan':
+					return Response.json(
+						++polls === 1 ? { ...job, status: 'running' } : { ...job, status: 'succeeded', completed: 1, skipped: 1 }
+					)
+				default:
+					throw new Error(`Unexpected request ${path}`)
+			}
+		},
+		true,
+		true
+	)
+	expect(await screen.findByRole('progressbar', { name: 'YouTube MediaInfo · Season 2026' })).toBeTruthy()
+	expect(await screen.findByText('YouTube MediaInfo · Season 2026 · 0 analyzed · 1 already up to date')).toBeTruthy()
+	expect(fetch.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false)
+})
+
+test('can recreate the assigned folder by saving the same path', async () => {
+	const folder = 'Demo Channel/Uploads'
+	const current = { ...source, localFolder: folder }
+	const fetch = renderSourcePage((path, method, init) => {
+		switch (`${method} ${path}`) {
+			case 'GET sources/42':
+				return Response.json(current)
+			case 'GET sources/42/videos':
+				return Response.json({ videos: [] })
+			case 'GET sources/42/scan':
+			case 'GET sources/42/downloads':
+				return new Response(null, { status: 204 })
+			case 'GET folders':
+				return Response.json({ folders: ['Existing Channel'] })
+			case 'PUT sources/42/folder': {
+				expect(JSON.parse(String(init?.body))).toEqual({ folder })
+				return Response.json(current)
+			}
+			default:
+				throw new Error(`Unexpected request ${method} ${path}`)
+		}
+	}, true)
+	fireEvent.click(await screen.findByRole('button', { name: 'Actions' }))
+	fireEvent.click(await screen.findByRole('menuitem', { name: 'Change local folder' }))
+	const dialog = within(await screen.findByRole('dialog', { name: 'YouTube folder' }))
+	expect(dialog.getByLabelText<HTMLInputElement>('Local folder').value).toBe(folder)
+	await act(async () => fireEvent.click(dialog.getByRole('button', { name: 'Save folder' })))
+	expect(fetch.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(1)
+	expect(fetch.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false)
+})
+
 test('queues an individual archived episode without a local file and displays download progress', async () => {
 	const current = { ...source, localFolder: 'Demo Channel', localFileCount: 0, videoCount: 1 }
 	let downloadPolls = 0
@@ -376,6 +570,88 @@ test('queues an individual archived episode without a local file and displays do
 	expect(await screen.findByText('35%', {}, { timeout: 3_000 })).toBeTruthy()
 	expect(await screen.findByText('Could not download the episode.', {}, { timeout: 3_000 })).toBeTruthy()
 	expect(screen.getByRole('button', { name: `Download ${episode.title}` }).textContent).toContain('Retry download')
+})
+
+test('redownloads an episode with local files and shows progress and failures beside them', async () => {
+	const filePath = 'Demo Channel/Season.2026/Existing.mkv'
+	const job = { id: 22, sourceId: 42, videoId: episode.id }
+	const fetch = renderSourcePage((path, method) => {
+		switch (`${method} ${path}`) {
+			case 'GET sources/42':
+				return Response.json({ ...source, localFolder: 'Demo Channel', videoCount: 1, localFileCount: 1 })
+			case 'GET sources/42/scan':
+			case 'GET sources/42/downloads':
+				return new Response(null, { status: 204 })
+			case 'GET sources/42/videos':
+				return Response.json({ videos: [{ ...episode, localFiles: [{ path: filePath, size: 2_000 }] }] })
+			case 'POST sources/42/videos/episode0001/download?redownload=1':
+				return Response.json({ ...job, status: 'running', progress: 35 }, { status: 202 })
+			case 'GET download-jobs/22':
+				return Response.json({ ...job, status: 'failed', error: 'Could not download another copy.' })
+			default:
+				throw new Error(`Unexpected request ${method} ${path}`)
+		}
+	}, true)
+	fireEvent.click(await screen.findByRole('button', { name: `Local files for ${episode.title}` }))
+	fireEvent.click(screen.getByRole('button', { name: `Re-download ${episode.title}` }))
+	expect(await screen.findByText('35%')).toBeTruthy()
+	expect(within(screen.getByRole('list', { name: 'Episode files' })).getByText(filePath)).toBeTruthy()
+	expect(await screen.findByText('Could not download another copy.')).toBeTruthy()
+	expect(screen.getByRole('button', { name: `Re-download ${episode.title}` }).textContent).toBe('Retry download')
+	expect(fetch.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1)
+	const [request] = fetch.mock.calls.find(([, init]) => init?.method === 'POST') ?? []
+	expect(new URL(String(request)).searchParams.get('redownload')).toBe('1')
+})
+
+test('confirms and deletes only the selected indexed file and lets the episode be downloaded again', async () => {
+	const first = 'Demo Channel/Season.2026/Épisode #1 & copie+.mkv'
+	const second = 'Demo Channel/Season.2026/Other copy.mkv'
+	const deleted: string[] = []
+	let localFiles: NonNullable<YouTubeVideo['localFiles']> = []
+	renderSourcePage((path, method) => {
+		if (method === 'DELETE' && path.startsWith('sources/42/files?')) {
+			const selected = new URLSearchParams(path.split('?')[1]).get('path') ?? ''
+			deleted.push(selected)
+			localFiles = localFiles.filter(({ path }) => path !== selected)
+			return new Response(null, { status: 204 })
+		}
+		switch (`${method} ${path}`) {
+			case 'GET sources/42':
+				return Response.json({ ...source, localFolder: 'Demo Channel', videoCount: 1, localFileCount: localFiles.length })
+			case 'GET sources/42/scan':
+			case 'GET sources/42/downloads':
+				return new Response(null, { status: 204 })
+			case 'GET sources/42/videos':
+				return Response.json({ videos: [{ ...episode, localFiles }] })
+			case 'POST sources/42/videos/episode0001/download': {
+				localFiles = [first, second].map((path) => ({ path, size: 2_000 }))
+				return Response.json({ id: 23, sourceId: 42, videoId: episode.id, status: 'succeeded' }, { status: 202 })
+			}
+			default:
+				throw new Error(`Unexpected request ${method} ${path}`)
+		}
+	}, true)
+	fireEvent.click(await screen.findByRole('button', { name: `Download ${episode.title}` }))
+	fireEvent.click(await screen.findByRole('button', { name: `Local files for ${episode.title}` }))
+	fireEvent.click(screen.getByRole('button', { name: `Delete ${first}` }))
+	let confirmation = within(await screen.findByRole('dialog', { name: 'Delete YouTube file' }))
+	expect(confirmation.getByText(first)).toBeTruthy()
+	fireEvent.click(confirmation.getByRole('button', { name: 'Cancel' }))
+	expect(deleted).toEqual([])
+	fireEvent.click(await screen.findByRole('button', { name: `Delete ${first}` }))
+	confirmation = within(await screen.findByRole('dialog', { name: 'Delete YouTube file' }))
+	fireEvent.click(confirmation.getByRole('button', { name: 'Delete file' }))
+	expect(await screen.findByText('1 file')).toBeTruthy()
+	expect(screen.queryByText(first)).toBeNull()
+	expect(screen.getByText(second)).toBeTruthy()
+	expect(deleted).toEqual([first])
+	fireEvent.click(screen.getByRole('button', { name: `Delete ${second}` }))
+	confirmation = within(await screen.findByRole('dialog', { name: 'Delete YouTube file' }))
+	fireEvent.click(confirmation.getByRole('button', { name: 'Delete file' }))
+	expect(await screen.findByRole('button', { name: `Download ${episode.title}` })).toBeTruthy()
+	expect(screen.queryByText('Downloaded')).toBeNull()
+	expect(screen.queryByRole('list', { name: 'Episode files' })).toBeNull()
+	expect(deleted).toEqual([first, second])
 })
 
 test('resumes an active download on the episode page and reloads the file inventory on completion', async () => {

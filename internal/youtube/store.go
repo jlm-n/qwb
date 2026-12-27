@@ -3,6 +3,7 @@ package youtube
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/url"
 	"os"
@@ -122,6 +123,49 @@ CREATE TABLE youtube_source_download_settings (
 );
 PRAGMA user_version = 6;
 `
+const addMediaInfo = `
+ALTER TABLE source_files ADD COLUMN identity TEXT NOT NULL DEFAULT '';
+ALTER TABLE source_files ADD COLUMN modified_at TEXT NOT NULL DEFAULT '';
+CREATE TABLE source_media_info (
+	source_id INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+	path TEXT NOT NULL,
+	size INTEGER NOT NULL,
+	identity TEXT NOT NULL,
+	modified_at TEXT NOT NULL,
+	fingerprint TEXT NOT NULL,
+	report TEXT NOT NULL,
+	tags TEXT,
+	PRIMARY KEY (source_id, path)
+);
+PRAGMA user_version = 7;
+`
+const addDownloadNaming = `
+ALTER TABLE source_videos ADD COLUMN youtube_index INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE source_videos ADD COLUMN publication_time INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE source_episode_numbers (
+	source_id INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+	air_date TEXT NOT NULL,
+	video_id TEXT NOT NULL,
+	episode_index INTEGER NOT NULL,
+	PRIMARY KEY (source_id, air_date, video_id),
+	UNIQUE (source_id, air_date, episode_index)
+);
+CREATE TABLE source_download_paths (
+	source_id INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+	path TEXT NOT NULL,
+	video_id TEXT NOT NULL,
+	title TEXT NOT NULL,
+	air_date TEXT NOT NULL,
+	season_year INTEGER NOT NULL,
+	size INTEGER NOT NULL,
+	identity TEXT NOT NULL,
+	modified_at TEXT NOT NULL,
+	crc32 INTEGER NOT NULL,
+	PRIMARY KEY (source_id, path)
+);
+CREATE INDEX source_download_paths_by_video ON source_download_paths(source_id, video_id);
+PRAGMA user_version = 8;
+`
 
 var (
 	errNotFound    = errors.New("YouTube source or verification not found.")
@@ -204,7 +248,7 @@ func initializeStore(db *sql.DB) error {
 		return err
 	}
 	switch {
-	case identifier == applicationID && version >= 1 && version <= 6:
+	case identifier == applicationID && version >= 1 && version <= 8:
 	case identifier == 0 && version == 0:
 		var objectCount int
 		if err := tx.QueryRow("SELECT count(*) FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'").Scan(&objectCount); err != nil {
@@ -242,6 +286,16 @@ func initializeStore(db *sql.DB) error {
 	}
 	if version <= 5 {
 		if _, err := tx.Exec(addDownloadSettings); err != nil {
+			return err
+		}
+	}
+	if version <= 6 {
+		if _, err := tx.Exec(addMediaInfo); err != nil {
+			return err
+		}
+	}
+	if version <= 7 {
+		if _, err := tx.Exec(addDownloadNaming); err != nil {
 			return err
 		}
 	}
@@ -383,6 +437,12 @@ func (s *Service) editSource(ctx context.Context, id int64, input sourceInput) (
 		if _, err := tx.ExecContext(ctx, "DELETE FROM source_files WHERE source_id = ?", id); err != nil {
 			return Source{}, err
 		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM source_episode_numbers WHERE source_id = ?", id); err != nil {
+			return Source{}, err
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM source_download_paths WHERE source_id = ?", id); err != nil {
+			return Source{}, err
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE sources SET title='', thumbnail_url='',
 			tvdb_id=NULL, tvdb_title='', tvdb_year=NULL, tvdb_slug=NULL, tvdb_poster_url=NULL,
 			match_revision=match_revision+1, folder_revision=folder_revision+1,
@@ -419,35 +479,6 @@ func (s *Service) editSource(ctx context.Context, id int64, input sourceInput) (
 	return source, tx.Commit()
 }
 
-func (s *Service) deleteSource(ctx context.Context, id int64) error {
-	s.mediaMutation.Lock()
-	defer s.mediaMutation.Unlock()
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	active, err := hasActiveJob(ctx, tx, id)
-	if err != nil {
-		return err
-	}
-	if active {
-		return errActiveJob
-	}
-	result, err := tx.ExecContext(ctx, "DELETE FROM sources WHERE id = ?", id)
-	if err != nil {
-		return err
-	}
-	deleted, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if deleted == 0 {
-		return errNotFound
-	}
-	return tx.Commit()
-}
-
 func (s *Service) listVideos(ctx context.Context, id int64) ([]Video, error) {
 	if _, err := readSource(ctx, s.db, id); err != nil {
 		return nil, err
@@ -466,11 +497,13 @@ func readVideos(ctx context.Context, db videosReader, id int64, videoID string) 
 	)
 	SELECT e.video_id, coalesce(nullif(sv.title, ''), sf.title, ''), coalesce(sv.channel, ''),
 		coalesce(sv.thumbnail_url, ''), coalesce(sv.air_date, ''), coalesce(sv.duration, 0),
-		a.video_id IS NOT NULL, coalesce(sv.date_approximate, 0),
-		coalesce(sf.path, ''), coalesce(sf.size, 0), coalesce(sf.air_date, ''), coalesce(sf.season_year, 0)
+		a.video_id IS NOT NULL, coalesce(sv.date_approximate, 0), coalesce(sv.youtube_index, 0), coalesce(sv.publication_time, 0),
+		coalesce(sf.path, ''), coalesce(sf.size, 0), coalesce(sf.air_date, ''), coalesce(sf.season_year, 0), m.tags
 	FROM episode_ids e
 	LEFT JOIN source_videos sv ON sv.source_id = ?1 AND sv.video_id = e.video_id
 	LEFT JOIN source_files sf ON sf.source_id = ?1 AND sf.video_id = e.video_id
+	LEFT JOIN source_media_info m ON m.source_id = sf.source_id AND m.path = sf.path AND m.size = sf.size
+		AND (sf.identity = '' OR m.identity = sf.identity) AND (sf.modified_at = '' OR m.modified_at = sf.modified_at)
 	LEFT JOIN archive a ON a.video_id = e.video_id
 	ORDER BY sv.position IS NULL, sv.position, e.video_id, sf.path`, id, videoID)
 	if err != nil {
@@ -483,8 +516,9 @@ func readVideos(ctx context.Context, db videosReader, id int64, videoID string) 
 		var file LocalFile
 		var localDate string
 		var localYear int
+		var tags sql.NullString
 		if err := rows.Scan(&video.ID, &video.Title, &video.Channel, &video.ThumbnailURL, &video.AirDate, &video.Duration,
-			&video.Archived, &video.DateApproximate, &file.Path, &file.Size, &localDate, &localYear); err != nil {
+			&video.Archived, &video.DateApproximate, &video.YouTubeIndex, &video.PublishedTimestamp, &file.Path, &file.Size, &localDate, &localYear, &tags); err != nil {
 			return nil, err
 		}
 		if len(videos) == 0 || videos[len(videos)-1].ID != video.ID {
@@ -498,6 +532,9 @@ func readVideos(ctx context.Context, db videosReader, id int64, videoID string) 
 		current := &videos[len(videos)-1]
 		if file.Path == "" {
 			continue
+		}
+		if tags.Valid {
+			file.MediaInfo = json.RawMessage(tags.String)
 		}
 		current.LocalFiles = append(current.LocalFiles, file)
 		if current.SeasonYear == 0 {

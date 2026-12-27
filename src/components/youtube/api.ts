@@ -1,4 +1,5 @@
 import { qwbFetch } from '@/api/qwbFetch'
+import type { MediaInfoTags } from '@/types/media-info'
 import { useEffect, useRef, useState } from 'react'
 
 export interface YouTubeStatus {
@@ -8,6 +9,7 @@ export interface YouTubeStatus {
 	storageAvailable: boolean
 	downloadAvailable: boolean
 	automaticDownloadAvailable: boolean
+	mediaInfoAvailable?: boolean
 }
 
 export interface YouTubeTVDBMatch {
@@ -63,7 +65,7 @@ export interface YouTubeVideo {
 	dateApproximate?: boolean
 	seasonYear?: number
 	duration?: number
-	localFiles?: Array<{ path: string; size: number }>
+	localFiles?: Array<{ path: string; size: number; mediaInfo?: MediaInfoTags }>
 }
 
 export interface YouTubeRefreshJob {
@@ -77,6 +79,13 @@ export interface YouTubeRefreshJob {
 	current?: string
 	error?: string
 	finishedAt?: string
+}
+
+export interface YouTubeMediaInfoScanJob extends YouTubeRefreshJob {
+	sourceId: number
+	season?: number
+	analyzed: number
+	skipped: number
 }
 
 export interface YouTubeDownloadJob {

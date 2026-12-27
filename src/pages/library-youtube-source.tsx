@@ -18,6 +18,7 @@ import {
 } from '@/components/youtube/api'
 import { YouTubeRefreshProgress, useYouTubeRefresh } from '@/components/youtube/useYouTubeRefresh'
 import { type YouTubeVerification, useYouTubeVerification, verificationRunning } from '@/components/youtube/useYouTubeVerification'
+import { YouTubeMediaInfoScanButton, useYouTubeMediaInfoScan } from '@/components/youtube/youtube-media-info-scan'
 import { Button, Chip, Dropdown, DropdownItem, DropdownMenu, DropdownTrigger, Link, Progress, Spinner } from '@heroui/react'
 import {
 	IconBrandYoutube,
@@ -197,6 +198,7 @@ function YouTubeSourceActions({
 	busy,
 	onVerify,
 	onScan,
+	mediaInfoScanButton,
 	onAction,
 }: {
 	source: YouTubeSource
@@ -208,6 +210,7 @@ function YouTubeSourceActions({
 	busy: boolean
 	onVerify: () => void
 	onScan: () => void
+	mediaInfoScanButton?: ReactNode
 	onAction: (key: Key) => void
 }) {
 	const verifying = verificationRunning(job)
@@ -238,6 +241,7 @@ function YouTubeSourceActions({
 					Scan folder
 				</Button>
 			)}
+			{mediaInfoScanButton}
 			<Dropdown placement="bottom-start">
 				<DropdownTrigger>
 					<Button
@@ -419,6 +423,8 @@ function SourceContent({ id }: { id: number }) {
 	const verification = useYouTubeVerification(reload)
 	const scanPath = `${path}/scan`
 	const scan = useYouTubeRefresh(reload, status?.storageAvailable && data?.source.localFolder ? scanPath : undefined)
+	const mediaInfoAvailable = status?.mediaInfoAvailable === true
+	const mediaInfoScan = useYouTubeMediaInfoScan(id, mediaInfoAvailable && Boolean(data?.source.localFolder), reload)
 	const job = verification.jobs.get(id)
 	const loadError = statusError ?? error
 	const automaticAvailable = status?.automaticDownloadAvailable === true
@@ -438,6 +444,7 @@ function SourceContent({ id }: { id: number }) {
 	}
 
 	const { source, videos } = data
+	const hasLocalFiles = videos.some(({ localFiles }) => localFiles && localFiles.length > 0)
 
 	function handleSaved(updated: YouTubeSource) {
 		setSource(updated)
@@ -486,6 +493,15 @@ function SourceContent({ id }: { id: number }) {
 						busy={action.pending}
 						onVerify={() => verification.verify(id)}
 						onScan={() => scan.start(scanPath)}
+						mediaInfoScanButton={
+							mediaInfoAvailable && source.localFolder && hasLocalFiles ? (
+								<YouTubeMediaInfoScanButton
+									scope={youTubeSourceName(source)}
+									disabled={mediaInfoScan.running}
+									onScan={() => mediaInfoScan.start()}
+								/>
+							) : undefined
+						}
 						onAction={handleAction}
 					/>
 				}
@@ -502,13 +518,19 @@ function SourceContent({ id }: { id: number }) {
 				}
 			/>
 			<YouTubeRefreshProgress job={scan.job} />
+			<MediaError message={mediaInfoScan.error} />
 			<YouTubeEpisodeSeasons
 				key={source.localFolder ?? ''}
 				source={source}
 				videos={videos}
+				storageAvailable={status?.storageAvailable === true}
 				downloadAvailable={status?.downloadAvailable === true}
+				mediaInfoAvailable={mediaInfoAvailable}
+				mediaInfoScanRunning={mediaInfoScan.running}
+				mediaInfoScanJob={mediaInfoScan.job}
+				onScanSeasonMediaInfo={mediaInfoScan.start}
 				watchAutomatic={watchAutomatic}
-				onDownloaded={reload}
+				onFilesChanged={reload}
 			/>
 			<YouTubeSourceModal
 				dialog={dialog}

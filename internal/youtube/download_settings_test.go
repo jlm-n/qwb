@@ -126,7 +126,7 @@ func TestV5MigrationAddsDownloadSettingsWithoutChangingSource(t *testing.T) {
 	}
 	defer s.Close()
 	var version, pending int
-	if err := s.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 6 {
+	if err := s.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 8 {
 		t.Fatalf("expected version 6, got %d: %v", version, err)
 	}
 	if err := s.db.QueryRow("SELECT count(*) FROM automatic_pending").Scan(&pending); err != nil || pending != 1 {

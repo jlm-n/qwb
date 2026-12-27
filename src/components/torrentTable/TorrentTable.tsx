@@ -12,7 +12,7 @@ import {
 	Spinner,
 } from '@heroui/react'
 import { IconChevronDown } from '@tabler/icons-react'
-import type { FocusEvent, MouseEvent, RefObject } from 'react'
+import { type CSSProperties, type FocusEvent, type MouseEvent, type RefObject, useMemo } from 'react'
 import { Cell, Column, ResizableTableContainer, Row, Table, TableBody, TableHeader, TableLayout, Virtualizer } from 'react-aria-components'
 import type { TorrentNameGroup } from './cells/TorrentNameCell.tsx'
 import { renderCell } from './cells/renderCells.tsx'
@@ -28,6 +28,7 @@ export interface TorrentTableItem {
 interface VirtualizedTorrentTableProps {
 	columns: ColumnOption[]
 	items: TorrentTableItem[]
+	rowHeight: number
 	viewportRef: RefObject<HTMLDivElement>
 	selectedKeys: Selection
 	sortDescriptor: SortDescriptor
@@ -42,7 +43,7 @@ interface TorrentTableProps extends VirtualizedTorrentTableProps {
 	isLoading: boolean
 }
 
-const layoutOptions = { rowHeight: 40, headingHeight: 40 }
+const headingHeight = 40
 const compactColumn = 'w-px whitespace-nowrap'
 // React Aria forwards this option to React Stately to retain an updated Shift-selection anchor.
 const selectionOptions = { selectionMode: 'multiple', selectionBehavior: 'replace', allowDuplicateSelectionEvents: true } as const
@@ -77,13 +78,20 @@ export function TorrentTable({ virtualized, tableRef, isLoading, ...props }: Tor
 	if (virtualized && props.items.length > 0) {
 		return <VirtualizedTorrentTable {...props} />
 	}
-	const { columns, items, selectedKeys, sortDescriptor, onSelectionChange, onSortChange, onTorrentContextMenu } = props
+	const { columns, items, rowHeight, selectedKeys, sortDescriptor, onSelectionChange, onSortChange, onTorrentContextMenu } = props
 	return (
 		<HeroTable
 			isHeaderSticky={true}
 			ref={tableRef}
 			aria-label="Torrent list"
-			classNames={{ base: 'min-h-0 min-w-0 flex-1', wrapper: 'min-h-0 min-w-0 flex-1 rounded-none', th: 'px-2', td: 'px-2' }}
+			style={{ '--torrent-row-height': `${rowHeight}px` } as CSSProperties}
+			classNames={{
+				base: 'min-h-0 min-w-0 flex-1',
+				wrapper: 'min-h-0 min-w-0 flex-1 rounded-none',
+				th: 'px-2',
+				tr: 'h-[var(--torrent-row-height)]',
+				td: 'px-2 py-0',
+			}}
 			isStriped={true}
 			color="primary"
 			{...selectionOptions}
@@ -132,6 +140,7 @@ export function TorrentTable({ virtualized, tableRef, isLoading, ...props }: Tor
 function VirtualizedTorrentTable({
 	columns,
 	items,
+	rowHeight,
 	viewportRef,
 	selectedKeys,
 	sortDescriptor,
@@ -139,6 +148,7 @@ function VirtualizedTorrentTable({
 	onSortChange,
 	onTorrentContextMenu,
 }: VirtualizedTorrentTableProps) {
+	const layoutOptions = useMemo(() => ({ rowHeight, headingHeight }), [rowHeight])
 	const rowHeader = columns.find(({ uid }) => uid === 'name')?.uid ?? columns[0]?.uid
 	function onFocusCapture(event: FocusEvent<HTMLElement>) {
 		const viewport = viewportRef.current
@@ -148,7 +158,7 @@ function VirtualizedTorrentTable({
 		}
 		// A focused item can be mounted outside the viewport after a keyboard jump.
 		const bounds = viewport.getBoundingClientRect()
-		const visibleTop = bounds.top + layoutOptions.headingHeight
+		const visibleTop = bounds.top + headingHeight
 		const rowBounds = row.getBoundingClientRect()
 		if (rowBounds.top < visibleTop) {
 			viewport.scrollTop += rowBounds.top - visibleTop

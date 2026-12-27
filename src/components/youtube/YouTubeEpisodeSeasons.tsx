@@ -1,4 +1,6 @@
 import { SearchInput } from '@/components/layout/SearchInput'
+import { MediaFileTags } from '@/components/library/MediaFileTags'
+import { MediaInfoButton } from '@/components/library/MediaInfoButton'
 import { type MediaColumn, MediaTable, compileMediaSearch, filterMediaRows } from '@/components/library/MediaTable'
 import { TableDisclosureButton } from '@/components/library/TableDisclosureButton'
 import { formatAirDate } from '@/components/library/mediaDates'
@@ -6,12 +8,14 @@ import { CompactStatusIcon } from '@/components/library/mediaStatus'
 import { durationToString } from '@/components/torrentDetails/durationToString'
 import { useLibraryTablePreference } from '@/hooks/useLibraryTablePreference'
 import { Button, Link, Progress } from '@heroui/react'
-import { IconArchive, IconCircleMinus, IconDownload, IconFileCheck } from '@tabler/icons-react'
+import { IconArchive, IconCircleMinus, IconDownload, IconFileCheck, IconTrash } from '@tabler/icons-react'
 import prettyBytes from 'pretty-bytes'
 import { useId, useMemo, useState } from 'react'
+import { YouTubeFileDeleteDialog } from './YouTubeFileDeleteDialog.tsx'
 import { YouTubeThumbnail } from './YouTubeThumbnail.tsx'
-import type { YouTubeSource, YouTubeVideo } from './api.ts'
+import type { YouTubeMediaInfoScanJob, YouTubeSource, YouTubeVideo } from './api.ts'
 import { type DownloadState, downloadRunning, useYouTubeDownloads } from './useYouTubeDownloads.ts'
+import { YouTubeMediaInfoScanButton, YouTubeMediaInfoScanProgress } from './youtube-media-info-scan.tsx'
 
 const episodeColumns: MediaColumn<YouTubeVideo>[] = [
 	{
@@ -113,11 +117,13 @@ function DownloadCell({
 	job,
 	onDownload,
 	disabledReason,
+	redownload,
 }: {
 	title: string
 	job?: DownloadState
 	onDownload: () => void
 	disabledReason?: string
+	redownload: boolean
 }) {
 	if (job && downloadRunning(job)) {
 		const phase = job.status === 'running' ? downloadPhases[job.phase ?? 'download'] : 'Queued'
@@ -134,21 +140,24 @@ function DownloadCell({
 			</div>
 		)
 	}
-	if (job?.status === 'succeeded' && !job.skipped) {
-		return <CompactStatusIcon icon={IconFileCheck} label="Downloaded" color="success" />
-	}
+	const action = redownload ? 'Re-download' : 'Download'
 	return (
 		<div className="flex min-w-0 flex-col items-start gap-1" title={disabledReason}>
-			<Button
-				size="sm"
-				variant="flat"
-				startContent={<IconDownload size={15} aria-hidden={true} />}
-				aria-label={`Download ${title}`}
-				isDisabled={Boolean(disabledReason)}
-				onPress={onDownload}
-			>
-				{job?.status === 'failed' ? 'Retry download' : 'Download'}
-			</Button>
+			<div className="flex items-center gap-1">
+				{!redownload && job?.status === 'succeeded' && !job.skipped && (
+					<CompactStatusIcon icon={IconFileCheck} label="Downloaded" color="success" />
+				)}
+				<Button
+					size="sm"
+					variant="flat"
+					startContent={<IconDownload size={15} aria-hidden={true} />}
+					aria-label={`${action} ${title}`}
+					isDisabled={Boolean(disabledReason)}
+					onPress={onDownload}
+				>
+					{job?.status === 'failed' ? 'Retry download' : action}
+				</Button>
+			</div>
 			{job?.error && (
 				<output className="max-w-full text-tiny text-danger [overflow-wrap:anywhere] lg:max-w-52" title={job.error}>
 					{job.error}
@@ -158,13 +167,55 @@ function DownloadCell({
 	)
 }
 
-function LocalFileDetails({ listId, files }: { listId: string; files: NonNullable<YouTubeVideo['localFiles']> }) {
+function LocalFileDetails({
+	listId,
+	files,
+	sourceId,
+	mediaInfoAvailable,
+	onFilesChanged,
+	onDelete,
+	deleteDisabled,
+}: {
+	listId: string
+	files: NonNullable<YouTubeVideo['localFiles']>
+	sourceId: number
+	mediaInfoAvailable: boolean
+	onFilesChanged: () => void
+	onDelete?: (path: string) => void
+	deleteDisabled: boolean
+}) {
 	return (
 		<ul id={listId} className="space-y-1 px-2 py-2 text-small sm:px-4" aria-label="Episode files">
-			{files.map(({ path, size }) => (
-				<li key={path} className="flex flex-wrap justify-between gap-x-3 gap-y-1 text-default-600">
-					<span className="min-w-0 [overflow-wrap:anywhere]">{path}</span>
-					<span className="shrink-0 whitespace-nowrap tabular-nums">{prettyBytes(size)}</span>
+			{files.map(({ path, size, mediaInfo }) => (
+				<li key={path} className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 text-default-600">
+					<div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+						<span>{path}</span>
+						<MediaFileTags tags={mediaInfo} />
+					</div>
+					<div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
+						<span className="tabular-nums">{prettyBytes(size)}</span>
+						{mediaInfoAvailable && (
+							<MediaInfoButton
+								target={{ kind: 'youtube', sourceId, path }}
+								fileName={path.slice(path.lastIndexOf('/') + 1)}
+								onSaved={onFilesChanged}
+							/>
+						)}
+						{onDelete && (
+							<Button
+								size="sm"
+								variant="light"
+								color="danger"
+								isIconOnly={true}
+								isDisabled={deleteDisabled}
+								title="Delete file"
+								aria-label={`Delete ${path}`}
+								onPress={() => onDelete(path)}
+							>
+								<IconTrash size={16} aria-hidden={true} />
+							</Button>
+						)}
+					</div>
 				</li>
 			))}
 		</ul>
@@ -191,15 +242,25 @@ function useLocalFileDisclosure() {
 export function YouTubeEpisodeSeasons({
 	source,
 	videos,
+	storageAvailable,
 	downloadAvailable,
+	mediaInfoAvailable,
+	mediaInfoScanRunning,
+	mediaInfoScanJob,
+	onScanSeasonMediaInfo,
 	watchAutomatic,
-	onDownloaded,
+	onFilesChanged,
 }: {
 	source: YouTubeSource
 	videos: YouTubeVideo[]
+	storageAvailable: boolean
 	downloadAvailable: boolean
+	mediaInfoAvailable: boolean
+	mediaInfoScanRunning: boolean
+	mediaInfoScanJob?: YouTubeMediaInfoScanJob
+	onScanSeasonMediaInfo: (season: number) => void
 	watchAutomatic: boolean
-	onDownloaded: () => void
+	onFilesChanged: () => void
 }) {
 	const [search, setSearch] = useLibraryTablePreference(
 		`youtube-episodes-${source.id}`,
@@ -209,12 +270,18 @@ export function YouTubeEpisodeSeasons({
 	)
 	const { matches, error } = useMemo(() => compileMediaSearch(search), [search])
 	const seasons = useMemo(() => groupBySeason(filterMediaRows(videos, matches, episodeSearchFields)), [videos, matches])
+	const seasonsWithFiles = useMemo(
+		() => new Set(videos.filter(({ localFiles }) => localFiles && localFiles.length > 0).map(episodeYear)),
+		[videos]
+	)
+	const scanSeasonVisible = seasons.some(([year]) => year === mediaInfoScanJob?.season)
 	const { expanded, toggle, rowListId } = useLocalFileDisclosure()
-	const { download, jobs } = useYouTubeDownloads(
+	const [fileToDelete, setFileToDelete] = useState<{ path: string; videoId: string }>()
+	const { clearFinishedDownload, download, jobs } = useYouTubeDownloads(
 		source.id,
 		downloadAvailable && Boolean(source.localFolder),
 		watchAutomatic,
-		onDownloaded
+		onFilesChanged
 	)
 	const downloadDisabled = downloadAvailable
 		? source.localFolder
@@ -231,22 +298,29 @@ export function YouTubeEpisodeSeasons({
 			cell: (video) => {
 				const job = jobs.get(video.id)
 				const count = video.localFiles?.length ?? 0
-				if (count > 0) {
-					return (
-						<div className="flex items-center gap-1">
-							<CompactStatusIcon icon={IconFileCheck} label="On disk" color="success" />
-							<TableDisclosureButton
-								expanded={expanded.has(video.id)}
-								controls={expanded.has(video.id) ? rowListId(video.id) : undefined}
-								label={`Local files for ${video.title}`}
-								caption={count === 1 ? '1 file' : `${count} files`}
-								onToggle={() => toggle(video.id)}
-							/>
-						</div>
-					)
-				}
+				const redownload = count > 0
 				return (
-					<DownloadCell title={video.title} job={job} disabledReason={downloadDisabled} onDownload={() => download(video.id)} />
+					<div className="flex flex-wrap items-start gap-1">
+						{redownload && (
+							<div className="flex items-center gap-1">
+								<CompactStatusIcon icon={IconFileCheck} label="On disk" color="success" />
+								<TableDisclosureButton
+									expanded={expanded.has(video.id)}
+									controls={expanded.has(video.id) ? rowListId(video.id) : undefined}
+									label={`Local files for ${video.title}`}
+									caption={count === 1 ? '1 file' : `${count} files`}
+									onToggle={() => toggle(video.id)}
+								/>
+							</div>
+						)}
+						<DownloadCell
+							title={video.title}
+							job={job}
+							disabledReason={downloadDisabled}
+							redownload={redownload}
+							onDownload={() => download(video.id, redownload)}
+						/>
+					</div>
 				)
 			},
 		},
@@ -258,12 +332,23 @@ export function YouTubeEpisodeSeasons({
 				Episodes
 			</h2>
 			<SearchInput label="Search YouTube episodes" placeholder="Filter episodes" value={search} onChange={setSearch} error={error} />
+			{!scanSeasonVisible && <YouTubeMediaInfoScanProgress job={mediaInfoScanJob} />}
 			{!error && seasons.length === 0 && <p className="text-small text-default-600">{emptySeasonMessage(source, videos.length)}</p>}
 			{seasons.map(([year, episodes]) => {
 				const season = year ? `Season ${year}` : 'Undated'
 				return (
 					<section className="min-w-0 space-y-2" key={year} aria-label={season}>
-						<h3 className="font-semibold">{season}</h3>
+						<div className="flex flex-wrap items-center justify-between gap-2">
+							<h3 className="font-semibold">{season}</h3>
+							{mediaInfoAvailable && source.localFolder && seasonsWithFiles.has(year) && (
+								<YouTubeMediaInfoScanButton
+									scope={season}
+									disabled={mediaInfoScanRunning}
+									onScan={() => onScanSeasonMediaInfo(year)}
+								/>
+							)}
+						</div>
+						{mediaInfoScanJob?.season === year && <YouTubeMediaInfoScanProgress job={mediaInfoScanJob} />}
 						<MediaTable<YouTubeVideo>
 							tableId={`youtube-episodes-${source.id}-${year}`}
 							label={season}
@@ -277,13 +362,37 @@ export function YouTubeEpisodeSeasons({
 							emptyContent="No episodes found."
 							renderRowDetails={(video) =>
 								expanded.has(video.id) && video.localFiles && video.localFiles.length > 0 ? (
-									<LocalFileDetails listId={rowListId(video.id)} files={video.localFiles} />
+									<LocalFileDetails
+										listId={rowListId(video.id)}
+										files={video.localFiles}
+										sourceId={source.id}
+										mediaInfoAvailable={mediaInfoAvailable}
+										onFilesChanged={onFilesChanged}
+										onDelete={
+											storageAvailable && source.localFolder
+												? (path) => setFileToDelete({ path, videoId: video.id })
+												: undefined
+										}
+										deleteDisabled={downloadRunning(jobs.get(video.id))}
+									/>
 								) : null
 							}
 						/>
 					</section>
 				)
 			})}
+			{fileToDelete && (
+				<YouTubeFileDeleteDialog
+					sourceId={source.id}
+					path={fileToDelete.path}
+					onClose={() => setFileToDelete(undefined)}
+					onDeleted={() => {
+						clearFinishedDownload(fileToDelete.videoId)
+						setFileToDelete(undefined)
+						onFilesChanged()
+					}}
+				/>
+			)}
 		</section>
 	)
 }

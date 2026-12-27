@@ -3,7 +3,7 @@ import { Progress } from '@heroui/react'
 import { useEffect, useRef, useState } from 'react'
 import { type YouTubeRefreshJob, requestYouTube } from './api.ts'
 
-function pending(job?: YouTubeRefreshJob) {
+export function youTubeJobPending(job?: YouTubeRefreshJob) {
 	return job?.status === 'queued' || job?.status === 'running'
 }
 
@@ -19,21 +19,34 @@ function pollDelay(signal: AbortSignal) {
 	})
 }
 
-async function poll(initial: YouTubeRefreshJob, signal: AbortSignal, update: (job: YouTubeRefreshJob) => void) {
+async function poll<Job extends YouTubeRefreshJob>(
+	initial: Job,
+	signal: AbortSignal,
+	update: (job: Job) => void,
+	statusPath: (job: Job) => string
+) {
 	let job = initial
 	while (!signal.aborted) {
 		update(job)
-		if (!pending(job)) {
+		if (!youTubeJobPending(job)) {
 			return
 		}
 		await pollDelay(signal)
 		signal.throwIfAborted()
-		job = await requestYouTube<YouTubeRefreshJob>(`refresh-jobs/${job.id}`, 'GET', signal)
+		const next = await requestYouTube<Job | undefined>(statusPath(job), 'GET', signal)
+		if (!next) {
+			throw new Error('YouTube job progress is unavailable.')
+		}
+		job = next
 	}
 }
 
-export function useYouTubeRefresh(onFinished: () => void, resumePath?: string) {
-	const [job, setJob] = useState<YouTubeRefreshJob>()
+export function useYouTubeRefresh<Job extends YouTubeRefreshJob = YouTubeRefreshJob>(
+	onFinished: () => void,
+	resumePath?: string,
+	statusPath: (job: Job, path: string) => string = (job) => `refresh-jobs/${job.id}`
+) {
+	const [job, setJob] = useState<Job>()
 	const [starting, setStarting] = useState(false)
 	const [error, setError] = useState<string>()
 	const request = useRef<AbortController>()
@@ -44,16 +57,16 @@ export function useYouTubeRefresh(onFinished: () => void, resumePath?: string) {
 		completed.current = onFinished
 	}, [onFinished])
 
-	async function observe(controller: AbortController, path: string, method: 'GET' | 'POST') {
+	async function observe(controller: AbortController, path: string, method: 'GET' | 'POST', body?: object) {
 		const { signal } = controller
 		try {
-			if (await watch(path, method, signal)) {
+			if (await watch(path, method, signal, body)) {
 				completed.current()
 			}
 		} catch (cause) {
 			if (!signal.aborted) {
 				setError(cause instanceof Error ? cause.message : 'Could not refresh YouTube.')
-				setJob((current) => (pending(current) ? undefined : current))
+				setJob((current) => (youTubeJobPending(current) ? undefined : current))
 			}
 		} finally {
 			if (request.current === controller) {
@@ -64,14 +77,14 @@ export function useYouTubeRefresh(onFinished: () => void, resumePath?: string) {
 		}
 	}
 
-	async function watch(path: string, method: 'GET' | 'POST', signal: AbortSignal) {
-		const initial = await requestYouTube<YouTubeRefreshJob | undefined>(path, method, signal)
+	async function watch(path: string, method: 'GET' | 'POST', signal: AbortSignal, body?: object) {
+		const initial = await requestYouTube<Job | undefined>(path, method, signal, body)
 		if (signal.aborted || !initial) {
 			return false
 		}
 		setStarting(false)
-		await poll(initial, signal, setJob)
-		return !signal.aborted && (method === 'POST' || pending(initial))
+		await poll(initial, signal, setJob, (job) => statusPath(job, path))
+		return !signal.aborted && (method === 'POST' || youTubeJobPending(initial))
 	}
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: The observer uses stable refs and only the resume path restarts it.
@@ -89,8 +102,8 @@ export function useYouTubeRefresh(onFinished: () => void, resumePath?: string) {
 		}
 	}, [resumePath])
 
-	function start(path: string) {
-		if (submitting.current || pending(job)) {
+	function start(path: string, body?: object) {
+		if (submitting.current || youTubeJobPending(job)) {
 			return
 		}
 		request.current?.abort()
@@ -100,10 +113,10 @@ export function useYouTubeRefresh(onFinished: () => void, resumePath?: string) {
 		setError(undefined)
 		setJob(undefined)
 		setStarting(true)
-		observe(controller, path, 'POST')
+		observe(controller, path, 'POST', body)
 	}
 
-	return { job, error, running: starting || pending(job), start }
+	return { job, error, running: starting || youTubeJobPending(job), start }
 }
 
 export function YouTubeRefreshProgress({ job }: { job?: YouTubeRefreshJob }) {
@@ -112,7 +125,7 @@ export function YouTubeRefreshProgress({ job }: { job?: YouTubeRefreshJob }) {
 	}
 	const label = job.sourceId ? 'Scanning YouTube folder' : 'Refreshing YouTube'
 	const count = `${job.completed.toLocaleString()} / ${job.total.toLocaleString()} ${job.total === 1 ? 'source' : 'sources'}`
-	if (pending(job)) {
+	if (youTubeJobPending(job)) {
 		return (
 			<div className="min-w-0 shrink-0 space-y-1">
 				<Progress

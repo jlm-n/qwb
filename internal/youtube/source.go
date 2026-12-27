@@ -80,17 +80,19 @@ type sourceInput struct {
 }
 
 type Video struct {
-	ID              string      `json:"id"`
-	Title           string      `json:"title"`
-	Channel         string      `json:"channel,omitempty"`
-	URL             string      `json:"url"`
-	ThumbnailURL    string      `json:"thumbnailUrl,omitempty"`
-	AirDate         string      `json:"airDate,omitempty"`
-	Duration        int         `json:"duration,omitempty"`
-	Archived        bool        `json:"archived"`
-	DateApproximate bool        `json:"dateApproximate,omitempty"`
-	SeasonYear      int         `json:"seasonYear,omitempty"`
-	LocalFiles      []LocalFile `json:"localFiles,omitempty"`
+	ID                 string      `json:"id"`
+	Title              string      `json:"title"`
+	Channel            string      `json:"channel,omitempty"`
+	URL                string      `json:"url"`
+	ThumbnailURL       string      `json:"thumbnailUrl,omitempty"`
+	AirDate            string      `json:"airDate,omitempty"`
+	Duration           int         `json:"duration,omitempty"`
+	Archived           bool        `json:"archived"`
+	DateApproximate    bool        `json:"dateApproximate,omitempty"`
+	SeasonYear         int         `json:"seasonYear,omitempty"`
+	LocalFiles         []LocalFile `json:"localFiles,omitempty"`
+	YouTubeIndex       int         `json:"-"`
+	PublishedTimestamp int64       `json:"-"`
 }
 
 func normalizeSource(raw string) (canonical, kind string, err error) {
