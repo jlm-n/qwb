@@ -5,6 +5,7 @@ import { HashRouter } from 'react-router-dom'
 import App from './App.tsx'
 import { Provider } from './provider.tsx'
 import '@/styles/globals.css'
+import '@/styles/glass.css'
 
 const rootElement = document.getElementById('root')
 if (!rootElement) {

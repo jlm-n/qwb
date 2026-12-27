@@ -292,7 +292,7 @@ export function GlobalSearch() {
 				aria-activedescendant={open ? activeId : undefined}
 				autoComplete="off"
 				classNames={{
-					inputWrapper: 'h-10 border border-divider px-2.5 shadow-none focus-within:border-primary',
+					inputWrapper: 'qwb-glass-control h-10 px-2.5',
 					input: 'text-base text-foreground placeholder:text-default-600 sm:text-small',
 				}}
 				startContent={<IconSearch aria-hidden={true} className="size-4 shrink-0 text-default-600" />}
@@ -333,7 +333,7 @@ export function GlobalSearch() {
 				onKeyDown={onKeyDown}
 			/>
 			{open && (
-				<div className="absolute inset-x-3 top-full z-50 mt-1 flex max-h-[min(60dvh,32rem)] flex-col overflow-hidden rounded-medium border border-divider bg-content1 shadow-medium sm:left-0 sm:right-auto sm:w-full sm:max-w-2xl">
+				<div className="qwb-glass-menu absolute inset-x-3 top-full z-50 mt-1 flex max-h-[min(60dvh,32rem)] flex-col overflow-hidden sm:left-0 sm:right-auto sm:w-full sm:max-w-2xl">
 					<SearchResults groups={groups} paths={paths} listId={listId} activeId={activeId} pending={pending} onSelect={goTo} />
 					<SearchFeedback query={query} state={state} count={paths.length} />
 				</div>

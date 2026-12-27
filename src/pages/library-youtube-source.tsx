@@ -1,3 +1,4 @@
+import { MediaArtworkHeader } from '@/components/library/MediaArtworkHeader'
 import { MediaPoster } from '@/components/library/MediaPoster'
 import { MediaError } from '@/components/library/mediaStatus'
 import { YouTubeDownloadSettingsDialog } from '@/components/youtube/YouTubeDownloadSettingsDialog'
@@ -129,7 +130,10 @@ function YouTubeSourceHeader({
 	const title = youTubeSourceName(source)
 	const match = source.tvdbMatch
 	return (
-		<header className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 rounded-large border border-divider bg-content1 p-3 sm:gap-x-5 sm:gap-y-2 sm:p-5">
+		<MediaArtworkHeader
+			poster={match?.posterUrl || source.thumbnailUrl}
+			className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 p-3 sm:gap-x-5 sm:gap-y-2 sm:p-5"
+		>
 			<div className="sm:row-span-2">
 				{match?.posterUrl ? (
 					<MediaPoster
@@ -184,7 +188,7 @@ function YouTubeSourceHeader({
 			<section className="col-span-full flex flex-wrap items-center gap-2 sm:col-start-2" aria-label="YouTube source actions">
 				{actions}
 			</section>
-		</header>
+		</MediaArtworkHeader>
 	)
 }
 
@@ -222,7 +226,7 @@ function YouTubeSourceActions({
 			<Button
 				size="sm"
 				variant="flat"
-				className="max-sm:min-h-11"
+				className="qwb-media-accent max-sm:min-h-11"
 				startContent={<IconRefresh size={16} aria-hidden={true} />}
 				isDisabled={!canVerify || disabled}
 				onPress={onVerify}
@@ -242,12 +246,12 @@ function YouTubeSourceActions({
 				</Button>
 			)}
 			{mediaInfoScanButton}
-			<Dropdown placement="bottom-start">
+			<Dropdown placement="bottom-start" classNames={{ content: 'qwb-glass-menu' }}>
 				<DropdownTrigger>
 					<Button
 						size="sm"
 						variant="flat"
-						className="max-sm:min-h-11"
+						className="qwb-glass-control max-sm:min-h-11"
 						endContent={<IconChevronDown size={16} aria-hidden={true} />}
 						isDisabled={disabled}
 					>

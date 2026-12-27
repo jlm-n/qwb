@@ -765,12 +765,12 @@ function TitleActionsMenu({ actions, menuLabel }: { actions: TitleAction[]; menu
 	const pending = actions.some((action) => action.pending)
 
 	return (
-		<Dropdown placement="bottom-start">
+		<Dropdown placement="bottom-start" classNames={{ content: 'qwb-glass-menu' }}>
 			<DropdownTrigger>
 				<Button
 					size="sm"
 					variant="flat"
-					className="max-sm:min-h-11"
+					className="qwb-glass-control max-sm:min-h-11"
 					aria-busy={pending}
 					endContent={pending ? <Spinner size="sm" aria-hidden={true} /> : <IconChevronDown aria-hidden={true} size={16} />}
 				>
@@ -895,7 +895,7 @@ function MediaTitleActions(props: MediaTitleActionProps) {
 							: { kind: 'movie', tmdbId: title.metadata.id, movieKey: title.key }
 					}
 					label={title.title}
-					className="max-sm:min-h-11"
+					className="qwb-media-accent max-sm:min-h-11"
 				/>
 			)}
 			<TitleActionsMenu actions={actions} menuLabel={`${kindLabel} actions`} />

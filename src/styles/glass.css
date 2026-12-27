@@ -1,0 +1,142 @@
+:root {
+	--qwb-glass-rim: rgb(66 45 100 / 16%);
+	--qwb-glass-reflection: linear-gradient(155deg, rgb(255 255 255 / 68%), transparent 58%);
+	--qwb-glass-shadow: inset 0 1px 0 rgb(255 255 255 / 80%), 0 3px 12px rgb(52 32 82 / 10%);
+	--qwb-glass-alpha: 83%;
+	--qwb-glass-menu-alpha: 96%;
+	--qwb-glass-filter: blur(20px) saturate(1.35);
+}
+
+.dark {
+	--qwb-glass-rim: rgb(255 255 255 / 24%);
+	--qwb-glass-reflection: linear-gradient(155deg, rgb(255 255 255 / 12%), transparent 53%);
+	--qwb-glass-shadow: inset 0 1px 0 rgb(255 255 255 / 10%), 0 3px 12px rgb(0 0 0 / 26%);
+}
+
+.qwb-shell-bar {
+	padding-top: calc(0.5rem + env(safe-area-inset-top, 0px));
+	background: linear-gradient(115deg, hsl(var(--heroui-primary) / 8%), transparent 70%), hsl(var(--heroui-background));
+}
+
+.qwb-glass-control,
+.qwb-glass-menu {
+	background-color: hsl(var(--heroui-content1));
+	border: 1px solid var(--qwb-glass-rim);
+	box-shadow: var(--qwb-glass-shadow);
+}
+
+.qwb-glass-control {
+	background-image: var(--qwb-glass-reflection);
+	border-radius: 999px;
+}
+
+.qwb-glass-control:hover {
+	background-color: hsl(var(--heroui-content2));
+}
+
+.qwb-glass-control:focus-within,
+.qwb-glass-control[aria-expanded="true"] {
+	border-color: hsl(var(--heroui-focus));
+}
+
+.qwb-glass-menu {
+	border-radius: 1.15rem;
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+	.qwb-glass-control,
+	.qwb-glass-menu {
+		-webkit-backdrop-filter: var(--qwb-glass-filter);
+		backdrop-filter: var(--qwb-glass-filter);
+	}
+
+	.qwb-glass-control:not(:hover) {
+		background-color: hsl(var(--heroui-content1) / var(--qwb-glass-alpha));
+	}
+
+	.qwb-glass-menu {
+		background-color: hsl(var(--heroui-content1) / var(--qwb-glass-menu-alpha));
+	}
+}
+
+.qwb-media-header {
+	position: relative;
+	isolation: isolate;
+	border: 1px solid hsl(var(--heroui-divider) / var(--heroui-divider-opacity, 0.15));
+	border-radius: 1.35rem;
+	background: hsl(var(--heroui-content1));
+}
+
+.qwb-media-header[data-media-artwork] {
+	--qwb-media-wash: hsl(var(--qwb-media-hue) 36% 93%);
+	--qwb-media-accent: hsl(var(--qwb-media-hue) 58% 27%);
+	--qwb-media-on-accent: white;
+	background: var(--qwb-media-wash);
+	border-color: hsl(var(--qwb-media-hue) 34% 50% / 25%);
+}
+
+.dark .qwb-media-header[data-media-artwork] {
+	--qwb-media-wash: hsl(var(--qwb-media-hue) 24% 17%);
+	--qwb-media-accent: hsl(var(--qwb-media-hue) 64% 79%);
+	--qwb-media-on-accent: hsl(var(--qwb-media-hue) 34% 13%);
+}
+
+.qwb-media-backdrop {
+	position: absolute;
+	inset: 0;
+	z-index: -1;
+	overflow: hidden;
+	border-radius: inherit;
+	pointer-events: none;
+}
+
+.qwb-media-backdrop img {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+	object-position: 70% 40%;
+	filter: blur(18px) saturate(1.12);
+	transform: scale(1.1);
+	opacity: 0.75;
+}
+
+.qwb-media-backdrop::after {
+	position: absolute;
+	inset: 0;
+	content: "";
+	background: linear-gradient(180deg, transparent, var(--qwb-media-wash)),
+		linear-gradient(82deg, var(--qwb-media-wash) 12%, color-mix(in srgb, var(--qwb-media-wash) 84%, transparent) 80%);
+}
+
+.qwb-media-accent {
+	border-radius: 999px;
+	background: var(--qwb-media-accent, hsl(var(--heroui-primary)));
+	color: var(--qwb-media-on-accent, hsl(var(--heroui-primary-foreground)));
+}
+
+@media (min-width: 640px) {
+	.qwb-media-backdrop img {
+		width: min(58%, 44rem);
+		margin-inline-start: auto;
+	}
+
+	.qwb-media-backdrop::after {
+		background: linear-gradient(180deg, transparent, var(--qwb-media-wash)),
+			linear-gradient(82deg, var(--qwb-media-wash) 33%, color-mix(in srgb, var(--qwb-media-wash) 68%, transparent) 94%);
+	}
+}
+
+/* biome-ignore lint/correctness/noUnknownMediaFeatureName: This media feature is newer than Biome's allowlist. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+	:root,
+	.dark {
+		--qwb-glass-alpha: 100%;
+		--qwb-glass-menu-alpha: 100%;
+		--qwb-glass-reflection: none;
+		--qwb-glass-filter: none;
+	}
+
+	.qwb-media-backdrop {
+		display: none;
+	}
+}

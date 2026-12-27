@@ -5,6 +5,7 @@ import type { MediaTitleDetail, MediaTrackerLink, TvShowHeader } from '@/types/l
 import { Link } from '@heroui/react'
 import prettyBytes from 'pretty-bytes'
 import type { ReactNode } from 'react'
+import { MediaArtworkHeader } from './MediaArtworkHeader.tsx'
 import { MediaPoster } from './MediaPoster.tsx'
 import { LocalFileStatus, MediaTorrentStatusChip } from './mediaStatus.tsx'
 
@@ -43,7 +44,10 @@ export function MediaDetailsHeader({
 	const trackerLinks = title.trackerLinks ?? discoveredTrackerLinks ?? []
 
 	return (
-		<header className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 rounded-large border border-divider bg-content1 p-3 sm:grid-cols-[auto_max-content_minmax(0,1fr)] sm:grid-rows-[auto_auto_auto_1fr] sm:gap-x-5 sm:gap-y-0 sm:p-5">
+		<MediaArtworkHeader
+			poster={poster}
+			className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 p-3 sm:grid-cols-[auto_max-content_minmax(0,1fr)] sm:grid-rows-[auto_auto_auto_1fr] sm:gap-x-5 sm:gap-y-0 sm:p-5"
+		>
 			<div className="sm:col-start-1 sm:row-start-1 sm:row-span-4">
 				<MediaPoster kind={title.kind} size="large" url={poster} alt={`${title.title} poster`} className="max-sm:w-[4.5rem]" />
 			</div>
@@ -93,6 +97,6 @@ export function MediaDetailsHeader({
 			>
 				{actions}
 			</section>
-		</header>
+		</MediaArtworkHeader>
 	)
 }

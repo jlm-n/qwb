@@ -217,7 +217,7 @@ export function LibraryRefreshControls({
 				<Button
 					aria-label="Library refresh"
 					aria-busy={refreshing}
-					className="min-w-0 shrink-0 gap-1.5 px-2.5 sm:px-3"
+					className="qwb-glass-control min-w-0 shrink-0 gap-1.5 px-2.5 sm:px-3"
 					variant="bordered"
 					startContent={<IconRefresh className={clsx('size-4 shrink-0', refreshing && refreshAnimation)} aria-hidden={true} />}
 					endContent={<IconChevronDown className="size-3.5 shrink-0 text-default-600" aria-hidden={true} />}
@@ -225,7 +225,7 @@ export function LibraryRefreshControls({
 					<span className="hidden sm:inline">Refresh</span>
 				</Button>
 			</PopoverTrigger>
-			<PopoverContent aria-label="Library refresh" className="max-w-[calc(100vw-1.5rem)] p-0">
+			<PopoverContent aria-label="Library refresh" className="qwb-glass-menu max-w-[calc(100vw-1.5rem)] p-0">
 				<section
 					aria-label="Library refresh actions"
 					className="w-72 max-w-full max-h-[calc(100dvh-4rem)] divide-y divide-divider overflow-y-auto"

@@ -112,7 +112,7 @@ export function PageNavigation({ groups }: { groups: readonly NavigationGroup[] 
 				aria-label="QWB navigation"
 				aria-expanded={mode !== null}
 				aria-controls={menuId}
-				className="h-10 min-w-0 gap-1 border border-divider bg-content1 px-2 text-foreground hover:bg-default-100 aria-[expanded=true]:border-primary"
+				className="qwb-glass-control h-10 min-w-0 gap-1 px-2 text-foreground"
 				type="button"
 				variant="light"
 				onPress={toggle}
@@ -136,7 +136,7 @@ export function PageNavigation({ groups }: { groups: readonly NavigationGroup[] 
 				hidden={mode === null}
 				className="absolute left-0 top-full z-50 min-w-52 pt-1 text-small"
 			>
-				<div className="max-h-[calc(100dvh-4rem)] divide-y divide-divider overflow-y-auto rounded-medium border border-divider bg-content1 px-1 shadow-medium">
+				<div className="qwb-glass-menu max-h-[calc(100dvh-4rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] divide-y divide-divider overflow-y-auto px-1">
 					{groups.map(({ label, links }, index) => (
 						<section key={label} aria-labelledby={`${menuId}-group-${index}`} className="py-1">
 							<h2 id={`${menuId}-group-${index}`} className="px-3 py-1 text-tiny font-semibold text-default-600">

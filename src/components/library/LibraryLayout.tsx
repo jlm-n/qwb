@@ -75,11 +75,11 @@ function LibraryHeader({
 		{ label: 'QWB', links: [accountSection, aboutSection] },
 	]
 	return (
-		<header className="relative z-30 flex min-w-0 shrink-0 items-center gap-2 border-b border-divider bg-content1 px-3 py-2 text-small">
+		<header className="qwb-shell-bar relative z-30 flex min-w-0 shrink-0 items-center gap-2 border-b border-divider px-3 py-2 text-small">
 			<PageNavigation groups={groups} />
 			<GlobalSearch />
 			{refreshMenu}
-			{isTorrentPage && <AppAndServerSettingsButton className="shrink-0" />}
+			{isTorrentPage && <AppAndServerSettingsButton className="qwb-glass-control shrink-0" />}
 		</header>
 	)
 }
