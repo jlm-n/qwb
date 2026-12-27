@@ -15,8 +15,15 @@ on:
         type: boolean
         default: false
       yt_dlp_version:
-        description: yt-dlp release to bundle, or leave empty for the latest stable release
+        description: Exact yt-dlp release to bundle, or leave empty for the latest on the chosen channel
         type: string
+      yt_dlp_channel:
+        description: yt-dlp release channel
+        type: choice
+        default: nightly
+        options:
+          - nightly
+          - stable
 
 permissions:
   contents: read
@@ -74,6 +81,7 @@ jobs:
       labels: ${{ steps.meta.outputs.labels }}
       yt_dlp_version: ${{ steps.yt-dlp.outputs.version }}
       yt_dlp_checksum_sha256: ${{ steps.yt-dlp.outputs.checksum_sha256 }}
+      yt_dlp_source_ref: ${{ steps.yt-dlp.outputs.source_ref }}
     steps:
       - name: Validate release tag
         run: |
@@ -116,24 +124,34 @@ jobs:
         id: yt-dlp
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          YTDLP_CHANNEL: ${{ inputs.yt_dlp_channel || 'nightly' }}
           YTDLP_VERSION: ${{ inputs.yt_dlp_version }}
         run: |
           set -euo pipefail
           version_pattern='^[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[0-9]+)?$'
+          repository=yt-dlp/yt-dlp
+          if [[ "$YTDLP_CHANNEL" == nightly ]]; then
+            repository=yt-dlp/yt-dlp-nightly-builds
+          fi
           release_path=latest
           if [[ -n "$YTDLP_VERSION" ]]; then
             if [[ ! "$YTDLP_VERSION" =~ $version_pattern ]]; then
-              echo 'Enter an exact yt-dlp release such as 2026.12.12.' >&2
+              echo 'Enter an exact yt-dlp release such as 2026.12.22.232701.' >&2
               exit 1
             fi
             release_path="tags/$YTDLP_VERSION"
           fi
-          release=$(gh api "repos/yt-dlp/yt-dlp/releases/$release_path")
+          release=$(gh api "repos/$repository/releases/$release_path")
           version=$(jq -er '.tag_name' <<< "$release")
           checksum=$(jq -er '.assets[] | select(.name == "SHA2-256SUMS") | .digest' <<< "$release")
           [[ "$version" =~ $version_pattern && "$checksum" =~ ^sha256:[0-9a-f]{64}$ ]]
-          printf 'version=%s\nchecksum_sha256=%s\n' "$version" "${checksum#sha256:}" >> "$GITHUB_OUTPUT"
-          printf 'Both images will bundle yt-dlp %s (checksum file %s).\n' "$version" "$checksum"
+          source_ref=$version
+          if [[ "$YTDLP_CHANNEL" == nightly ]]; then
+            source_ref=$(jq -er '.body | capture("(?m)^Generated from: https://github.com/yt-dlp/yt-dlp/commit/(?<sha>[0-9a-f]{40})\\r?$").sha' <<< "$release")
+            [[ "$source_ref" =~ ^[0-9a-f]{40}$ ]]
+          fi
+          printf 'version=%s\nchecksum_sha256=%s\nsource_ref=%s\n' "$version" "${checksum#sha256:}" "$source_ref" >> "$GITHUB_OUTPUT"
+          printf 'Both images will bundle yt-dlp %s %s (checksum file %s).\n' "$YTDLP_CHANNEL" "$version" "$checksum"
 
   build-docker:
     name: Build and test Docker image (${{ matrix.arch }})
@@ -176,8 +194,10 @@ jobs:
           outputs: type=image,name=${{ needs.docker-metadata.outputs.image }},push-by-digest=true,name-canonical=true,push=true
           labels: ${{ needs.docker-metadata.outputs.labels }}
           build-args: |
+            YTDLP_CHANNEL=${{ inputs.yt_dlp_channel || 'nightly' }}
             YTDLP_VERSION=${{ needs.docker-metadata.outputs.yt_dlp_version }}
             YTDLP_CHECKSUM_SHA256=${{ needs.docker-metadata.outputs.yt_dlp_checksum_sha256 }}
+            YTDLP_SOURCE_REF=${{ needs.docker-metadata.outputs.yt_dlp_source_ref }}
 
       - name: Save image digest
         env:

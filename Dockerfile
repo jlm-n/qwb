@@ -55,9 +55,11 @@ INSTALL_HDR_TOOLS
 
 FROM --platform=$BUILDPLATFORM debian:bookworm-slim AS youtube-tools
 ARG TARGETARCH
+ARG YTDLP_CHANNEL=nightly
 ARG YTDLP_VERSION=latest
 ARG YTDLP_CHECKSUM_SHA256=""
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl unzip && rm -rf /var/lib/apt/lists/*
+ARG YTDLP_SOURCE_REF=""
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl jq unzip && rm -rf /var/lib/apt/lists/*
 WORKDIR /tmp/youtube-tools
 RUN <<'INSTALL_YOUTUBE_TOOLS'
 set -eu
@@ -83,22 +85,50 @@ fetch() {
         --proto '=https' --proto-redir '=https' "$@"
 }
 
-ytdlp_releases=https://github.com/yt-dlp/yt-dlp/releases
+ytdlp_repository=yt-dlp/yt-dlp
+case "$YTDLP_CHANNEL" in
+    nightly) ytdlp_repository=yt-dlp/yt-dlp-nightly-builds ;;
+    stable) ;;
+    *) echo 'YTDLP_CHANNEL must be nightly or stable.' >&2; exit 1 ;;
+esac
+ytdlp_version_pattern='^[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[0-9]+)?$'
 ytdlp_version=$YTDLP_VERSION
-if [ "$ytdlp_version" = latest ]; then
-    release_url=$(fetch --output /dev/null --write-out '%{url_effective}' "$ytdlp_releases/latest")
-    ytdlp_version=${release_url##*/}
+ytdlp_source_ref=$YTDLP_SOURCE_REF
+ytdlp_checksum=$YTDLP_CHECKSUM_SHA256
+if [ "$ytdlp_version" != latest ] && ! printf '%s\n' "$ytdlp_version" | grep -Eq "$ytdlp_version_pattern"; then
+    echo 'YTDLP_VERSION must identify a yt-dlp release, such as 2026.12.22.232701.' >&2
+    exit 1
 fi
-if ! printf '%s\n' "$ytdlp_version" | grep -Eq '^[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[0-9]+)?$'; then
-    echo 'YTDLP_VERSION must identify a yt-dlp release, such as 2026.12.12.' >&2
+if [ "$ytdlp_version" = latest ] || [ -z "$ytdlp_source_ref" ] || [ -z "$ytdlp_checksum" ]; then
+    release_path=latest
+    if [ "$ytdlp_version" != latest ]; then
+        release_path="tags/$ytdlp_version"
+    fi
+    release=$(fetch "https://api.github.com/repos/$ytdlp_repository/releases/$release_path")
+    ytdlp_version=$(printf '%s\n' "$release" | jq -er '.tag_name')
+    if [ -z "$ytdlp_checksum" ]; then
+        ytdlp_checksum=$(printf '%s\n' "$release" | jq -er '.assets[] | select(.name == "SHA2-256SUMS") | .digest | sub("^sha256:"; "")')
+    fi
+    if [ "$YTDLP_CHANNEL" = nightly ] && [ -z "$ytdlp_source_ref" ]; then
+        # Nightly release tags live in a separate repository from the source and its notices.
+        ytdlp_source_ref=$(printf '%s\n' "$release" | jq -er '.body | capture("(?m)^Generated from: https://github.com/yt-dlp/yt-dlp/commit/(?<sha>[0-9a-f]{40})\\r?$").sha')
+    fi
+fi
+if ! printf '%s\n' "$ytdlp_version" | grep -Eq "$ytdlp_version_pattern" ||
+   ! printf '%s\n' "$ytdlp_checksum" | grep -Eq '^[0-9a-f]{64}$'; then
+    echo 'Could not verify the yt-dlp release metadata.' >&2
+    exit 1
+fi
+if [ "$YTDLP_CHANNEL" = stable ]; then
+    ytdlp_source_ref=$ytdlp_version
+elif ! printf '%s\n' "$ytdlp_source_ref" | grep -Eq '^[0-9a-f]{40}$'; then
+    echo 'Could not verify the yt-dlp nightly source revision.' >&2
     exit 1
 fi
 echo "Installing yt-dlp $ytdlp_version ($TARGETARCH)"
-ytdlp_release="$ytdlp_releases/download/$ytdlp_version"
+ytdlp_release="https://github.com/$ytdlp_repository/releases/download/$ytdlp_version"
 fetch --output SHA2-256SUMS "$ytdlp_release/SHA2-256SUMS"
-if [ -n "$YTDLP_CHECKSUM_SHA256" ]; then
-    printf '%s  SHA2-256SUMS\n' "$YTDLP_CHECKSUM_SHA256" | sha256sum --strict --check -
-fi
+printf '%s  SHA2-256SUMS\n' "$ytdlp_checksum" | sha256sum --strict --check -
 fetch --output "$ytdlp_asset" "$ytdlp_release/$ytdlp_asset"
 awk -v asset="$ytdlp_asset" '$2 == asset || $2 == "*" asset' SHA2-256SUMS | sha256sum --strict --check -
 
@@ -111,7 +141,7 @@ install -d /youtube-tools /youtube-notices/yt-dlp /youtube-notices/deno
 install -m 0755 "$ytdlp_asset" /youtube-tools/yt-dlp
 install -m 0755 deno /youtube-tools/deno
 printf '%s\n' "$ytdlp_version" > /youtube-notices/yt-dlp/VERSION
-ytdlp_source="https://raw.githubusercontent.com/yt-dlp/yt-dlp/$ytdlp_version"
+ytdlp_source="https://raw.githubusercontent.com/yt-dlp/yt-dlp/$ytdlp_source_ref"
 fetch --output /youtube-notices/yt-dlp/LICENSE "$ytdlp_source/LICENSE"
 fetch --output /youtube-notices/yt-dlp/THIRD_PARTY_LICENSES.txt "$ytdlp_source/THIRD_PARTY_LICENSES.txt"
 fetch --output /youtube-notices/deno/LICENSE.md "https://raw.githubusercontent.com/denoland/deno/$deno_version/LICENSE.md"

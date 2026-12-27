@@ -75,7 +75,7 @@ QWB_YOUTUBE_MEDIA_DIR=/youtube
 QWB_YOUTUBE_DOWNLOAD_CONCURRENCY=1
 ```
 
-L’image Go standard embarque la dernière version stable officielle de `yt-dlp` disponible lors de sa construction, avec son runtime JavaScript, pour `amd64` et `arm64`. La vérification manuelle lit les métadonnées des entrées et ne nécessite que le montage `/data`. Pour un serveur Go lancé directement, `QWB_YOUTUBE_YTDLP_PATH` peut pointer vers une installation locale. `QWB_YOUTUBE_ENABLED` vaut `0` par défaut. [Image QWB](../Dockerfile) · [Dépendances yt-dlp](https://github.com/yt-dlp/yt-dlp/blob/master/README.md#dependencies) · [Guide officiel EJS](https://github.com/yt-dlp/yt-dlp/wiki/EJS)
+L’image Go standard embarque la dernière nightly officielle de `yt-dlp` disponible lors de sa construction, avec son runtime JavaScript, pour `amd64` et `arm64`. La vérification manuelle lit les métadonnées des entrées et ne nécessite que le montage `/data`. Pour un serveur Go lancé directement, `QWB_YOUTUBE_YTDLP_PATH` peut pointer vers une installation locale. `QWB_YOUTUBE_ENABLED` vaut `0` par défaut. [Image QWB](../Dockerfile) · [Versions nightly](https://github.com/yt-dlp/yt-dlp-nightly-builds/releases) · [Guide officiel EJS](https://github.com/yt-dlp/yt-dlp/wiki/EJS)
 
 ## Tranches d’implémentation
 
