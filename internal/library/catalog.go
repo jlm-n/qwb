@@ -111,6 +111,7 @@ type mediaGroup struct {
 	preferred       *string
 	torrents        []TorrentLink
 	episodeTorrents map[coordinate][]TorrentLink
+	episodeFiles    episodeFileAssignments
 }
 
 type catalog struct {
@@ -120,6 +121,7 @@ type catalog struct {
 }
 
 var (
+	titleSeparators     = strings.NewReplacer(".", " ", "_", " ")
 	releaseMarker       = regexp.MustCompile(`(?i)(?:^|[^\pL\pN])(?:480p|576p|720p|1080[pi]|2160p|4320p|web[ ._-]?(?:dl|rip)|blu[ ._-]?ray|bd[ ._-]?rip|dvd[ ._-]?rip|x26[45]|h[ ._-]?26[45]|hevc|remux|hdr10)(?:$|[^\pL\pN])`)
 	trailingYear        = regexp.MustCompile(`(?:[ ._-]+|[ ._]*[[(])((?:18|19|20)[0-9]{2})(?:\]|\))?$`)
 	seriesMarker        = regexp.MustCompile(`(?i)(?:^|[ ._([])(?:s[0-9]{1,4}(?:[ ._-]*e[0-9]+)?|e[0-9]{1,4}|[0-9]{1,3}x[0-9]{1,4})(?:$|[^[:alnum:]])`)
@@ -176,7 +178,7 @@ func titleOf(kind, value string) (string, *int) {
 		year = &parsed
 		value = value[:position[0]]
 	}
-	return strings.Trim(strings.NewReplacer(".", " ", "_", " ").Replace(value), " -\t"), year
+	return strings.Trim(titleSeparators.Replace(value), " -\t"), year
 }
 
 func mediaKey(kind string, id int64) string {
@@ -294,7 +296,7 @@ func (s *Service) removed(ctx context.Context, db reader) (map[string]bool, erro
 	return keys, rows.Err()
 }
 
-func mediaGroupForFile(file File) (kind, folder, title string, year *int) {
+func mediaGroupForFile(file File) (kind, folder, name string) {
 	if !videoFile(file.Path) {
 		return
 	}
@@ -303,7 +305,7 @@ func mediaGroupForFile(file File) (kind, folder, title string, year *int) {
 	if slices.ContainsFunc(directories, extraDirectory.MatchString) {
 		return
 	}
-	name := strings.TrimSuffix(parts[len(parts)-1], ".!qb")
+	name = strings.TrimSuffix(parts[len(parts)-1], ".!qb")
 	stem := strings.TrimSuffix(name, filepathExt(name))
 	if sampleName.MatchString(stem) {
 		return
@@ -312,9 +314,7 @@ func mediaGroupForFile(file File) (kind, folder, title string, year *int) {
 		if len(directories) == 0 {
 			return
 		}
-		folder = directories[0]
-		title, year = titleOf("movie", folder)
-		return "movie", folder, title, year
+		return "movie", directories[0], directories[0]
 	}
 	index := -1
 	if len(directories) > 0 {
@@ -326,12 +326,9 @@ func mediaGroupForFile(file File) (kind, folder, title string, year *int) {
 		}
 	}
 	if index >= 0 {
-		folder = strings.Join(directories[:index+1], "/")
-		title, year = titleOf("show", directories[index])
-		return "show", folder, title, year
+		return "show", strings.Join(directories[:index+1], "/"), directories[index]
 	}
-	title, year = titleOf("show", stem)
-	return "show", "", title, year
+	return "show", "", stem
 }
 
 func filepathExt(value string) string {
@@ -343,23 +340,29 @@ func filepathExt(value string) string {
 }
 
 func (s *Service) catalog(ctx context.Context, kind string, evidence ...bool) (catalog, error) {
+	projection := completeCatalog
+	if len(evidence) > 0 && !evidence[0] {
+		projection = catalogWithoutTorrentEvidence
+	}
+	return s.loadCatalog(ctx, kind, projection)
+}
+
+type catalogProjection int
+
+const (
+	completeCatalog catalogProjection = iota
+	catalogWithoutTorrentEvidence
+	searchCatalog
+)
+
+func (s *Service) loadCatalog(ctx context.Context, kind string, projection catalogProjection) (catalog, error) {
 	var empty catalog
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return empty, err
 	}
 	defer tx.Rollback()
-	state, err := s.readState(ctx, tx)
-	if err != nil {
-		return empty, err
-	}
-	root := "all"
-	if kind == "movie" {
-		root = "movies"
-	} else if kind == "show" {
-		root = "tvshows"
-	}
-	files, err := s.readFiles(ctx, tx, state, root, "", true)
+	state, files, err := s.catalogFiles(ctx, tx, kind, projection)
 	if err != nil {
 		return empty, err
 	}
@@ -377,7 +380,7 @@ func (s *Service) catalog(ctx context.Context, kind string, evidence ...bool) (c
 	}
 	var torrentFiles []savedTorrentFile
 	var torrentMatches map[string]savedTorrentMatch
-	if len(evidence) == 0 || evidence[0] {
+	if projection == completeCatalog {
 		torrentFiles, torrentMatches, err = s.savedTorrentEvidence(ctx, tx)
 		if err != nil {
 			return empty, err
@@ -388,10 +391,40 @@ func (s *Service) catalog(ctx context.Context, kind string, evidence ...bool) (c
 	}
 	result := catalog{state: state, groups: make(map[string]*mediaGroup), aliases: make(map[string]string)}
 	result.build(kind, files, matches, identities, removed)
-	result.reassignShowFiles(torrentMatches)
-	result.applyPreferredShowFolders()
-	result.applyTorrentEvidence(torrentFiles, torrentMatches)
+	owners := result.preferredShowFolders()
+	if projection == searchCatalog {
+		if len(owners) > 0 {
+			// Only reassignment into a preferred folder can affect searchable paths.
+			result.reassignShowFiles(nil, owners.contains)
+		}
+	} else {
+		result.reassignShowFiles(torrentMatches, nil)
+	}
+	result.applyPreferredShowFolders(owners)
+	if projection == completeCatalog {
+		result.applyTorrentEvidence(kind, torrentFiles, torrentMatches)
+	}
 	return result, nil
+}
+
+func (s *Service) catalogFiles(ctx context.Context, db reader, kind string, projection catalogProjection) (inventoryState, []File, error) {
+	if projection == searchCatalog {
+		// Global search indexes title names and paths, with no file or torrent status.
+		files, err := s.readSearchFiles(ctx, db)
+		return inventoryState{}, files, err
+	}
+	state, err := s.readState(ctx, db)
+	if err != nil {
+		return state, nil, err
+	}
+	root := "all"
+	if kind == "movie" {
+		root = "movies"
+	} else if kind == "show" {
+		root = "tvshows"
+	}
+	files, err := s.readFiles(ctx, db, state, root, "", true)
+	return state, files, err
 }
 
 func (c catalog) build(kind string, files []File, matches map[string]mediaMatch, identities map[string]identity, removed map[string]bool) {
@@ -412,29 +445,25 @@ func (c catalog) build(kind string, files []File, matches map[string]mediaMatch,
 		})
 	}
 	observedMovies := movieFeatureFolders(files)
+	parsedTitles := make(map[[3]string]parsedCatalogTitle)
 	for _, file := range files {
-		fileKind, folder, title, year := mediaGroupForFile(file)
+		fileKind, folder, name := mediaGroupForFile(file)
 		if fileKind == "movie" && movieBonusFile(file, observedMovies) {
 			continue
 		}
-		if fileKind == "" || normalized(title) == "" {
+		if fileKind == "" {
 			continue
 		}
-		key := observationKey(fileKind, folder, title, year)
-		if fileKind == "movie" {
-			title, year = parseMovieTitle(folder)
+		id := [3]string{fileKind, folder, name}
+		parsed, ok := parsedTitles[id]
+		if !ok {
+			parsed = c.resolveFileTitle(fileKind, folder, name, matches, byObservation)
+			parsedTitles[id] = parsed
 		}
-		if _, exists := matches[key]; !exists {
-			index := "show\x00" + normalized(title)
-			if fileKind == "movie" {
-				index = "movie\x00" + folder
-			}
-			if resolved := compatibleObservation(byObservation[index], matches, title, year); resolved != "" {
-				c.aliases[key] = resolved
-				key = resolved
-			}
+		if parsed.key == "" {
+			continue
 		}
-		group := c.group(key, fileKind, title, year, matches[key], identities, removed)
+		group := c.group(parsed.key, fileKind, parsed.title, parsed.year, matches[parsed.key], identities, removed)
 		if group == nil {
 			continue
 		}
@@ -452,6 +481,32 @@ func (c catalog) build(kind string, files []File, matches map[string]mediaMatch,
 			c.group(key, observed.Kind, match.Metadata.Title, match.Metadata.Year, match, identities, removed)
 		}
 	}
+}
+
+type parsedCatalogTitle struct {
+	key, title string
+	year       *int
+}
+
+func (c catalog) resolveFileTitle(kind, folder, name string, matches map[string]mediaMatch, byObservation map[string][]observation) parsedCatalogTitle {
+	title, year := titleOf(kind, name)
+	cleanTitle := normalized(title)
+	if cleanTitle == "" {
+		return parsedCatalogTitle{}
+	}
+	key := observationKey(kind, folder, title, year)
+	index := "show\x00" + cleanTitle
+	if kind == "movie" {
+		title, year = parseMovieTitle(folder)
+		index = "movie\x00" + folder
+	}
+	if _, exists := matches[key]; !exists {
+		if resolved := compatibleObservation(byObservation[index], matches, title, year); resolved != "" {
+			c.aliases[key] = resolved
+			key = resolved
+		}
+	}
+	return parsedCatalogTitle{key, title, year}
 }
 
 func compatibleObservation(observations []observation, matches map[string]mediaMatch, title string, year *int) string {
@@ -690,26 +745,7 @@ func (c catalog) detail(key string, group *mediaGroup, day string, providers map
 	}
 	episodes := make([]mediaEpisode, 0)
 	if group.kind == "show" && group.match.Metadata != nil {
-		byEpisode := make(map[coordinate][]File)
-		for _, episode := range group.match.Episodes {
-			byEpisode[coordinate{episode.Season, episode.Number}] = nil
-		}
-		resolved := true
-		accept := c.episodeTitleMatcher(group)
-		for _, file := range group.files {
-			coordinates := uniqueCoordinates(episodeCoordinates(file.Path))
-			if len(coordinates) == 0 || !accept(file.Path, coordinates) {
-				resolved = false
-				continue
-			}
-			for _, episode := range coordinates {
-				if _, exists := byEpisode[episode]; exists {
-					byEpisode[episode] = append(byEpisode[episode], file)
-				} else {
-					resolved = false
-				}
-			}
-		}
+		byEpisode, resolved := c.assignedEpisodeFiles(group)
 		missing := 0
 		for _, episode := range group.match.Episodes {
 			files := byEpisode[coordinate{episode.Season, episode.Number}]

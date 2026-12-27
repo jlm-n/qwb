@@ -63,11 +63,12 @@ type rootStatus struct {
 }
 
 type freshness struct {
-	MetadataProgress *metadataProgress `json:"metadataProgress,omitempty"`
-	Running          bool              `json:"running"`
-	RefreshedAt      *string           `json:"lastRefreshedAt"`
-	Stale            bool              `json:"stale"`
-	Error            *string           `json:"error"`
+	MetadataProgress *metadataProgress  `json:"metadataProgress,omitempty"`
+	Progress         *inventoryProgress `json:"progress,omitempty"`
+	Running          bool               `json:"running"`
+	RefreshedAt      *string            `json:"lastRefreshedAt"`
+	Stale            bool               `json:"stale"`
+	Error            *string            `json:"error"`
 }
 
 type inventoryState struct {
@@ -305,11 +306,17 @@ func (s *Service) status(ctx context.Context) (any, error) {
 			for _, name := range []string{"filesystem", "movies", "tvshows", "torrents"} {
 				state := refreshes[name]
 				state.Running = true
+				if name == "torrents" {
+					state.Progress = progress
+				}
 				refreshes[name] = state
 			}
 		case "filesystem", "movies", "tvshows", "torrents":
 			state := refreshes[progress.Source]
 			state.Running = true
+			if progress.Source == "torrents" {
+				state.Progress = progress
+			}
 			refreshes[progress.Source] = state
 		}
 	}

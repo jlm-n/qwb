@@ -3,6 +3,7 @@ package library
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -13,8 +14,78 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jlm-n/qwb/internal/c411"
+	"github.com/jlm-n/qwb/internal/qbittorrent"
 	"github.com/jlm-n/qwb/internal/trackers"
 )
+
+type selectedTorrentSource func(context.Context, string) (qbittorrent.Fields, bool, error)
+
+func (read selectedTorrentSource) Torrent(ctx context.Context, hash string) (qbittorrent.Fields, bool, error) {
+	return read(ctx, hash)
+}
+
+func (selectedTorrentSource) Snapshot(context.Context) (qbittorrent.Snapshot, error) {
+	return qbittorrent.Snapshot{}, errors.New("unnecessary full snapshot lookup")
+}
+
+func TestFindAlternativesReadsOnlySelectedTorrent(t *testing.T) {
+	const hash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	const unavailable = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	path := filepath.Join(t.TempDir(), "inventory.sqlite")
+	seedLibrary(t, path)
+	service, err := Open(path, Options{Writable: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+
+	client, err := c411.New(c411.Options{Token: "fixture-token", BaseURL: "http://c411.test/", HTTPClient: &http.Client{
+		Transport: movieTrackerTransport(func(_ *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(
+				`<rss><channel><item><title>Fixture.Release</title><enclosure url="/1" length="12"/></item></channel></rss>`,
+			))}, nil
+		}),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := selectedTorrentSource(func(_ context.Context, requested string) (qbittorrent.Fields, bool, error) {
+		if requested == unavailable {
+			return nil, false, nil
+		}
+		if requested != hash {
+			t.Fatalf("looked up unexpected torrent: %s", requested)
+		}
+		return qbittorrent.Fields{"name": json.RawMessage(`"Fixture.Release"`), "total_size": json.RawMessage(`10`)}, true, nil
+	})
+	search, err := service.NewTrackerSearch(trackers.Options{C411: client}, func(*http.Request) string { return "owner" }, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := search.Handler()
+	call := func(route, hash string, status int) []byte {
+		t.Helper()
+		body := fmt.Sprintf(`{"target":{"kind":"torrent","hash":%q}}`, hash)
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, route, strings.NewReader(body)))
+		if response.Code != status {
+			t.Fatalf("%s: HTTP %d, want %d: %s", route, response.Code, status, response.Body)
+		}
+		return response.Body.Bytes()
+	}
+	call(trackerOptionsPath, strings.ToUpper(hash), http.StatusOK)
+	call(trackerOptionsPath, unavailable, http.StatusNotFound)
+	var result trackerSearchResponse
+	if err := json.Unmarshal(call(trackerSearchPath, hash, http.StatusOK), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.TargetLabel != "Fixture.Release" || len(result.Releases) != 1 ||
+		result.Releases[0].SizeDifference == nil || *result.Releases[0].SizeDifference != 2 {
+		t.Fatalf("search did not use the selected torrent name and size: %+v", result)
+	}
+	call(trackerSearchPath, unavailable, http.StatusNotFound)
+}
 
 func TestNativeTrackerSearchKeepsPrivateReleaseAndOwnerBoundContinuation(t *testing.T) {
 	var pages, downloads atomic.Int32

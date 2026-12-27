@@ -156,7 +156,7 @@ export function createMediaInfoRefresh({
 				}
 	const stop = new AbortController()
 	let active: Promise<void> | undefined
-	type ScopedFiles = { scope: MediaInfoShowScope; files: MediaInfoIndexedFile[] }
+	type ScopedFiles = { scope?: MediaInfoShowScope; files: MediaInfoIndexedFile[] }
 
 	function cached(file: MediaInfoIndexedFile) {
 		const entry = analyses.get(key(file))
@@ -251,7 +251,7 @@ export function createMediaInfoRefresh({
 				root,
 				scope: scoped?.scope,
 				processed: 0,
-				total: 0,
+				total: scoped?.files.length ?? 0,
 				failed: 0,
 				skipped: 0,
 				startedAt: new Date().toISOString(),

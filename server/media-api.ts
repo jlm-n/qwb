@@ -34,13 +34,13 @@ function readSeason(query: URLSearchParams) {
 	return season
 }
 
-export async function readJsonBody(request: IncomingMessage, { allowEmpty = false } = {}): Promise<unknown> {
+export async function readJsonBody(request: IncomingMessage, { allowEmpty = false, maxBytes = MAX_REQUEST_BODY } = {}): Promise<unknown> {
 	const chunks: Buffer[] = []
 	let size = 0
 	for await (const chunk of request) {
 		const bytes = Buffer.from(chunk)
 		size += bytes.length
-		if (size > MAX_REQUEST_BODY) {
+		if (size > maxBytes) {
 			throw new MediaCatalogError(413, 'The request is too large.')
 		}
 		chunks.push(bytes)

@@ -1,11 +1,10 @@
 import { getLibraryStatus, startLibraryRefresh } from '@/api/libraryInventory'
-import type { MediaInfoRefreshStatus, MediaInfoShowScope } from '@/types/media-info'
+import type { MediaInfoFilesScope, MediaInfoRefreshStatus, MediaInfoShowScope } from '@/types/media-info'
 import { Alert, Progress } from '@heroui/react'
 import { useEffect, useRef, useState } from 'react'
 
-interface RefreshState {
+interface RefreshFeedback {
 	label: string
-	scope: MediaInfoShowScope
 	status?: MediaInfoRefreshStatus
 	error?: string
 }
@@ -32,12 +31,14 @@ async function waitForMediaInfo(
 	return status
 }
 
-export function useScopedMediaInfoRefresh(onChanged: () => void) {
-	const [job, setJob] = useState<RefreshState>()
+export function useScopedMediaInfoRefresh<Scope extends MediaInfoShowScope | MediaInfoFilesScope = MediaInfoShowScope>(
+	onChanged: () => void
+) {
+	const [job, setJob] = useState<RefreshFeedback & { scope: Scope }>()
 	const active = useRef<AbortController>()
 	useEffect(() => () => active.current?.abort(), [])
 
-	async function start(scope: MediaInfoShowScope, label: string) {
+	async function start(scope: Scope, label: string) {
 		if (active.current) {
 			return
 		}
@@ -66,9 +67,9 @@ export function useScopedMediaInfoRefresh(onChanged: () => void) {
 	return { job, start, pending: Boolean(job && !job.error && (job.status?.running ?? true)) }
 }
 
-export type ScopedMediaInfoRefresh = ReturnType<typeof useScopedMediaInfoRefresh>
+export type ScopedMediaInfoRefresh = ReturnType<typeof useScopedMediaInfoRefresh<MediaInfoShowScope>>
 
-export function ScopedMediaInfoProgress({ job }: { job: RefreshState | undefined }) {
+export function ScopedMediaInfoProgress({ job }: { job: RefreshFeedback | undefined }) {
 	if (!job) {
 		return null
 	}

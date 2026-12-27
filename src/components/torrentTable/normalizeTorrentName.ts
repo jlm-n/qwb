@@ -1,4 +1,5 @@
 const CONSECUTIVE_PLUS_SIGNS = /\++/
+const LEADING_DOT = /^\./
 
 export function normalizeForSearch(value: string): string {
 	return value
@@ -12,4 +13,5 @@ export function normalizeFileName(value: string): string {
 		.replace(/[\s[\]()+.*^$|{}]+/g, '.')
 		.replace(/\.+/g, '.')
 		.replace(/\.-\./g, '-')
+		.replace(LEADING_DOT, '')
 }

@@ -1,12 +1,14 @@
 import { DeleteMediaTitleDialog } from '@/components/library/DeleteMediaTitleDialog'
 import { LibraryLayout } from '@/components/library/LibraryLayout'
 import { formatAirDate, localDateKey } from '@/components/library/mediaDates'
+import { SettingsProvider } from '@/contexts/SettingsProvider'
 import type { LibraryFile } from '@/types/library-inventory'
 import type { MediaCandidate, MediaEpisode, MediaKind, MediaTitle, MediaTitlesResponse, TvShowHeader } from '@/types/library-media'
 import type { MediaInfoRefreshStatus, MediaInfoShowScope } from '@/types/media-info'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, expect, test, vi } from 'vitest'
+import { IndexPage } from './index.tsx'
 import { LibraryMediaPage, LibraryMediaTitlePage } from './library-media.tsx'
 import { LibraryWatchlistPage } from './library-watchlist.tsx'
 
@@ -1379,6 +1381,81 @@ test('refreshes only the current show and reloads its episode file list', async 
 		[`${detailPath}/refresh-filesystem`, 'POST'],
 		[detailPath, 'GET'],
 	])
+})
+
+test('filters Torrents to the exact torrent linked from an episode drawer', async () => {
+	const title = mediaTitle('show', 'tvdb_12', 'Fixture Show', candidate(12, 'Fixture Show'))
+	const detailPath = `${api}/titles/${title.key}`
+	const hash = 'a'.repeat(40)
+	const name = 'Fixture.Show.S01E02'
+	const episode: MediaEpisode = {
+		id: 42,
+		season: 1,
+		number: 2,
+		title: 'The fixture episode',
+		airDate: null,
+		localStatus: 'present',
+		torrentStatus: 'complete',
+		files: [],
+		torrents: [{ hash, name, index: 0, progress: 1, priority: 1, evidence: 'path' }],
+	}
+	vi.stubGlobal(
+		'fetch',
+		vi.fn<typeof fetch>().mockImplementation((input) => {
+			switch (new URL(String(input), document.baseURI).pathname) {
+				case '/api/library/v1/status':
+					return Promise.resolve(Response.json({ scanning: false, lastScanAt: null, roots: [], torrentInventory: 'ready' }))
+				case detailPath:
+					return Promise.resolve(Response.json({ title, files: [], episodes: [episode] }))
+				case '/api/v2/sync/maindata':
+					return Promise.resolve(
+						Response.json({
+							rid: 1,
+							full_update: true,
+							torrents: {
+								[hash]: { name, added_on: 1 },
+								['b'.repeat(40)]: { name, added_on: 3 },
+								['c'.repeat(40)]: { name: 'Another release', added_on: 2 },
+							},
+						})
+					)
+				default:
+					return Promise.resolve(new Response(null, { status: 404 }))
+			}
+		})
+	)
+	localStorage.setItem('autoRefresh', 'false')
+	localStorage.setItem('groupTorrentCopies', 'true')
+	render(
+		<MemoryRouter initialEntries={[`/library/tv/${title.key}`]}>
+			<SettingsProvider>
+				<Routes>
+					<Route element={<LibraryLayout />}>
+						<Route element={<LibraryMediaTitlePage />} path="/library/tv/:key" />
+						<Route element={<IndexPage />} path="/" />
+					</Route>
+				</Routes>
+			</SettingsProvider>
+		</MemoryRouter>
+	)
+	fireEvent.click(await screen.findByRole('button', { name: 'View 1 torrent for S01E02' }))
+	const dialog = within(await screen.findByRole('dialog', { name: episodeDrawerName }))
+	const link = dialog.getByRole('link', { name })
+	expect(link.getAttribute('href')).toBe(`/?torrent=${hash}`)
+	fireEvent.click(link)
+
+	const table = within(await screen.findByRole('grid', { name: 'Torrent list' }))
+	expect((await table.findByRole('row', { selected: true })).dataset.key).toBe(hash)
+	expect(table.queryByText('Another release')).toBeNull()
+	expect(table.queryByRole('button', { name: `Show copies of ${name}` })).toBeNull()
+	expect(await screen.findByRole('heading', { name })).toBeTruthy()
+	const filter = screen.getByRole<HTMLInputElement>('textbox', { name: 'Search torrents' })
+	expect(filter.value).toBe(hash)
+
+	fireEvent.change(filter, { target: { value: 'Another release' } })
+	expect(await table.findByText('Another release')).toBeTruthy()
+	expect(table.queryByText(name)).toBeNull()
+	expect(screen.queryByRole('heading', { name })).toBeNull()
 })
 
 test('opens the exact TVDB episode through saved filters and a collapsed Specials season', async () => {

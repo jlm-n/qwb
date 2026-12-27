@@ -161,7 +161,8 @@ type Inventory struct {
 	} `json:"unresolved,omitempty"`
 }
 
-func (client *Client) Inventory(ctx context.Context) (Inventory, error) {
+// Inventory reports completed attempts, including torrents whose files could not be resolved.
+func (client *Client) Inventory(ctx context.Context, reportProgress func(read, total int)) (Inventory, error) {
 	var torrents []MemberTorrent
 	if err := client.readTorrentJSON(ctx, "info", url.Values{"includeFiles": {"true"}}, &torrents); err != nil {
 		if ctx.Err() != nil {
@@ -174,13 +175,25 @@ func (client *Client) Inventory(ctx context.Context) (Inventory, error) {
 	if torrents == nil {
 		return Inventory{}, errors.New("qBittorrent returned an invalid torrent list")
 	}
-	results := make([][]InventoryMember, len(torrents))
+	total := len(torrents)
+	if reportProgress != nil {
+		reportProgress(0, total)
+	}
+	results := make([][]InventoryMember, total)
 	var pool sync.WaitGroup
+	var progressMu sync.Mutex
+	read := 0
 	queue := make(chan int)
-	for range min(8, len(torrents)) {
+	for range min(8, total) {
 		pool.Go(func() {
 			for i := range queue {
 				results[i] = client.inventoryTorrent(ctx, torrents[i])
+				if reportProgress != nil {
+					progressMu.Lock()
+					read++
+					reportProgress(read, total)
+					progressMu.Unlock()
+				}
 			}
 		})
 	}

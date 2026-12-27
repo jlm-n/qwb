@@ -1,5 +1,6 @@
 import { AboutPage } from '@/pages/about'
-import type { LibraryRefreshSource, LibraryStatus } from '@/types/library-inventory'
+import { LibraryFilesPage } from '@/pages/library-files'
+import type { LibraryRefreshSource, LibraryScanProgress, LibraryStatus } from '@/types/library-inventory'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, expect, test, vi } from 'vitest'
@@ -46,14 +47,14 @@ function FixturePage({ title }: { title?: string }) {
 	)
 }
 
-function showLayout(url = '/library/files') {
+function showLayout(url = '/library/files', files = <FixturePage />) {
 	return render(
 		<MemoryRouter initialEntries={[url]}>
 			<Routes>
 				<Route element={<LibraryLayout />}>
 					<Route index={true} element={<FixturePage />} />
 					<Route path="about" element={<AboutPage />} />
-					<Route path="library/files" element={<FixturePage />} />
+					<Route path="library/files" element={files} />
 					<Route path="library/movies/:key" element={<FixturePage title="Fixture Film (2026)" />} />
 				</Route>
 			</Routes>
@@ -213,6 +214,50 @@ test('uses the accepted metadata job status while waiting for the first poll', a
 	await waitFor(() => expect(screen.queryByRole('region', { name: 'Library refresh actions' })).toBeNull())
 	const progress = within(await screen.findByRole('region', { name: 'Metadata refresh progress' }))
 	expect(progress.getByRole('progressbar', { name: 'Refresh TMDB metadata progress' }).getAttribute('aria-valuemax')).toBe('4')
+})
+
+test.each([
+	{ page: '/library/files', label: 'Library scan progress' },
+	{ page: '/library/movies/tmdb_42', label: 'qBittorrent inventory progress' },
+])('shows qBittorrent inventory progress on $page before and after the torrent count arrives', async ({ page, label }) => {
+	const initial = fixtureStatus()
+	const refreshes = initial.refreshes
+	if (!refreshes) {
+		throw new Error('Missing fixture refresh states')
+	}
+	const reading: LibraryScanProgress = { phase: 'reading-torrents', filesFound: 0, torrentFilesChecked: 0, torrentFilesTotal: 0 }
+	let current: LibraryStatus = {
+		...initial,
+		scanning: true,
+		progress: reading,
+		refreshes: { ...refreshes, torrents: { ...refreshes.torrents, running: true, progress: reading } },
+	}
+	vi.stubGlobal(
+		'fetch',
+		vi.fn<typeof fetch>().mockImplementation((input) => {
+			const isFolders = new URL(String(input), document.baseURI).pathname.endsWith('/folders')
+			return Promise.resolve(Response.json(isFolders ? { folders: [], total: 0 } : current))
+		})
+	)
+	showLayout(page, <LibraryFilesPage />)
+	const bar = await screen.findByRole('progressbar', { name: label })
+	expect(bar.hasAttribute('aria-valuenow')).toBe(false)
+	expect(screen.queryByText('0 files found')).toBeNull()
+	const progress = { ...reading, torrentsRead: 2, torrentsTotal: 5 }
+	current = { ...current, progress, refreshes: { ...refreshes, torrents: { ...refreshes.torrents, running: true, progress } } }
+	await waitFor(() => expect(bar.getAttribute('aria-valuenow')).toBe('2'), { timeout: 2_000 })
+	expect(bar.getAttribute('aria-valuemax')).toBe('5')
+	expect(screen.getByText('2 of 5 torrents checked')).toBeTruthy()
+	expect(screen.getAllByRole('progressbar')).toHaveLength(1)
+	fireEvent.click(screen.getByRole('button', { name: 'Library refresh' }))
+	const menu = within(await screen.findByRole('region', { name: 'Library refresh actions' }))
+	expect(menu.getByRole('progressbar', { name: 'Refresh torrent state progress' }).getAttribute('aria-valuenow')).toBe('2')
+	const torrentAction = menu.getByRole('button', { name: 'Refresh torrent state' })
+	torrentAction.focus()
+	fireEvent.keyDown(torrentAction, { key: 'Escape' })
+	await waitFor(() => expect(screen.queryByRole('region', { name: 'Library refresh actions' })).toBeNull())
+	current = initial
+	await waitFor(() => expect(screen.queryByRole('progressbar', { name: label })).toBeNull(), { timeout: 2_000 })
 })
 
 test.each([

@@ -62,6 +62,16 @@ function torrentColumnWidth(column: ColumnOption) {
 	return { width: column.width ?? 340 }
 }
 
+// Handle the event on the table so cached rows use the current selection.
+function handleTorrentContextMenu(event: MouseEvent<HTMLElement>, onTorrentContextMenu: TorrentTableProps['onTorrentContextMenu']) {
+	const row = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-torrent-hash]') : null
+	const hash = row?.dataset.torrentHash
+	if (row && hash) {
+		event.preventDefault()
+		onTorrentContextMenu(hash, row, event.clientX)
+	}
+}
+
 export function TorrentTable({ virtualized, tableRef, isLoading, ...props }: TorrentTableProps) {
 	if (virtualized && props.items.length > 0) {
 		return <VirtualizedTorrentTable {...props} />
@@ -80,6 +90,7 @@ export function TorrentTable({ virtualized, tableRef, isLoading, ...props }: Tor
 			sortDescriptor={sortDescriptor}
 			onSelectionChange={onSelectionChange}
 			onSortChange={onSortChange}
+			onContextMenu={(event) => handleTorrentContextMenu(event, onTorrentContextMenu)}
 		>
 			<HeroTableHeader columns={columns}>
 				{(column) => (
@@ -100,11 +111,8 @@ export function TorrentTable({ virtualized, tableRef, isLoading, ...props }: Tor
 					<HeroTableRow
 						key={torrent.hash}
 						data-role="torrent-table-row"
+						data-torrent-hash={torrent.hash}
 						aria-roledescription="torrent table row"
-						onContextMenu={(event) => {
-							event.preventDefault()
-							onTorrentContextMenu(torrent.hash, event.currentTarget, event.clientX)
-						}}
 					>
 						{(columnKey) => (
 							<HeroTableCell data-role="torrent-table-cell" className="text-nowrap">
@@ -129,14 +137,6 @@ function VirtualizedTorrentTable({
 	onTorrentContextMenu,
 }: VirtualizedTorrentTableProps) {
 	const rowHeader = columns.find(({ uid }) => uid === 'name')?.uid ?? columns[0]?.uid
-	function onContextMenu(event: MouseEvent<HTMLElement>) {
-		const row = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-torrent-hash]') : null
-		const hash = row?.dataset.torrentHash
-		if (row && hash) {
-			event.preventDefault()
-			onTorrentContextMenu(hash, row, event.clientX)
-		}
-	}
 	function onFocusCapture(event: FocusEvent<HTMLElement>) {
 		const viewport = viewportRef.current
 		const row = event.target.closest<HTMLElement>('[data-torrent-hash]')
@@ -169,7 +169,7 @@ function VirtualizedTorrentTable({
 					onSelectionChange={onSelectionChange}
 					sortDescriptor={sortDescriptor}
 					onSortChange={onSortChange}
-					onContextMenu={onContextMenu}
+					onContextMenu={(event) => handleTorrentContextMenu(event, onTorrentContextMenu)}
 				>
 					<TableHeader columns={columns} className="h-full bg-default-100 shadow-small">
 						{(column) => (

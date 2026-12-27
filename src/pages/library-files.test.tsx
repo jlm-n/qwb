@@ -25,6 +25,33 @@ const showFolder: LibraryFolder = {
 	counts: { linked: 1, unassociated: 1, unknown: 1 },
 }
 
+const selectedFile: LibraryFile = {
+	root: 'tvshows',
+	path: 'Example Show/Episode.mkv',
+	size: 1_000,
+	modifiedAt,
+	association: 'linked',
+	stale: false,
+	torrents: [],
+}
+const movieFolder: LibraryFolder = { ...showFolder, root: 'movies', path: 'Movie' }
+const batchTargets = [
+	{ root: showFolder.root, path: showFolder.path },
+	{ root: selectedFile.root, path: selectedFile.path, kind: 'file' },
+	{ root: movieFolder.root, path: movieFolder.path },
+]
+
+async function openBatchMenu() {
+	openFiles()
+	const show = await screen.findByRole('button', { name: 'Expand /tvshows/Example Show' })
+	fireEvent.click(show)
+	for (const element of [show, await screen.findByText('Episode.mkv'), await screen.findByText('Movie')]) {
+		fireEvent.click(within(element.closest('tr') as HTMLTableRowElement).getByRole('checkbox'))
+	}
+	fireEvent.keyDown(screen.getByRole('button', { name: 'Batch actions' }), { key: 'Enter' })
+	return within(await screen.findByRole('menu', { name: 'Batch actions' }))
+}
+
 afterEach(() => {
 	cleanup()
 	vi.unstubAllGlobals()
@@ -254,6 +281,13 @@ test('opens the Library torrent search drawer for a folder', async () => {
 	openFiles()
 
 	const row = (await screen.findByText('Example Show')).closest('tr') as HTMLTableRowElement
+	const table = within(screen.getByRole('grid', { name: 'Library folders' }))
+	expect(table.getByRole('columnheader', { name: 'Name' }).classList.contains('w-px')).toBe(false)
+	for (const name of ['Files', 'Size', 'Modified', 'Torrent association', 'Actions']) {
+		const { classList } = table.getByRole('columnheader', { name })
+		expect(classList.contains('w-px')).toBe(true)
+		expect(classList.contains('whitespace-nowrap')).toBe(true)
+	}
 	expect(within(row).queryByText('/tvshows/Example Show')).toBeNull()
 	expect(within(row).queryByText('3 files')).toBeNull()
 	expect(within(row).getByRole('gridcell', { name: '3' })).toBeTruthy()
@@ -322,8 +356,11 @@ test('expands, paginates, and reuses cached folder branches recursively', async 
 	openFiles()
 
 	const expandShow = await screen.findByRole('button', { name: 'Expand /tvshows/Example Show' })
+	expect(expandShow.querySelector('svg')?.getAttribute('width')).toBe('16')
+	expect(expandShow.getAttribute('aria-expanded')).toBe('false')
 	expect(requests).toHaveLength(0)
 	fireEvent.click(expandShow)
+	expect(screen.getByRole('button', { name: 'Collapse /tvshows/Example Show' }).getAttribute('aria-expanded')).toBe('true')
 	const expandSeason = await screen.findByRole('button', { name: 'Expand /tvshows/Example Show/Season 1' })
 	expect(requests).toHaveLength(1)
 	expect(within(expandSeason.closest('tr') as HTMLTableRowElement).getByRole('gridcell', { name: '52' })).toBeTruthy()
@@ -505,4 +542,92 @@ test('searches and deletes an individual file without targeting its folder or si
 	expect(remove).toHaveBeenCalledExactlyOnceWith({ id: 'preview-1' })
 	expect(await screen.findByText('Episode 2.mkv')).toBeTruthy()
 	expect(screen.queryByText('Episode 1.mkv')).toBeNull()
+})
+
+test('previews a mixed batch across roots and confirms it in one request', async () => {
+	const preview = vi.fn()
+	const remove = vi.fn()
+	const movieFile = { root: 'movies', path: 'Movie/Film.mkv', size: 2_000, association: 'unassociated' }
+	vi.stubGlobal(
+		'fetch',
+		vi.fn<typeof fetch>().mockImplementation((input, options) => {
+			switch (new URL(String(input)).pathname) {
+				case '/api/library/v1/folders':
+					return Promise.resolve(Response.json({ folders: [showFolder, movieFolder], total: 2 }))
+				case '/api/library/v1/folders/children':
+					return Promise.resolve(Response.json({ entries: [{ kind: 'file', file: selectedFile }], total: 1 }))
+				case '/api/library/v1/folders/batch-delete-preview': {
+					preview(JSON.parse(String(options?.body)))
+					return Promise.resolve(Response.json({ id: 'batch', files: [selectedFile, movieFile] }))
+				}
+				case '/api/library/v1/folders/batch-delete': {
+					remove(JSON.parse(String(options?.body)))
+					return Promise.resolve(
+						Response.json({ deleted: 1, errors: [{ path: '/movies/Movie/Film.mkv', message: 'File changed' }] })
+					)
+				}
+				default:
+					throw new Error(`Unexpected request ${String(input)}`)
+			}
+		})
+	)
+	const menu = await openBatchMenu()
+	fireEvent.click(menu.getByRole('menuitem', { name: 'Delete' }))
+	const dialog = within(await screen.findByRole('dialog'))
+	const files = await dialog.findByRole('list', { name: 'Files to delete' })
+	expect([...files.children].map((item) => item.textContent)).toEqual(['/tvshows/Example Show/Episode.mkv', '/movies/Movie/Film.mkv'])
+	expect(dialog.getByText('1 of these files is linked to a torrent.')).toBeTruthy()
+	expect(preview).toHaveBeenCalledExactlyOnceWith({ targets: batchTargets })
+	expect(remove).not.toHaveBeenCalled()
+
+	fireEvent.click(dialog.getByRole('button', { name: 'Delete files' }))
+	expect(await dialog.findByText('File changed')).toBeTruthy()
+	expect(remove).toHaveBeenCalledExactlyOnceWith({ id: 'batch' })
+	fireEvent.click(dialog.getByText('Close'))
+	expect(await screen.findByText('Deleted 1 file.')).toBeTruthy()
+})
+
+test('scans only the selected inventory targets for MediaInfo and displays progress', async () => {
+	const start = vi.fn()
+	const folderList = vi.fn()
+	const base = { scanning: false, lastScanAt: null, roots: [], torrentInventory: 'ready' }
+	const progress = {
+		running: true,
+		root: null,
+		processed: 1,
+		total: 2,
+		failed: 0,
+		skipped: 0,
+		startedAt: modifiedAt,
+		lastRefreshedAt: null,
+		error: null,
+	}
+	vi.stubGlobal(
+		'fetch',
+		vi.fn<typeof fetch>().mockImplementation((input, options) => {
+			switch (new URL(String(input)).pathname) {
+				case '/api/library/v1/folders': {
+					folderList()
+					return Promise.resolve(Response.json({ folders: [showFolder, movieFolder], total: 2 }))
+				}
+				case '/api/library/v1/folders/children':
+					return Promise.resolve(Response.json({ entries: [{ kind: 'file', file: selectedFile }], total: 1 }))
+				case '/api/library/v1/refresh/mediainfo': {
+					start(JSON.parse(String(options?.body)))
+					return Promise.resolve(Response.json({ ...base, mediainfo: progress }))
+				}
+				case '/api/library/v1/status':
+					return Promise.resolve(Response.json({ ...base, mediainfo: { ...progress, running: false, processed: 2 } }))
+				default:
+					throw new Error(`Unexpected request ${String(input)}`)
+			}
+		})
+	)
+	const menu = await openBatchMenu()
+	fireEvent.click(menu.getByRole('menuitem', { name: 'Scan MediaInfo' }))
+	const bar = await screen.findByRole('progressbar', { name: 'Refreshing MediaInfo · Selected files and folders' })
+	await waitFor(() => expect(bar.getAttribute('aria-valuenow')).toBe('1'))
+	expect(start).toHaveBeenCalledExactlyOnceWith({ targets: batchTargets })
+	expect(await screen.findByText('MediaInfo · Selected files and folders · 2 analyzed · 0 skipped')).toBeTruthy()
+	await waitFor(() => expect(folderList).toHaveBeenCalledTimes(2))
 })

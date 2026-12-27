@@ -37,6 +37,7 @@ var (
 
 type TrackerSource interface {
 	Snapshot(context.Context) (qbittorrent.Snapshot, error)
+	Torrent(context.Context, string) (qbittorrent.Fields, bool, error)
 }
 
 // TrackerSearch serves the native tracker search endpoints behind QWB authentication.
@@ -320,11 +321,21 @@ func (search *TrackerSearch) torrentTarget(ctx context.Context, ref TrackerTarge
 		return resolvedTrackerSearch{}, apiError{http.StatusServiceUnavailable, "qBittorrent torrent data is unavailable."}
 	}
 	ref.Hash = strings.ToLower(ref.Hash)
-	state, err := search.torrents.Snapshot(ctx)
+	var (
+		state  qbittorrent.Snapshot
+		fields qbittorrent.Fields
+		exists bool
+		err    error
+	)
+	if ref.Kind == "cross-seed" {
+		state, err = search.torrents.Snapshot(ctx)
+		fields, exists = state.Torrents[ref.Hash]
+	} else {
+		fields, exists, err = search.torrents.Torrent(ctx, ref.Hash)
+	}
 	if err != nil {
 		return resolvedTrackerSearch{}, apiError{http.StatusBadGateway, "Could not read the selected torrent from qBittorrent."}
 	}
-	fields, exists := state.Torrents[ref.Hash]
 	if !exists {
 		return resolvedTrackerSearch{}, absent("The selected torrent is no longer available.")
 	}

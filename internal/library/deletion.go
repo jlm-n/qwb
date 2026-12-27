@@ -57,12 +57,15 @@ type deletionFailure struct {
 type deletionPlan struct {
 	Owner, Root, Title, RootID, Canonical string
 	FileRef                               *deletionRequest
+	Batch                                 *batchDeletionPlan
 	DeleteFiles, DeleteTorrents           bool
 	Files                                 []deletionFile
 	Directories                           []deletionDirectory
 	Torrents                              []qbittorrent.TorrentEntry
 	Expires                               time.Time
 }
+
+const maxDeletionFiles = 20_000
 
 var deletionChanged = apiError{http.StatusConflict, "The folder or its indexed files changed. Review the current files before deleting."}
 
@@ -72,6 +75,8 @@ func (s *Service) registerDeletion(mux *http.ServeMux) {
 	}
 	mux.HandleFunc("POST "+prefix+"/folders/delete-preview", endpoint(s.previewDeletion))
 	mux.HandleFunc("POST "+prefix+"/folders/delete", endpoint(s.confirmDeletion))
+	mux.HandleFunc("POST "+prefix+"/folders/batch-delete-preview", endpoint(s.previewBatchDeletion))
+	mux.HandleFunc("POST "+prefix+"/folders/batch-delete", endpoint(s.confirmBatchDeletion))
 	mux.HandleFunc("POST "+prefix+"/media/titles/{key}/delete-preview", endpoint(s.previewDeletion))
 	mux.HandleFunc("POST "+prefix+"/media/titles/{key}/delete-files", endpoint(s.confirmDeletion))
 }
@@ -115,8 +120,7 @@ func (s *Service) previewDeletion(r *http.Request) (any, error) {
 		if err := decodeBody(r, &ref); err != nil {
 			return nil, err
 		}
-		if (ref.Root != "movies" && ref.Root != "tvshows") || !validFolder(ref.Path) ||
-			(ref.Kind != "" && (ref.Kind != "file" || ref.Path == "")) {
+		if !ref.valid() {
 			return nil, bad("Select an indexed library file or folder.")
 		}
 		plan.FileRef, plan.Root = &ref, ref.Root
@@ -149,6 +153,11 @@ func (s *Service) previewDeletion(r *http.Request) (any, error) {
 		result["torrents"] = resolved.Torrents
 	}
 	return result, nil
+}
+
+func (ref deletionRequest) valid() bool {
+	return slices.Contains(roots[:], ref.Root) && validFolder(ref.Path) &&
+		(ref.Kind == "" || (ref.Kind == "file" && ref.Path != ""))
 }
 
 func titleDeletionOptions(r *http.Request) (bool, bool, error) {
@@ -264,12 +273,16 @@ func (s *Service) inspectDeletionFiles(ctx context.Context, plan deletionPlan, s
 	if err != nil {
 		return plan, err
 	}
+	matchedScopes := make(map[deletionRequest]bool, len(scopes))
+	for _, scope := range scopes {
+		matchedScopes[scope] = false
+	}
 	directories := make(map[string]string)
 	for _, file := range files {
 		if !validFolder(file.Path) || file.Path == "" {
 			continue
 		}
-		if !slices.ContainsFunc(scopes, func(scope deletionRequest) bool { return scopeContains(scope, file.Path) }) {
+		if !matchDeletionScopes(plan.Root, file.Path, matchedScopes) {
 			continue
 		}
 		if file.Stale || file.Incomplete {
@@ -288,7 +301,10 @@ func (s *Service) inspectDeletionFiles(ctx context.Context, plan deletionPlan, s
 			return plan, deletionChanged
 		}
 		plan.Files = append(plan.Files, deletionFile{file.Path, file.Size, file.Association, fileID, live.ModTime().UnixNano(), parent})
-		if plan.FileRef != nil {
+		if len(plan.Files) > maxDeletionFiles {
+			return plan, bad("Select a smaller set of files to delete.")
+		}
+		if plan.Title == "" {
 			continue
 		}
 		for current := path.Dir(file.Path); current != "."; current = path.Dir(current) {
@@ -307,12 +323,16 @@ func (s *Service) inspectDeletionFiles(ctx context.Context, plan deletionPlan, s
 			id, _ := volumeID(info)
 			directories[current] = id
 		}
-		if len(plan.Files) > 20_000 {
-			return plan, bad("Select a smaller set of files to delete.")
-		}
 	}
 	if len(plan.Files) == 0 {
 		return plan, absent("This file or folder is no longer in the library inventory.")
+	}
+	if plan.Title == "" {
+		for _, matched := range matchedScopes {
+			if !matched {
+				return plan, absent("A selected file or folder is no longer in the library inventory.")
+			}
+		}
 	}
 	for path, id := range directories {
 		plan.Directories = append(plan.Directories, deletionDirectory{path, id})
@@ -326,11 +346,34 @@ func (s *Service) inspectDeletionFiles(ctx context.Context, plan deletionPlan, s
 	return plan, nil
 }
 
+func matchDeletionScopes(root, filename string, scopes map[deletionRequest]bool) bool {
+	file := deletionRequest{Root: root, Path: filename, Kind: "file"}
+	_, matched := scopes[file]
+	if matched {
+		scopes[file] = true
+	}
+	for folder := path.Dir(filename); ; folder = path.Dir(folder) {
+		scope := deletionRequest{Root: root, Path: folder}
+		if folder == "." {
+			scope.Path = ""
+		}
+		if _, selected := scopes[scope]; selected && scopeContains(scope, filename) {
+			scopes[scope], matched = true, true
+		}
+		if folder == "." {
+			return matched
+		}
+	}
+}
+
 func scopeContains(scope deletionRequest, value string) bool {
 	if scope.Kind == "file" {
 		return scope.Path == value
 	}
-	return scope.Path == "" || strings.HasPrefix(value, scope.Path+"/")
+	if scope.Path == "" {
+		return !strings.ContainsRune(value, '/')
+	}
+	return strings.HasPrefix(value, scope.Path+"/")
 }
 
 func (s *Service) openDeletionRoot(root, expected string) (*os.Root, string, error) {
@@ -382,7 +425,7 @@ func (s *Service) confirmDeletion(r *http.Request) (any, error) {
 		return nil, err
 	}
 	plan, exists := s.deletion.take(s.opts.Deletion.Owner(r), request.ID)
-	if !exists || (plan.FileRef != nil) != (r.PathValue("key") == "") {
+	if !exists || plan.Batch != nil || (plan.FileRef != nil) != (r.PathValue("key") == "") {
 		return nil, apiError{http.StatusGone, "This deletion preview expired. Review the selection again."}
 	}
 	release, err := s.reserveInventoryProgress("deletion")

@@ -8,6 +8,7 @@ import { join, posix } from 'node:path'
 import { Readable } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
+	LibraryFolderBatchDeletePreview,
 	LibraryFolderDeletePreview,
 	LibraryFolderDeleteResult,
 	LibraryShowDeletePreview,
@@ -269,6 +270,57 @@ describe('folder expansion and deletion against the cached inventory', () => {
 		expect(await readFile(join(showPath, episode), 'utf8')).toBe('abc')
 		expect(await readFile(join(tv, extraPath), 'utf8')).toBe('behind the scenes')
 		expect(qb).toHaveBeenCalledTimes(1)
+	})
+
+	it('previews and deletes a batch across roots while collapsing overlapping selections', async () => {
+		const movie = 'Movie.mkv'
+		const moviePath = join(scratch, 'movies', movie)
+		await writeFile(moviePath, 'movie')
+		await scanFixture()
+
+		const targets = [
+			{ root: 'movies', path: movie, kind: 'file' },
+			{ ...folderRef, path: '' },
+			{ ...folderRef, path: looseFile, kind: 'file' },
+			{ ...folderRef, path: seasonFolder },
+			{ ...folderRef, path: extrasFolder },
+			{ ...folderRef, path: extraPath, kind: 'file' },
+		]
+		const preview = await request<LibraryFolderBatchDeletePreview>('/folders/batch-delete-preview', 'POST', { targets })
+		expect(preview.status).toBe(200)
+		expect(preview.body.files).toHaveLength(4)
+		expect(preview.body.files).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ root: 'movies', path: movie, size: 5 }),
+				expect.objectContaining({ root: 'tvshows', path: looseFile }),
+				expect.objectContaining({ root: 'tvshows', path: `${seasonFolder}/${nested}` }),
+				expect.objectContaining({ root: 'tvshows', path: extraPath }),
+			])
+		)
+		await writeFile(join(tv, extrasFolder, 'New.mkv'), 'not indexed')
+		const body = { id: preview.body.id }
+		expect(await request('/folders/delete', 'POST', body)).toMatchObject({ status: 410 })
+		expect(await request('/folders/batch-delete', 'POST', body)).toEqual({ status: 200, body: { deleted: 4, errors: [] } })
+		expect(await request('/folders/batch-delete', 'POST', body)).toMatchObject({ status: 410 })
+		await expect(lstat(moviePath)).rejects.toMatchObject({ code: 'ENOENT' })
+		await expect(lstat(join(tv, looseFile))).rejects.toMatchObject({ code: 'ENOENT' })
+		expect(await readFile(join(showPath, episode), 'utf8')).toBe('abc')
+		expect(await readFile(join(tv, extrasFolder, 'New.mkv'), 'utf8')).toBe('not indexed')
+		expect(await children('')).toMatchObject({ status: 200, body: { total: 0 } })
+		expect(qb).toHaveBeenCalledTimes(2)
+	})
+
+	it('validates every target in a delete batch before removing any files', async () => {
+		const sibling = `${siblingFolder}/${siblingEpisode}`
+		const targets = [
+			{ ...folderRef, path: '' },
+			{ ...folderRef, path: sibling, kind: 'file' },
+		]
+		const preview = await request<{ id: string }>('/folders/batch-delete-preview', 'POST', { targets })
+		expect(preview.status).toBe(200)
+		await writeFile(join(tv, sibling), 'changed since review')
+		expect(await request('/folders/batch-delete', 'POST', { id: preview.body.id })).toMatchObject({ status: 409 })
+		expect(await readFile(join(tv, looseFile), 'utf8')).toBe('loose episode')
 	})
 
 	it('deletes only the selected indexed file and updates its folder totals', async () => {

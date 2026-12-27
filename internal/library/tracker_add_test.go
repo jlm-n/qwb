@@ -157,6 +157,9 @@ func TestNativeTrackerAddUsesSelectedFolderAndNewTorrentName(t *testing.T) {
 	multi := qbittorrent.TorrentManifest{
 		Name: "A New Release 2024 2160p BluRay", Files: []string{"A New Release 2024 2160p BluRay/film.mkv"},
 	}
+	const bracketedName = "[Baws] Violet Evergarden The Movie v2 (BD 4K HEVC TrueHD) [04D69662].mkv"
+	bracketedMovie := qbittorrent.TorrentManifest{Name: bracketedName, Files: []string{bracketedName}}
+	const bracketedPath = "/films/Baws.Violet.Evergarden.The.Movie.v2.BD.4K.HEVC.TrueHD.04D69662"
 	episode := qbittorrent.TorrentManifest{Name: "New Show S02E03 1080p", Files: []string{"episode.mkv"}}
 	for _, trial := range []struct {
 		target   TrackerTarget
@@ -165,6 +168,8 @@ func TestNativeTrackerAddUsesSelectedFolderAndNewTorrentName(t *testing.T) {
 	}{
 		{TrackerTarget{Kind: "movie", Folder: "Old release"}, movie, "/films/A.New.Release.2024.2160p.BluRay"},
 		{TrackerTarget{Kind: "movie", Folder: "Old release"}, multi, "/films"},
+		{TrackerTarget{Kind: "movie", Folder: "Old release"}, bracketedMovie, bracketedPath},
+		{TrackerTarget{Kind: "torrent", Title: "Old name"}, bracketedMovie, bracketedPath},
 		{TrackerTarget{Kind: "folder", Root: "tvshows", Folder: "Folder/Season 1"}, movie, "/shows/Folder/Season 1"},
 		{TrackerTarget{Kind: "file", Root: "movies", Folder: "Selected parent"}, movie, "/films/Selected parent"},
 		{TrackerTarget{Kind: "torrent", Title: "Old name"}, episode, "/shows/New.Show/Season.02"},

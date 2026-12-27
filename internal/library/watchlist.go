@@ -138,17 +138,19 @@ func (s *Service) watchShow(data catalog, row showWatchlistRow, day string) *wat
 
 func (s *Service) movieWatchlist(r *http.Request) (any, error) {
 	ctx := r.Context()
-	data, err := s.catalog(ctx, "movie")
-	if err != nil {
-		return nil, err
-	}
 	rows, err := s.watchedMovies(ctx)
 	if err != nil {
 		return nil, err
 	}
 	result := make([]watchedMovie, 0, len(rows))
-	for _, row := range rows {
-		result = append(result, watchMovie(data, row))
+	if len(rows) != 0 {
+		data, err := s.readCatalog(ctx, "movie")
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			result = append(result, watchMovie(data, row))
+		}
 	}
 	return map[string]any{"movies": result, "tmdb": s.providers()["tmdb"], "trackers": s.trackerNames()}, nil
 }
@@ -162,18 +164,20 @@ func (s *Service) showWatchlist(r *http.Request) (any, error) {
 	if day == "" {
 		day = today()
 	}
-	data, err := s.catalog(ctx, "show")
-	if err != nil {
-		return nil, err
-	}
 	rows, err := s.watchedShows(ctx)
 	if err != nil {
 		return nil, err
 	}
 	result := make([]watchedShow, 0, len(rows))
-	for _, row := range rows {
-		if show := s.watchShow(data, row, day); show != nil {
-			result = append(result, *show)
+	if len(rows) != 0 {
+		data, err := s.readCatalog(ctx, "show")
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			if show := s.watchShow(data, row, day); show != nil {
+				result = append(result, *show)
+			}
 		}
 	}
 	return map[string]any{"shows": result, "tvdb": s.providers()["tvdb"], "trackers": s.trackerNames()}, nil
@@ -320,7 +324,7 @@ func (s *Service) DiscoverMovieMembership(ctx context.Context, ids []int64) (map
 	if len(ids) == 0 {
 		return result, nil
 	}
-	data, err := s.catalog(ctx, "movie")
+	data, err := s.readCatalog(ctx, "movie")
 	if err != nil {
 		return nil, err
 	}
@@ -344,7 +348,7 @@ func (s *Service) DiscoverMovieMembership(ctx context.Context, ids []int64) (map
 }
 
 func (s *Service) DiscoverShows(ctx context.Context) ([]discovery.KnownShow, error) {
-	data, err := s.catalog(ctx, "show")
+	data, err := s.readCatalog(ctx, "show")
 	if err != nil {
 		return nil, err
 	}

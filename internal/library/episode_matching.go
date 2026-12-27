@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 var (
@@ -97,6 +98,41 @@ func knownShowEpisodeNames(group *mediaGroup) (map[string]bool, map[string]bool,
 		}
 	}
 	return names, regional, dated
+}
+
+type episodeFileAssignments struct {
+	once     sync.Once
+	files    map[coordinate][]File
+	resolved bool
+}
+
+func (c catalog) assignedEpisodeFiles(group *mediaGroup) (map[coordinate][]File, bool) {
+	// File and metadata assignments are fixed for the lifetime of a catalogue
+	// snapshot. Reuse them while deriving date- and time-dependent summaries.
+	result := &group.episodeFiles
+	result.once.Do(func() {
+		result.files = make(map[coordinate][]File, len(group.match.Episodes))
+		result.resolved = true
+		for _, episode := range group.match.Episodes {
+			result.files[coordinate{episode.Season, episode.Number}] = nil
+		}
+		accept := c.episodeTitleMatcher(group)
+		for _, file := range group.files {
+			coordinates := uniqueCoordinates(episodeCoordinates(file.Path))
+			if len(coordinates) == 0 || !accept(file.Path, coordinates) {
+				result.resolved = false
+				continue
+			}
+			for _, episode := range coordinates {
+				if _, exists := result.files[episode]; exists {
+					result.files[episode] = append(result.files[episode], file)
+				} else {
+					result.resolved = false
+				}
+			}
+		}
+	})
+	return result.files, result.resolved
 }
 
 func (c catalog) episodeTitleMatcher(group *mediaGroup) func(string, []coordinate) bool {

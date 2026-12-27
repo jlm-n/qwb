@@ -122,6 +122,17 @@ test('ignores stale responses after a selection change and stops polling after u
 	expect(fetchFiles).toHaveBeenCalledTimes(3)
 })
 
+test('normalizes a bracketed file name without making it hidden', async () => {
+	const name = '[Baws] Violet Evergarden The Movie v2 (BD 4K HEVC TrueHD) [04D69662].mkv'
+	vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(Response.json([file(name)])))
+	render(<TorrentDetailsFiles torrentHash="fixture" />, { wrapper: SettingsProvider })
+
+	fireEvent.click(await screen.findByText(name))
+	const input = await screen.findByLabelText<HTMLInputElement>('New name')
+	fireEvent.click(screen.getByTitle('Normalize name'))
+	expect(input.value).toBe('Baws.Violet.Evergarden.The.Movie.v2.BD.4K.HEVC.TrueHD.04D69662.mkv')
+})
+
 test('clears the previous torrent’s files and rename dialog while the newly selected files load', async () => {
 	const firstName = 'first.mkv'
 	const secondName = 'second.mkv'

@@ -19,6 +19,18 @@ func torrent(name string) qbittorrent.Fields {
 	return qbittorrent.Fields{"name": json.RawMessage(strconv.Quote(name))}
 }
 
+func TestEntryBuilderPreservesSearchFieldsAndNormalizedText(t *testing.T) {
+	var builder EntryBuilder
+	fields := []string{"Le Voyage de Café", "Café.2x01", "  ", "[release] The Show"}
+	for _, title := range []string{"Café S02E01E02", "The Crossing (2024)"} {
+		result := map[string]any{"kind": "episode", "title": title}
+		entry := builder.Entry(result, fields)
+		if expected := NewEntry(result, fields); !reflect.DeepEqual(entry, expected) {
+			t.Errorf("Cached entry construction changed search semantics: %+v, want %+v", entry, expected)
+		}
+	}
+}
+
 func TestGlobalSearchReturnsExactResultIdentifiers(t *testing.T) {
 	entries := []Entry{
 		NewEntry(map[string]any{"kind": "movie", "key": "tmdb_21", "title": "Café Lights", "year": 2024}, []string{"2024"}),

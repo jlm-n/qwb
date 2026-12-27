@@ -3,6 +3,7 @@ import type { BigIntStats } from 'node:fs'
 import { lstat, readdir, realpath, rmdir, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import type {
+	LibraryFolderBatchDeletePreview,
 	LibraryFolderDeletePreview,
 	LibraryFolderDeleteResult,
 	LibraryFolderRef,
@@ -16,6 +17,7 @@ import { MediaCatalogError } from './media-catalog.ts'
 export const DELETION_PREVIEW_TTL = 5 * 60_000
 const MAX_PREVIEWS = 20
 const FILE_CHECK_BATCH = 16
+const MAX_BATCH_DELETION_FILES = 20_000
 
 export interface IndexedFolderFile extends ObservedFile {
 	association: LibraryAssociation
@@ -47,6 +49,11 @@ interface CheckedTarget {
 interface DeletionPreview extends CheckedTarget {
 	folder: LibraryFolderRef
 	expiresAt: number
+}
+
+interface BatchDeletionPreview {
+	expiresAt: number
+	targets: (CheckedTarget & { ref: LibraryFolderRef })[]
 }
 
 interface CheckedDirectory {
@@ -326,11 +333,15 @@ export function createLibraryFolderDeletion(
 	removeFromInventory: (folder: LibraryFolderRef, paths: string[]) => void
 ) {
 	const previews = new Map<string, DeletionPreview>()
+	const batchPreviews = new Map<string, BatchDeletionPreview>()
 	const titlePreviews = new Map<string, TitleDeletionPreview>()
 
-	function inspectCurrent(ref: LibraryFolderRef) {
+	function inspectCurrent(ref: LibraryFolderRef, confirming = false) {
 		const folder = findFolder(ref)
 		if (!folder || folder.files.length === 0) {
+			if (confirming) {
+				throw changed()
+			}
 			throw new MediaCatalogError(
 				404,
 				ref.kind === 'file' ? 'This file is not in the library inventory.' : 'This folder has no files in the library inventory.'
@@ -365,6 +376,67 @@ export function createLibraryFolderDeletion(
 			removeFromInventory(preview.folder, deleted)
 		}
 		return { deleted: deleted.length, errors }
+	}
+
+	async function previewBatch(refs: LibraryFolderRef[]): Promise<LibraryFolderBatchDeletePreview> {
+		const targets: BatchDeletionPreview['targets'] = []
+		const files: LibraryFolderBatchDeletePreview['files'] = []
+		for (const ref of refs) {
+			const folder = inspectCurrent(ref)
+			if (files.length + folder.files.length > MAX_BATCH_DELETION_FILES) {
+				throw new MediaCatalogError(400, 'Select a smaller set of files to delete.')
+			}
+			targets.push({ ref, ...(await inspectFolder(ref, folder)) })
+			for (const { path, size, association } of folder.files) {
+				files.push({ root: ref.root, path, size, association })
+			}
+		}
+		const id = randomUUID()
+		retainPreview(batchPreviews, id, { expiresAt: Date.now() + DELETION_PREVIEW_TTL, targets })
+		return { id, files }
+	}
+
+	async function confirmBatch(id: string): Promise<LibraryFolderDeleteResult> {
+		const preview = batchPreviews.get(id)
+		batchPreviews.delete(id)
+		if (!preview || preview.expiresAt <= Date.now()) {
+			throw new MediaCatalogError(410, 'This deletion preview expired. Review the selection again.')
+		}
+		const targets: BatchDeletionPreview['targets'] = []
+		for (const expected of preview.targets) {
+			const { ref } = expected
+			const checked = await inspectFolder(ref, inspectCurrent(ref, true))
+			if (!matchesPreview(checked, expected)) {
+				throw changed()
+			}
+			targets.push({ ref, ...checked })
+		}
+		return deleteBatchTargets(targets)
+	}
+
+	async function deleteBatchTargets(targets: BatchDeletionPreview['targets']): Promise<LibraryFolderDeleteResult> {
+		const deletedByRoot = new Map<LibraryFolderRef['root'], string[]>()
+		const errors: LibraryFolderDeleteResult['errors'] = []
+		let deleted = 0
+		for (const target of targets) {
+			const result = await deleteCheckedFiles(target)
+			const { root } = target.ref
+			const paths = deletedByRoot.get(root) ?? []
+			for (const path of result.deleted) {
+				paths.push(path)
+			}
+			deletedByRoot.set(root, paths)
+			deleted += result.deleted.length
+			for (const { path, message } of result.errors) {
+				errors.push({ path: `/${root}/${path}`, message })
+			}
+		}
+		for (const [root, paths] of deletedByRoot) {
+			if (paths.length > 0) {
+				removeFromInventory({ root, path: '' }, paths)
+			}
+		}
+		return { deleted, errors }
 	}
 
 	async function inspectTitleTarget(ref: LibraryFolderRef): Promise<CheckedTitleTarget> {
@@ -448,5 +520,5 @@ export function createLibraryFolderDeletion(
 		return (await prepareTitleConfirmation(key, id, refs))()
 	}
 
-	return { preview, confirm, previewTitle, prepareTitleConfirmation, confirmTitle }
+	return { preview, confirm, previewBatch, confirmBatch, previewTitle, prepareTitleConfirmation, confirmTitle }
 }

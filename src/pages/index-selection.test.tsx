@@ -294,6 +294,39 @@ function torrentQuery() {
 	return screen.getByTestId('torrent-location').textContent
 }
 
+it.each([
+	{ target: 'a selected row', outsideSelection: false },
+	{ target: 'a different row', outsideSelection: true },
+])('keeps the selected torrents as context menu targets when right-clicking $target', async ({ outsideSelection }) => {
+	const command = '/api/v2/torrents/setForceStart'
+	const fetchMaindata = vi.fn<typeof fetch>((input) => Promise.resolve(input === command ? new Response() : pagedSnapshot()))
+	vi.stubGlobal('fetch', fetchMaindata)
+	renderTorrentPage('/')
+	const table = within(await screen.findByRole('grid', { name: 'Torrent list' }))
+	await table.findByRole('row', { name: twelfthTorrentRow })
+	const [first, , third, outside] = table.getAllByRole('row', { selected: false })
+	press(first)
+	press(third, true)
+	const selected = table.getAllByRole('row', { selected: true })
+	expect(selected).toHaveLength(3)
+
+	const target = within(outsideSelection ? outside : third).getAllByRole('gridcell')[0]
+	const rightButton = { button: 2, buttons: 2, clientX: 120, pointerType: 'mouse', pointerId: 1 }
+	fireEvent.pointerDown(target, rightButton)
+	fireEvent.contextMenu(target, rightButton)
+	fireEvent.pointerUp(target, { ...rightButton, buttons: 0 })
+	const action = await screen.findByRole('menuitem', { name: 'Force start' })
+	expect(outside.getAttribute('aria-selected')).toBe('false')
+	expect(selected.map((row) => row.getAttribute('aria-selected'))).toEqual(['true', 'true', 'true'])
+
+	fireEvent.click(action)
+	await waitFor(() => {
+		const request = fetchMaindata.mock.calls.find(([input]) => input === command)
+		const hashes = (request?.[1]?.body as URLSearchParams | undefined)?.get('hashes')?.split('|')
+		expect(hashes?.sort()).toEqual(selected.map((row) => row.dataset.key).sort())
+	})
+})
+
 it('keeps the page from the URL while loading and restores it when navigating back', async () => {
 	let completeLoad: (response: Response) => void = () => undefined
 	vi.stubGlobal(
@@ -501,7 +534,7 @@ it('opens and focuses the exact torrent while preserving the page, filter and so
 	expect(table.queryByRole('row', { name: firstTorrentRow })).toBeNull()
 	expect(table.getByRole('row', { name: seventhTorrentRow })).toBeTruthy()
 	expect(table.getByRole('columnheader', { name: 'NAME' }).getAttribute('aria-sort')).toBe('ascending')
-	expect(torrentQuery()).toBe(`?extra=keep&page=2&torrent=${firstTorrentHash}`)
+	expect(torrentQuery()).toBe(`?extra=keep&page=2&torrent=${firstTorrentHash}&torrentView=details`)
 	expect(fetch.mock.calls.find(([url]) => url === '/api/v2/torrents/properties')?.[1]?.body?.toString()).toBe(`hash=${firstTorrentHash}`)
 
 	fireEvent.click(screen.getByRole('button', { name: 'Show bottom panel' }))

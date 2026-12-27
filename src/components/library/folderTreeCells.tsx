@@ -9,6 +9,7 @@ import { useLibraryCapabilities } from './LibraryLayout.tsx'
 import { MediaFileTags } from './MediaFileTags.tsx'
 
 export const folderTreeIndent = 18
+const folderLabelIndent = 24 + 4
 const ASSOCIATION = {
 	linked: { color: 'success', label: 'Linked' },
 	unassociated: { color: 'default', label: 'Unassociated' },
@@ -42,8 +43,8 @@ function TorrentLinkDetails({ torrent, sharedClient }: { torrent: LibraryTorrent
 export function FolderFileName({ file, depth }: { file: LibraryFile; depth: number }) {
 	const name = file.path.slice(file.path.lastIndexOf('/') + 1)
 	return (
-		<div className="min-w-40" style={{ paddingInlineStart: depth * folderTreeIndent + 32 }}>
-			<div className="break-all font-medium">{name}</div>
+		<div className="w-0 min-w-full" style={{ paddingInlineStart: depth * folderTreeIndent + folderLabelIndent }}>
+			<div className="font-medium [overflow-wrap:anywhere]">{name}</div>
 			{file.stale && <span className="text-tiny text-warning-700">Stale file record</span>}
 			<MediaFileTags tags={file.mediaInfo} />
 		</div>
@@ -54,7 +55,7 @@ export function FileAssociation({ file }: { file: LibraryFile }) {
 	const { sharedClient } = useLibraryCapabilities()
 	const { color, label } = ASSOCIATION[file.association]
 	return (
-		<div className="min-w-0 space-y-1">
+		<div className="min-w-0 space-y-1 whitespace-nowrap">
 			<Chip size="sm" variant="flat" color={color}>
 				{label}
 			</Chip>
@@ -69,7 +70,7 @@ export function FileAssociation({ file }: { file: LibraryFile }) {
 						key="torrents"
 						title={`${file.torrents.length} torrent ${file.torrents.length === 1 ? 'link' : 'links'}`}
 					>
-						<ul aria-label={`Torrent links for ${file.path}`} className="ml-3 text-tiny">
+						<ul aria-label={`Torrent links for ${file.path}`} className="w-0 min-w-full whitespace-normal ps-3 text-tiny">
 							{file.torrents.map((torrent) => (
 								<TorrentLinkDetails
 									key={`${torrent.hash}:${torrent.index}`}
@@ -93,7 +94,7 @@ export function FolderChildControls({
 	onLoad: () => void
 }) {
 	const location = folderLocation(folder)
-	const style = { paddingInlineStart: depth * folderTreeIndent + 32 }
+	const style = { paddingInlineStart: depth * folderTreeIndent + folderLabelIndent }
 	if (!branch || branch.pending) {
 		return (
 			<div style={style}>

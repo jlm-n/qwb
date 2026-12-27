@@ -46,7 +46,7 @@ func (s *Service) ResolveTrackerTarget(ctx context.Context, ref TrackerTargetRef
 }
 
 func (s *Service) resolveTrackerMovie(ctx context.Context, ref TrackerTargetRef) (TrackerTarget, error) {
-	data, err := s.catalog(ctx, "movie")
+	data, err := s.readCatalog(ctx, "movie")
 	if err != nil {
 		return TrackerTarget{}, err
 	}
@@ -81,7 +81,7 @@ func (s *Service) resolveTrackerMovie(ctx context.Context, ref TrackerTargetRef)
 }
 
 func (s *Service) resolveTrackerShow(ctx context.Context, ref TrackerTargetRef) (TrackerTarget, error) {
-	data, err := s.catalog(ctx, "show")
+	data, err := s.readCatalog(ctx, "show")
 	if err != nil {
 		return TrackerTarget{}, err
 	}
@@ -134,7 +134,7 @@ func (s *Service) resolveTrackerShow(ctx context.Context, ref TrackerTargetRef) 
 }
 
 func setTrackerMetadata(target *TrackerTarget, meta candidate) {
-	target.Title, target.Aliases, target.IMDBID = meta.Title, meta.Aliases, meta.IMDBID
+	target.Title, target.Aliases, target.IMDBID = meta.Title, slices.Clone(meta.Aliases), meta.IMDBID
 	if meta.Year != nil {
 		target.Year = int64(*meta.Year)
 	}

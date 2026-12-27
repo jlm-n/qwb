@@ -1,3 +1,4 @@
+import type { LibraryFolderRef } from './library-folder-actions.ts'
 import type { LibraryRootId } from './library-inventory.ts'
 
 export type MediaInfoTarget = { kind: 'file'; root: LibraryRootId; path: string } | { kind: 'torrent'; hash: string; index: number }
@@ -9,6 +10,7 @@ export interface MediaInfoResult {
 }
 
 export type MediaInfoShowScope = { showKey: string; season?: number; episodeId?: number }
+export type MediaInfoFilesScope = { targets: LibraryFolderRef[] }
 
 export type MediaHdrPlotFormat = 'dv' | 'hdr10plus'
 

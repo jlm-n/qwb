@@ -21,6 +21,7 @@ import type { TrackerAlertCounts, TrackerAlertFilter } from '@/components/torren
 import { usePersistentState } from '@/hooks/usePersistentState'
 import { useQBittorrentMaindata } from '@/hooks/useQBittorrentMaindata'
 import { useSettings } from '@/hooks/useSettings'
+import { clearTorrentDetailsParams } from '@/lib/torrentLinks'
 import { Alert, Button, useDisclosure } from '@heroui/react'
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Panel, PanelGroup } from 'react-resizable-panels'
@@ -72,6 +73,29 @@ function readPage(value: string | null) {
 	return value && PAGE_NUMBER_PATTERN.test(value) && Number.isSafeInteger(page) ? page : 1
 }
 
+function useTorrentPage() {
+	const [params, setParams] = useSearchParams()
+	const pageParam = params.get('page')
+	const page = readPage(pageParam)
+	const updatePage = useCallback(
+		(nextPage: number, { replace = true, clearTorrent = false } = {}) => {
+			const next = new URLSearchParams(params)
+			if (clearTorrent) {
+				clearTorrentDetailsParams(next)
+			}
+			if (nextPage !== 1 || next.has('page')) {
+				next.set('page', String(nextPage))
+			}
+			if (next.toString() !== params.toString()) {
+				setParams(next, { replace })
+			}
+		},
+		[params, setParams]
+	)
+	const goToPage = useCallback((nextPage: number) => updatePage(nextPage, { replace: false }), [updatePage])
+	return { page, pageParam, updatePage, goToPage }
+}
+
 function useTorrentTablePreferences() {
 	const [storedPageSize, setRowsPerPage] = usePersistentState('rowsPerPage', '20')
 	const [storedSort, setSortDescriptor] = usePersistentState('torrentSort', DEFAULT_SORT)
@@ -118,15 +142,17 @@ function useTorrentDetailsLink(
 	openTorrent: (hash: string) => void
 ) {
 	const [params, setParams] = useSearchParams()
-	const linkedHash = params.get('torrent')
+	const linkedHash = params.get('torrent')?.toLowerCase()
 	const linkedTorrent = linkedHash ? torrents.get(linkedHash) : undefined
+	const filterLinkedTorrent = Boolean(linkedHash && params.get('torrentView') !== 'details')
+	const focusedTorrent = filterLinkedTorrent ? linkedTorrent : undefined
 	const resolvedLink = useRef<string | null>(null)
 	const torrentDetailsTitle = useRef<HTMLHeadingElement>(null)
 
 	const clearTorrentLink = useCallback(() => {
 		if (linkedHash) {
 			const next = new URLSearchParams(params)
-			next.delete('torrent')
+			clearTorrentDetailsParams(next)
 			setParams(next, { replace: true })
 		}
 	}, [linkedHash, params, setParams])
@@ -148,13 +174,11 @@ function useTorrentDetailsLink(
 		}
 	}, [openedHash])
 
-	return { linkedHash, linkedTorrent, openedTorrent, clearTorrentLink, torrentDetailsTitle }
+	return { linkedHash, linkedTorrent, focusedTorrent, filterLinkedTorrent, openedTorrent, clearTorrentLink, torrentDetailsTitle }
 }
 
 export function IndexPage() {
-	const [params, setParams] = useSearchParams()
-	const pageParam = params.get('page')
-	const page = readPage(pageParam)
+	const { page, pageParam, updatePage, goToPage } = useTorrentPage()
 	const { visibleColumns, torrentListRefreshRate, groupCopies } = useSettings()
 	const { TORRENTS, mergeMaindata } = useQBittorrentMaindata()
 
@@ -184,7 +208,6 @@ export function IndexPage() {
 	// const [selectionMode, setSelectionMode] = usePersistentState<SelectionMode>('selectionMode', 'multiple')
 	const torrentTableRef = useRef<HTMLTableElement>(null)
 	const virtualizedViewportRef = useRef<HTMLDivElement>(null)
-	const virtualizeRows = rowsPerPage === 'all' && torrents.length >= TORRENT_VIRTUALIZATION_THRESHOLD
 	const openLinkedTorrent = useCallback(
 		(hash: string) => {
 			setSelectedTorrents(new Set([hash]))
@@ -192,11 +215,8 @@ export function IndexPage() {
 		},
 		[setShowBottomPanel]
 	)
-	const { linkedHash, linkedTorrent, openedTorrent, clearTorrentLink, torrentDetailsTitle } = useTorrentDetailsLink(
-		TORRENTS,
-		showBottomPanel,
-		openLinkedTorrent
-	)
+	const { linkedHash, linkedTorrent, focusedTorrent, filterLinkedTorrent, openedTorrent, clearTorrentLink, torrentDetailsTitle } =
+		useTorrentDetailsLink(TORRENTS, showBottomPanel, openLinkedTorrent)
 
 	const headerColumns = useMemo(() => {
 		if (visibleColumns === 'all') {
@@ -229,25 +249,6 @@ export function IndexPage() {
 		return () => observer.disconnect()
 	}, [rowsPerPage])
 
-	// biome-ignore lint/correctness/useExhaustiveDependencies: Reset the scroll position each time the page or page size changes.
-	useEffect(() => {
-		scrollTorrentListToStart(virtualizedViewportRef.current ?? torrentTableRef.current?.parentElement)
-	}, [page, rowsPerPage, virtualizeRows])
-
-	const updatePage = useCallback(
-		(nextPage: number, { replace = true } = {}) => {
-			const next = new URLSearchParams(params)
-			if (nextPage !== 1 || next.has('page')) {
-				next.set('page', String(nextPage))
-			}
-			if (next.toString() !== params.toString()) {
-				setParams(next, { replace })
-			}
-		},
-		[params, setParams]
-	)
-	const goToPage = useCallback((nextPage: number) => updatePage(nextPage, { replace: false }), [updatePage])
-
 	const onRowsPerPageChange = useCallback(
 		(value: Selection) => {
 			const size = getSelectedTablePageSize(value, true)
@@ -264,9 +265,9 @@ export function IndexPage() {
 		(value?: string) => {
 			setSearchFilter(value ?? '')
 			scrollTorrentListToStart(virtualizedViewportRef.current)
-			updatePage(1)
+			updatePage(1, { clearTorrent: filterLinkedTorrent })
 		},
-		[updatePage]
+		[filterLinkedTorrent, updatePage]
 	)
 
 	const onTrackerAlertFilterChange = useCallback(
@@ -422,26 +423,38 @@ export function IndexPage() {
 		[clearTorrentLink, linkedHash]
 	)
 
-	const items = useMemo(
-		() =>
-			pagedGroups.flatMap((group) => {
-				const { torrents } = group
-				if (torrents.length === 1) {
-					return [itemForSingleTorrent(torrents[0])]
-				}
-				const hasSelectedCopy = torrents.slice(1).some(({ hash }) => selectedTorrents.has(hash))
-				const expanded = expandedGroups.has(group.key) || hasSelectedCopy
-				return (expanded ? torrents : torrents.slice(0, 1)).map((torrent, index) => ({
-					torrent,
-					copy: index > 0,
-					group:
-						index === 0 && torrents.length > 1
-							? { count: torrents.length, expanded, toggle: () => toggleCopies(group, expanded) }
-							: undefined,
-				}))
-			}),
-		[pagedGroups, expandedGroups, selectedTorrents, toggleCopies]
-	)
+	const {
+		items,
+		page: tablePage,
+		pages: tablePages,
+		virtualized: virtualizeRows,
+	} = useMemo(() => {
+		if (focusedTorrent) {
+			return { items: [itemForSingleTorrent(focusedTorrent)], page: 1, pages: 1, virtualized: false }
+		}
+		const items = pagedGroups.flatMap((group) => {
+			const { torrents } = group
+			if (torrents.length === 1) {
+				return [itemForSingleTorrent(torrents[0])]
+			}
+			const hasSelectedCopy = torrents.slice(1).some(({ hash }) => selectedTorrents.has(hash))
+			const expanded = expandedGroups.has(group.key) || hasSelectedCopy
+			return (expanded ? torrents : torrents.slice(0, 1)).map((torrent, index) => ({
+				torrent,
+				copy: index > 0,
+				group:
+					index === 0 && torrents.length > 1
+						? { count: torrents.length, expanded, toggle: () => toggleCopies(group, expanded) }
+						: undefined,
+			}))
+		})
+		return { items, page, pages, virtualized: rowsPerPage === 'all' && torrents.length >= TORRENT_VIRTUALIZATION_THRESHOLD }
+	}, [focusedTorrent, pagedGroups, expandedGroups, selectedTorrents, toggleCopies, page, pages, rowsPerPage, torrents.length])
+
+	// biome-ignore lint/correctness/useExhaustiveDependencies: Reset the scroll position each time the page or page size changes.
+	useEffect(() => {
+		scrollTorrentListToStart(virtualizedViewportRef.current ?? torrentTableRef.current?.parentElement)
+	}, [tablePage, rowsPerPage, virtualizeRows])
 
 	const visibleTorrentKeys = useMemo(() => new Set(items.map(({ torrent }) => torrent.hash)), [items])
 	const tableSelection = useMemo(() => {
@@ -468,7 +481,7 @@ export function IndexPage() {
 		triggerRef.current = target
 		const { left, width } = target.getBoundingClientRect()
 		setContextMenuOffset(x - (left + width / 2))
-		if (!selectedTorrents.has(torrentHash)) {
+		if (selectedTorrents.size < 2 && !selectedTorrents.has(torrentHash)) {
 			clearTorrentLink()
 			setSelectedTorrents(new Set([torrentHash]))
 		}
@@ -494,7 +507,7 @@ export function IndexPage() {
 						onStatusFilterChange={setStatusFilter}
 						onTrackerAlertFilterChange={onTrackerAlertFilterChange}
 						onTrackerFilterChange={setTrackerFilter}
-						searchFilter={searchFilter}
+						searchFilter={focusedTorrent?.hash ?? searchFilter}
 						selectedTorrentHashes={selectedTorrentHashes}
 						showBottomPanel={showBottomPanel}
 						statusCounts={statusCounts}
@@ -543,8 +556,8 @@ export function IndexPage() {
 					<TorrentTableBottom
 						onPageChange={goToPage}
 						onRowsPerPageChange={onRowsPerPageChange}
-						page={page}
-						pages={pages}
+						page={tablePage}
+						pages={tablePages}
 						rowsPerPage={rowsPerPage}
 						serverDownloadSessionTotal={serverState.dl_info_data ?? 0}
 						serverDownloadSpeed={serverState.dl_info_speed ?? 0}

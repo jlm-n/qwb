@@ -144,7 +144,7 @@ func (s *Service) titles(r *http.Request) (any, error) {
 	if day == "" {
 		day = today()
 	}
-	catalog, err := s.catalog(ctx, kind)
+	catalog, err := s.readCatalog(ctx, kind)
 	if err != nil {
 		return nil, err
 	}
@@ -190,7 +190,13 @@ func (s *Service) loadTitle(r *http.Request) (catalog, string, *mediaGroup, erro
 	} else if strings.HasPrefix(key, "tvdb_") {
 		kind = "show"
 	}
-	data, err := s.catalog(r.Context(), kind)
+	var data catalog
+	var err error
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		data, err = s.readCatalog(r.Context(), kind)
+	} else {
+		data, err = s.catalog(r.Context(), kind)
+	}
 	if err != nil {
 		return data, "", nil, err
 	}
@@ -329,7 +335,7 @@ func (s *Service) calendar(r *http.Request) (any, error) {
 	if from != "" && to != "" && from > to {
 		return nil, bad("The start date must be on or before the end date.")
 	}
-	catalog, err := s.catalog(ctx, "show")
+	catalog, err := s.readCatalog(ctx, "show")
 	if err != nil {
 		return nil, err
 	}

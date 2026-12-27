@@ -5,6 +5,8 @@ import { useEffect, useRef, useState } from 'react'
 const ACTIVE_POLL_MS = 750
 const IDLE_POLL_MS = 15_000
 
+type LibrarySnapshot = { status?: LibraryStatus; revision: number; readError?: string }
+
 export const libraryRefreshSources = [
 	'movies',
 	'tvshows',
@@ -33,8 +35,28 @@ function libraryDataChanged(previous: LibraryStatus | undefined, current: Librar
 	)
 }
 
+function withStartedRefresh(snapshot: LibrarySnapshot, started: LibraryStatus, source: LibraryRefreshSource): LibrarySnapshot {
+	const status = snapshot.status
+	const job = started.refreshes?.[source]
+	if (!(status?.refreshes && job?.running)) {
+		return snapshot
+	}
+	const readingTorrents = source === 'torrents' && started.progress?.phase === 'reading-torrents'
+	if (!readingTorrents && source !== 'tmdb' && source !== 'tvdb' && source !== 'metadata') {
+		return snapshot
+	}
+	return {
+		...snapshot,
+		status: {
+			...status,
+			...(readingTorrents ? { scanning: true, progress: started.progress } : {}),
+			refreshes: { ...status.refreshes, [source]: job },
+		},
+	}
+}
+
 export function useLibraryConnection(isLibraryPage: boolean) {
-	const [snapshot, setSnapshot] = useState<{ status?: LibraryStatus; revision: number; readError?: string }>({ revision: 0 })
+	const [snapshot, setSnapshot] = useState<LibrarySnapshot>({ revision: 0 })
 	const [attempt, setAttempt] = useState(0)
 	const readGeneration = useRef(0)
 	const [actions, setActions] = useState<Partial<Record<LibraryRefreshSource, { pending: boolean; error?: string }>>>({})
@@ -105,14 +127,8 @@ export function useLibraryConnection(isLibraryPage: boolean) {
 		let error: string | undefined
 		try {
 			const started = await startLibraryRefresh(source, controller.signal)
-			const job = started.refreshes?.[source]
-			if (!controller.signal.aborted && job?.running && (source === 'tmdb' || source === 'tvdb' || source === 'metadata')) {
-				setSnapshot((current) => {
-					if (!current.status?.refreshes) {
-						return current
-					}
-					return { ...current, status: { ...current.status, refreshes: { ...current.status.refreshes, [source]: job } } }
-				})
+			if (!controller.signal.aborted) {
+				setSnapshot((current) => withStartedRefresh(current, started, source))
 			}
 		} catch (reason) {
 			error = reason instanceof Error ? reason.message : 'Could not start the refresh.'

@@ -23,7 +23,7 @@ import (
 type InventoryRefreshOptions struct {
 	MoviesInterval, TVShowsInterval, TorrentsInterval time.Duration
 	QBittorrentURL                                    string
-	ReadTorrents                                      func(context.Context) (qbittorrent.Inventory, error)
+	ReadTorrents                                      func(context.Context, func(read, total int)) (qbittorrent.Inventory, error)
 }
 
 type inventoryJobs struct {
@@ -39,6 +39,8 @@ type inventoryProgress struct {
 	Source              string `json:"-"`
 	Phase               string `json:"phase"`
 	FilesFound          int    `json:"filesFound"`
+	TorrentsRead        int    `json:"torrentsRead"`
+	TorrentsTotal       int    `json:"torrentsTotal"`
 	TorrentFilesChecked int    `json:"torrentFilesChecked"`
 	TorrentFilesTotal   int    `json:"torrentFilesTotal"`
 	FilesSaved          int    `json:"filesSaved,omitempty"`
@@ -441,7 +443,11 @@ func (s *Service) refreshTorrentInventory(ctx context.Context, previous torrentR
 	}
 	deadline, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
-	inventory, err := read(deadline)
+	inventory, err := read(deadline, func(read, total int) {
+		s.changeProgress(func(p *inventoryProgress) {
+			p.TorrentsRead, p.TorrentsTotal = read, total
+		})
+	})
 	if err != nil {
 		previous.Error = new("Could not refresh the qBittorrent inventory.")
 		return previous, ctx.Err()

@@ -383,7 +383,7 @@ function TorrentFileList({
 								title="Normalize name"
 								radius="sm"
 								className="m-auto -mr-1"
-								onPress={() => setNewName(normalizeFileName(newName))}
+									onPress={() => setNewName(normalizeFileName(newName) || newName)}
 							>
 								<IconWand width={16} />
 							</Button>

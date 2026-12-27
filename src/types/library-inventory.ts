@@ -54,6 +54,8 @@ export interface LibraryFile {
 export interface LibraryScanProgress {
 	phase: 'discovering' | 'reading-torrents' | 'matching' | 'saving'
 	filesFound: number
+	torrentsRead?: number
+	torrentsTotal?: number
 	torrentFilesChecked: number
 	torrentFilesTotal: number
 	filesSaved?: number

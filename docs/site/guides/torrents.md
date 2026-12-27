@@ -8,9 +8,17 @@ Open **Torrents** from the QWB logo menu to control the qBittorrent instance con
 - Prefix a search with `/` to use a regular expression. For example, `/^hannibal[ .]s01/i` finds names starting with “Hannibal” followed by a space or period and “S01”. Regex search also checks the hash and is case-insensitive by default.
 - Combine **Status**, **Trackers**, **Tags**, and **Categories**. Status counts cover the full qBittorrent instance. **Active** includes transfers, checks, metadata retrieval, and moves. The tracker alerts filter distinguishes errors from warnings.
 - Click a column header to sort. At the bottom of the table, choose **Rows per page**. **Auto** sizes the page to the available height. QWB remembers the sort order and page size in the browser. When you change pages, it records the page number in the URL.
-- Click a row to select it and **Shift-click** to select a range in display order. Expand copies before selecting them. The footer shows how many torrents you selected and how many match the current filters.
+- Click a row to select it and **Shift-click** to select a range in display order.
 
-**Group copies** collapses completed torrents with the same name and a compatible size into one expandable row. Each copy has its own hash and tracker. Expand the group to act on an individual copy. A torrent link in the library opens that exact copy in **Torrents**.
+## Group copies
+
+Open the **Settings** gear in **Torrents**, then find **Group copies** under **App Settings**. QWB enables it by default and remembers your preference in the browser. The **Name** column must be visible to use grouping.
+
+QWB groups completed torrents with the same exact name after applying the current filters. Names are case-sensitive, and different reported sizes in bytes form separate groups. A torrent with an unknown size joins a group if there is exactly one known size for that name. Otherwise, torrents with that name and an unknown size share a separate group.
+
+The collapsed row shows the first torrent in the current sort order. Click **3 copies**, for example, to reveal all three torrents. Selecting the collapsed row selects only the visible torrent. To act on several copies, expand the group and select each intended row. Collapsing the group deselects any copies it hides.
+
+Grouping uses names and sizes, so a group can include torrents with different files, trackers, or save paths. Each torrent keeps its own qBittorrent entry and hash. A torrent link from the Library opens the exact torrent in **Torrents**.
 
 ## Add a torrent
 
@@ -25,7 +33,7 @@ To check the destination for a manual addition, use **Verify the save path** whe
 
 ## Work with selected torrents
 
-Right-click a row or open **Torrent actions**. The menu provides these actions.
+Right-click a row or open **Torrent actions**. When several torrents are selected, the menu acts on that selection even if you right-click another row.
 
 | Action | Effect |
 |---|---|

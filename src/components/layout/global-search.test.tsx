@@ -72,7 +72,7 @@ test.each([
 	{ kind: 'Movies', name: /New Harbor.*Watchlist/, path: '/library/watchlist?movie=25' },
 	{ kind: 'TV Shows', name: /Harbor Lights/, path: '/library/tv/harbor%2Fshow' },
 	{ kind: 'Episodes', name: /Across the Harbor.*S02E03/, path: '/library/tv/harbor%2Fshow?episode=407' },
-	{ kind: 'Torrents', name: /Harbor Lights S02E03 WEB-DL/, path: `/?page=5&torrent=${hash}` },
+	{ kind: 'Torrents', name: /Harbor Lights S02E03 WEB-DL/, path: `/?page=5&torrent=${hash}&torrentView=details` },
 ])('opens the exact $kind result from a grouped search', async ({ kind, name, path }) => {
 	const request = vi.fn<typeof fetch>().mockResolvedValue(Response.json(results))
 	vi.stubGlobal('fetch', request)

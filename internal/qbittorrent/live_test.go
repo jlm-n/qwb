@@ -67,3 +67,35 @@ func TestLiveSharesCursorAndKeepsSearchOnIdleCadence(t *testing.T) {
 	wait("1")
 	wait("1")
 }
+
+func TestLiveTorrentReadsCurrentFieldsAndObservesRemoval(t *testing.T) {
+	const hash = "1111111111111111111111111111111111111111"
+	var rids []string
+	client := Client{baseURL: "http://qwb-fixture", httpClient: &http.Client{Transport: liveTransport(func(r *http.Request) (*http.Response, error) {
+		rid := r.URL.Query().Get("rid")
+		rids = append(rids, rid)
+		payload := `{"rid":2,"torrents_removed":["` + hash + `"]}`
+		if rid == "0" {
+			payload = `{"rid":1,"full_update":true,"torrents":{"` + hash + `":{"name":"Fixture"}}}`
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(payload))}, nil
+	})}}
+	ctx := context.Background()
+	live := client.Live(ctx, LiveOptions{Interval: time.Hour})
+	defer live.Close()
+
+	fields, found, err := live.Torrent(ctx, hash)
+	if err != nil || !found || string(fields["name"]) != `"Fixture"` {
+		t.Fatalf("initial torrent lookup = %v, %v, %v", fields, found, err)
+	}
+	fields["name"][1] = 'X'
+	fields, found, err = live.Torrent(ctx, hash)
+	if err != nil || !found || string(fields["name"]) != `"Fixture"` || len(rids) != 1 {
+		t.Fatalf("cached lookup changed its fields or polled early: %v, %v, %v (%v)", fields, found, err, rids)
+	}
+	live.browser.lastPollAt = time.Time{}
+	fields, found, err = live.Torrent(ctx, hash)
+	if err != nil || found || fields != nil || len(rids) != 2 || rids[1] != "1" {
+		t.Fatalf("removed torrent lookup = %v, %v, %v (%v)", fields, found, err, rids)
+	}
+}

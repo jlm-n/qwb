@@ -90,9 +90,14 @@ export function ApplicationSettingsForm() {
 				)}
 			</Select>
 
-			<Switch size="sm" isSelected={groupCopies} onValueChange={setGroupCopies}>
-				Group copies
-			</Switch>
+			<div className="space-y-1">
+				<Switch size="sm" isSelected={groupCopies} onValueChange={setGroupCopies}>
+					Group copies
+				</Switch>
+				<p className="text-small text-default-600">
+					Group completed torrents by exact name and reported size. Click the copy count to reveal each torrent.
+				</p>
+			</div>
 
 			<Input
 				label="Torrent list refresh rate"

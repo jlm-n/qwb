@@ -16,7 +16,7 @@ type matchedShow struct {
 	episodes map[coordinate]providerEpisode
 }
 
-func (c catalog) reassignShowFiles(explicit map[string]savedTorrentMatch) {
+func (c catalog) reassignShowFiles(explicit map[string]savedTorrentMatch, paths func(string) bool) {
 	shows := make(map[string]matchedShow)
 	byName := make(map[string]map[string]*int)
 	for key, group := range c.groups {
@@ -40,6 +40,9 @@ func (c catalog) reassignShowFiles(explicit map[string]savedTorrentMatch) {
 	reassigned := make(map[string][]File)
 	for key, source := range shows {
 		source.group.files = slices.DeleteFunc(source.group.files, func(file File) bool {
+			if paths != nil && !paths(file.Path) {
+				return false
+			}
 			show, year, number, label := labeledEpisode(file.Path)
 			if label == "" {
 				return false
@@ -92,8 +95,10 @@ func labeledEpisode(file string) (string, *int, coordinate, string) {
 	return normalized(name), year, coordinates[0], label
 }
 
-func (c catalog) applyPreferredShowFolders() {
-	owners := make(map[string]*mediaGroup)
+type preferredShowFolders map[string]*mediaGroup
+
+func (c catalog) preferredShowFolders() preferredShowFolders {
+	owners := make(preferredShowFolders)
 	for _, group := range c.groups {
 		if group.kind != "show" || group.match.Metadata == nil || group.preferred == nil || *group.preferred == "" || !validFolder(*group.preferred) {
 			continue
@@ -103,6 +108,22 @@ func (c catalog) applyPreferredShowFolders() {
 		} else {
 			owners[*group.preferred] = group
 		}
+	}
+	return owners
+}
+
+func (owners preferredShowFolders) contains(filePath string) bool {
+	for folder := directory(filePath); folder != ""; folder = directory(folder) {
+		if owner, mapped := owners[folder]; mapped {
+			return owner != nil
+		}
+	}
+	return false
+}
+
+func (c catalog) applyPreferredShowFolders(owners preferredShowFolders) {
+	if len(owners) == 0 {
+		return
 	}
 	claimed := make(map[*mediaGroup][]File)
 	for key, group := range c.groups {

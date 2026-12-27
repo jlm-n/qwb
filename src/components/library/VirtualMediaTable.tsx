@@ -39,7 +39,7 @@ const columnWidths: Readonly<Record<string, number>> = {
 	fileCount: 65,
 	size: 84,
 	modified: 166,
-	association: 170,
+	association: 224,
 	actions: 218,
 }
 const mobileSpans = { half: 'col-span-2', 'three-quarters': 'col-span-3', full: 'col-span-full' }

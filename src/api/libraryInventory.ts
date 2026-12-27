@@ -9,12 +9,13 @@ import type {
 	LibraryRefreshSource,
 	LibraryStatus,
 } from '@/types/library-inventory'
-import type { MediaInfoShowScope } from '@/types/media-info'
+import type { MediaInfoFilesScope, MediaInfoShowScope } from '@/types/media-info'
 import { qwbFetch } from './qwbFetch.ts'
 
 export type LibraryFileFilter = LibraryFileFilters['association']
+type MediaInfoScope = MediaInfoShowScope | MediaInfoFilesScope
 
-async function request(path: string, method: 'GET' | 'POST', signal: AbortSignal, body?: MediaInfoShowScope): Promise<unknown> {
+async function request(path: string, method: 'GET' | 'POST', signal: AbortSignal, body?: MediaInfoScope): Promise<unknown> {
 	const url = new URL(`api/library/v1/${path}`, document.baseURI)
 	const response = await qwbFetch(url, {
 		method,
@@ -31,7 +32,7 @@ async function request(path: string, method: 'GET' | 'POST', signal: AbortSignal
 	return data
 }
 
-async function readStatus(path: string, method: 'GET' | 'POST', signal: AbortSignal, body?: MediaInfoShowScope): Promise<LibraryStatus> {
+async function readStatus(path: string, method: 'GET' | 'POST', signal: AbortSignal, body?: MediaInfoScope): Promise<LibraryStatus> {
 	const status = (await request(path, method, signal, body)) as Partial<LibraryStatus> | null
 	if (
 		typeof status?.scanning !== 'boolean' ||
@@ -47,7 +48,7 @@ export function getLibraryStatus(signal: AbortSignal): Promise<LibraryStatus> {
 	return readStatus('status', 'GET', signal)
 }
 
-export function startLibraryRefresh(source: LibraryRefreshSource, signal: AbortSignal, scope?: MediaInfoShowScope): Promise<LibraryStatus> {
+export function startLibraryRefresh(source: LibraryRefreshSource, signal: AbortSignal, scope?: MediaInfoScope): Promise<LibraryStatus> {
 	return readStatus(libraryRefreshPath(source), 'POST', signal, scope)
 }
 

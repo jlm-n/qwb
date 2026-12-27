@@ -392,6 +392,63 @@ it('limits a show, season, or episode MediaInfo refresh to its indexed video fil
 	expect(await requestMediaInfo('/refresh/mediainfo', 'POST', { showKey, season: 3 })).toMatchObject({ status: 404 })
 })
 
+it('analyzes selected indexed files and folders without falling back to a global refresh', async () => {
+	const extra = 'Nested/Another Movie.mkv'
+	const tvshows = join(scratch, 'tvshows')
+	await mkdir(tvshows)
+	await mkdir(join(movies, 'Nested'))
+	await Promise.all([
+		writeFile(join(movies, extra), movieContents),
+		writeFile(join(movies, 'Excluded.mkv'), movieContents),
+		writeFile(join(tvshows, movie), movieContents),
+	])
+	const database = new DatabaseSync(env.QWB_LIBRARY_DATABASE ?? '')
+	const root = await lstat(tvshows, { bigint: true })
+	database
+		.prepare('INSERT INTO roots (id, configuration, identity, last_scan_at) VALUES (?, ?, ?, ?)')
+		.run('tvshows', JSON.stringify([tvshows, '/tvshows', null]), `${root.dev}:${root.ino}`, new Date().toISOString())
+	const insert = database.prepare(
+		'INSERT INTO files (root, path, size, modified_at, identity, association, torrents) VALUES (?, ?, ?, ?, ?, ?, ?)'
+	)
+	const nested = await lstat(join(movies, extra), { bigint: true })
+	insert.run('movies', extra, Number(nested.size), nested.mtime.toISOString(), '', 'unassociated', '[]')
+	const episode = await lstat(join(tvshows, movie), { bigint: true })
+	insert.run('tvshows', movie, Number(episode.size), episode.mtime.toISOString(), '', 'unassociated', '[]')
+	database.close()
+
+	const output = JSON.stringify({ media: { track: [{ '@type': 'Video', Format: 'AVC' }] } })
+	await writeFile(join(env.PATH ?? '', 'mediainfo'), `#!/bin/sh\n[ "$1" = "--Output=JSON" ] || exit 1\nprintf '%s' '${output}'\n`, {
+		mode: 0o700,
+	})
+	const targets = [
+		{ root: 'movies', path: '' },
+		{ root: 'movies', path: movie, kind: 'file' },
+		{ root: 'movies', path: 'Excluded.mkv', kind: 'file' },
+		{ root: 'tvshows', path: movie, kind: 'file' },
+	]
+	expect(await requestMediaInfo('/refresh/mediainfo', 'POST', { targets, root: 'movies' })).toMatchObject({ status: 400 })
+	expect(await requestMediaInfo('/refresh/mediainfo', 'POST', { targets: [] })).toMatchObject({ status: 400 })
+	expect(await requestMediaInfo('/refresh/mediainfo', 'POST', { targets })).toMatchObject({
+		status: 202,
+		result: { mediainfo: { running: true, root: null, total: 2 } },
+	})
+	await vi.waitFor(async () => {
+		expect((await requestMediaInfo<MediaInfoRefreshStatus>('/mediainfo/refresh', 'GET')).result).toMatchObject({
+			running: false,
+			processed: 2,
+			total: 2,
+			failed: 0,
+			skipped: 0,
+			lastRefreshedAt: null,
+		})
+	})
+	const { result } = await requestMediaInfo<LibraryFilePage>('/files?type=video', 'GET')
+	expect(result?.files.filter(({ mediaInfo }) => mediaInfo).map(({ root, path }) => `${root}/${path}`)).toEqual([
+		`movies/${movie}`,
+		`tvshows/${movie}`,
+	])
+})
+
 it('only probes newly indexed files and invalid or changed cached analyses across refreshes and a restart', async () => {
 	const databasePath = join(scratch, 'media-cache.sqlite')
 	const file = (path: string): MediaInfoIndexedFile => ({

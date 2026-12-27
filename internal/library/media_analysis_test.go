@@ -3,11 +3,14 @@
 package library
 
 import (
+	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"syscall"
 	"testing"
 	"time"
@@ -74,6 +77,14 @@ fi
 	if !report.Saved || report.Name != "film.mkv" || report.Text != "Complete name : film.mkv\nVideo" {
 		t.Fatalf("unexpected MediaInfo report: %+v", report)
 	}
+
+	selected := fmt.Sprintf(`{"targets":[{"root":"movies","path":"Local.Film.2023"},{"root":"movies","path":%q,"kind":"file"}]}`, media)
+	callLibrary(t, handler, http.MethodPost, "/refresh/mediainfo", selected, http.StatusAccepted, nil)
+	scoped := waitForMediaInfoRefresh(t, handler)
+	if scoped.Total != 1 || scoped.Processed != 1 || scoped.Skipped != 0 || scoped.Failed != 0 || scoped.RefreshedAt != nil {
+		t.Fatalf("unexpected selected MediaInfo progress: %+v", scoped)
+	}
+
 	if err := os.Remove(binary); err != nil {
 		t.Fatal(err)
 	}
@@ -83,16 +94,93 @@ fi
 		t.Fatalf("unexpected cached result: %+v", report)
 	}
 	callLibrary(t, handler, http.MethodPost, "/refresh/mediainfo", `{"root":"movies"}`, http.StatusAccepted, nil)
+	progress := waitForMediaInfoRefresh(t, handler)
+	if progress.Total != 1 || progress.Processed != 1 || progress.Skipped != 1 || progress.Failed != 0 {
+		t.Fatalf("unexpected MediaInfo progress: %+v", progress)
+	}
+}
+
+func waitForMediaInfoRefresh(t *testing.T, handler http.Handler) mediaInfoRefresh {
+	t.Helper()
 	var progress mediaInfoRefresh
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
 		callLibrary(t, handler, http.MethodGet, "/mediainfo/refresh", "", http.StatusOK, &progress)
 		if !progress.Running {
-			break
+			return progress
 		}
 		time.Sleep(time.Millisecond)
 	}
-	if progress.Running || progress.Total != 1 || progress.Processed != 1 || progress.Skipped != 1 || progress.Failed != 0 {
-		t.Fatalf("unexpected MediaInfo progress: %+v", progress)
+	t.Fatalf("MediaInfo refresh did not finish: %+v", progress)
+	return progress
+}
+
+func TestBulkMediaInfoTargetsCurrentIndexedFiles(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "inventory.sqlite")
+	seedLibrary(t, path)
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`
+		INSERT INTO files VALUES('movies','direct.mkv',40,'2025-01-02','stub','unassociated','[]');
+		INSERT INTO files VALUES('movies','nested/direct.mkv',40,'2025-01-02','stub','unassociated','[]');
+		INSERT INTO inventory_files VALUES
+			('tvshows','rev2','Local.Show.2023/stale.mkv',10,'2025-01-02','stub','unassociated','[]',1,0),
+			('tvshows','rev2','Local.Show.2023/incomplete.mkv',10,'2025-01-02','stub','unassociated','[]',0,1);
+	`)
+	_ = db.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	service, err := Open(path, Options{Writable: true, MediaAnalysis: MediaAnalysisOptions{Movies: MediaPath{LocalPath: dir}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+
+	filter, ok := bulkAnalysisFilter(json.RawMessage(`[
+		{"root":"movies","path":""},
+		{"root":"tvshows","path":"Local.Show.2023"},
+		{"root":"tvshows","path":"Local.Show.2023/Season 1/Local.Show.S01.E01.mkv","kind":"file"},
+		{"root":"tvshows","path":"Old.Show"}
+	]`))
+	if !ok {
+		t.Fatal("valid selection rejected")
+	}
+	files, err := service.listAnalysisFiles(context.Background(), nil, filter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var selected []string
+	for _, file := range files {
+		selected = append(selected, file.root+"/"+file.relative)
+	}
+	if !slices.Equal(selected, []string{"movies/direct.mkv", "tvshows/Local.Show.2023/Season 1/Local.Show.S01.E01.mkv"}) {
+		t.Fatalf("unexpected selection: %q", selected)
+	}
+
+	handler := service.Handler()
+	for _, invalid := range []string{
+		`null`,
+		`{"targets":[]}`,
+		`{"targets":null}`,
+		`{"targets":[{"root":"movies"}]}`,
+		`{"targets":[{"root":"movies","path":"","kind":"file"}]}`,
+		`{"targets":[{"root":"movies","path":"Local.Film.2023","kind":null}]}`,
+		`{"targets":[{"root":"music","path":""}]}`,
+		`{"targets":[{"root":"movies","path":"../other"}]}`,
+		`{"targets":[{"root":"movies","path":""}],"showKey":"tvdb_15"}`,
+		`{"targets":[{"root":"movies","path":""}],"root":null}`,
+		`{"targets":[{"root":"movies","path":""}],"season":1}`,
+		`{"targets":[{"root":"movies","path":""}]}{}`,
+	} {
+		callLibrary(t, handler, http.MethodPost, "/refresh/mediainfo", invalid, http.StatusBadRequest, nil)
+	}
+	callLibrary(t, handler, http.MethodPost, "/refresh/mediainfo",
+		`{"targets":[{"root":"movies","path":"unknown.mkv","kind":"file"}]}`, http.StatusAccepted, nil)
+	if progress := waitForMediaInfoRefresh(t, handler); progress.Total != 0 || progress.Processed != 0 || progress.Error != nil || progress.RefreshedAt != nil {
+		t.Fatalf("unexpected progress for file absent from the inventory: %+v", progress)
 	}
 }

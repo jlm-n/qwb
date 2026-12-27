@@ -22,9 +22,13 @@ import { compileSearchPattern } from '@/lib/search'
 import type { MovieWatchlistResponse, ShowWatchlistResponse, WatchlistMovie, WatchlistShow } from '@/types/library-acquisition'
 import type { MediaCandidate } from '@/types/library-media'
 import { Button, Chip, Form, Input, Link, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader } from '@heroui/react'
-import { IconPlus } from '@tabler/icons-react'
+import { IconExternalLink, IconPlus } from '@tabler/icons-react'
 import { useState } from 'react'
 import { Link as RouterLink, useSearchParams } from 'react-router-dom'
+
+const titleCell = 'flex w-0 min-w-full items-center gap-3 whitespace-nowrap'
+const titleLink = 'min-w-0 flex-1 font-medium'
+const actionButtons = 'flex min-w-0 flex-wrap items-center gap-2 [td_&]:flex-nowrap'
 
 function movieTitle(movie: MediaCandidate): string {
 	return movie.year === null ? movie.title : `${movie.title} (${movie.year})`
@@ -137,13 +141,13 @@ function MovieLookupDialog({ onClose, onSaved }: { onClose: () => void; onSaved:
 	)
 }
 
-function WatchlistRelease({ movie, today }: { movie: WatchlistMovie; today: string }) {
+function WatchlistRelease({ movie, today, inline = false }: { movie: WatchlistMovie; today: string; inline?: boolean }) {
 	const { releaseDate, releaseType, releaseRegion } = movie
 	const upcoming = releaseDate !== null && releaseDate > today
 	const releaseDetails = [releaseType, releaseRegion].filter(Boolean).join(' · ')
 
 	return (
-		<div className="flex flex-col items-start gap-1">
+		<div className={inline ? 'flex items-center gap-2 whitespace-nowrap' : 'flex flex-col items-start gap-1'}>
 			<span className="whitespace-nowrap">{formatAirDate(releaseDate)}</span>
 			<Chip size="sm" variant="flat" color={upcoming ? 'primary' : 'default'}>
 				{releaseDate === null ? 'TBD' : upcoming ? 'Upcoming' : 'Released'}
@@ -155,32 +159,34 @@ function WatchlistRelease({ movie, today }: { movie: WatchlistMovie; today: stri
 
 function WatchlistTitle({ movie }: { movie: WatchlistMovie }) {
 	const { metadata, libraryTitleKey } = movie
+	const title = movieTitle(metadata)
 	return (
-		<div className="flex items-center gap-3">
+		<div className={titleCell}>
 			<MediaPoster kind="movie" url={metadata.posterUrl} />
-			<div className="flex flex-col items-start">
-				{libraryTitleKey && (
-					<Link
-						as={RouterLink}
-						className="font-medium"
-						size="sm"
-						underline="hover"
-						to={`/library/movies/${encodeURIComponent(libraryTitleKey)}`}
-					>
-						{movieTitle(metadata)}
-					</Link>
-				)}
+			{libraryTitleKey && (
 				<Link
-					className={libraryTitleKey ? 'text-tiny' : 'font-medium'}
+					as={RouterLink}
+					className={titleLink}
 					size="sm"
 					underline="hover"
-					href={movieUrl(metadata.id)}
-					target="_blank"
-					rel="noreferrer"
+					title={title}
+					to={`/library/movies/${encodeURIComponent(libraryTitleKey)}`}
 				>
-					{libraryTitleKey ? 'View on TMDB' : movieTitle(metadata)}
+					<span className="truncate">{title}</span>
 				</Link>
-			</div>
+			)}
+			<Link
+				className={libraryTitleKey ? 'shrink-0' : titleLink}
+				size="sm"
+				underline="hover"
+				aria-label={libraryTitleKey ? 'View on TMDB' : undefined}
+				title={libraryTitleKey ? 'View on TMDB' : title}
+				href={movieUrl(metadata.id)}
+				target="_blank"
+				rel="noreferrer"
+			>
+				{libraryTitleKey ? <IconExternalLink aria-hidden={true} size={16} /> : <span className="truncate">{title}</span>}
+			</Link>
 		</div>
 	)
 }
@@ -217,21 +223,18 @@ function MovieWatchlist({ selectedMovie }: { selectedMovie: number | null }) {
 			key: 'title',
 			label: 'Movie',
 			rowHeader: true,
-			compact: { span: 'full' },
 			sort: (movie) => movie.metadata.title,
 			cell: (movie) => <WatchlistTitle movie={movie} />,
 		},
 		{
 			key: 'release',
 			label: 'Release date',
-			compact: { span: 'half', showLabel: true },
 			sort: (movie) => movie.releaseDate,
-			cell: (movie) => <WatchlistRelease movie={movie} today={today} />,
+			cell: (movie) => <WatchlistRelease movie={movie} today={today} inline={true} />,
 		},
 		{
 			key: 'local',
 			label: 'Local files',
-			compact: { showLabel: true },
 			sort: (movie) => movie.localStatus,
 			cell: (movie) => (
 				<LocalFileStatus
@@ -244,19 +247,17 @@ function MovieWatchlist({ selectedMovie }: { selectedMovie: number | null }) {
 		{
 			key: 'torrent',
 			label: 'Torrents',
-			compact: { showLabel: true },
 			sort: (movie) => movie.torrentStatus,
 			cell: (movie) => <MediaTorrentStatusChip status={movie.torrentStatus} stale={movie.torrentEvidenceStale} />,
 		},
 		{
 			key: 'actions',
 			label: 'Actions',
-			compact: { span: 'full' },
 			cell: (movie) => {
 				const { id } = movie.metadata
 				const label = movieTitle(movie.metadata)
 				return (
-					<div className="flex min-w-0 flex-wrap items-center gap-2">
+					<div className={actionButtons}>
 						{movie.localStatus !== 'present' && canSearch && (
 							<TrackerSearchButton target={{ kind: 'movie', tmdbId: id }} label={label} />
 						)}
@@ -284,7 +285,6 @@ function MovieWatchlist({ selectedMovie }: { selectedMovie: number | null }) {
 			<MediaTable
 				fillViewport={true}
 				fillColumn="title"
-				compactCards={true}
 				tableId="watchlist"
 				label="Movie watchlist"
 				columns={columns}
@@ -389,19 +389,19 @@ function ShowWatchlist() {
 			key: 'title',
 			label: 'TV show',
 			rowHeader: true,
-			compact: { span: 'full' },
 			sort: (show) => show.title,
 			cell: (show) => (
-				<div className="flex items-center gap-3">
+				<div className={titleCell}>
 					<MediaPoster kind="show" url={show.metadata.posterUrl} />
 					<Link
 						as={RouterLink}
-						className="font-medium"
+						className={titleLink}
 						size="sm"
 						underline="hover"
+						title={show.title}
 						to={`/library/tv/${encodeURIComponent(show.key)}`}
 					>
-						{show.title}
+						<span className="truncate">{show.title}</span>
 					</Link>
 				</div>
 			),
@@ -409,40 +409,39 @@ function ShowWatchlist() {
 		{
 			key: 'next-episode',
 			label: 'Next episode',
-			compact: { span: 'half', showLabel: true },
 			sort: (show) => show.nextEpisode?.airDate ?? null,
-			cell: ({ nextEpisode }) =>
-				nextEpisode ? (
-					<div className="flex flex-col gap-1">
-						<span className="whitespace-nowrap">{formatAirDate(nextEpisode.airDate)}</span>
-						<span className="text-tiny text-default-600">
-							{episodeCode(nextEpisode)} · {nextEpisode.title}
+			cell: ({ nextEpisode }) => {
+				if (!nextEpisode) {
+					return '—'
+				}
+				const episode = `${episodeCode(nextEpisode)} · ${nextEpisode.title}`
+				return (
+					<div className="flex items-center gap-2 whitespace-nowrap">
+						<span>{formatAirDate(nextEpisode.airDate)}</span>
+						<span className="max-w-32 truncate text-tiny text-default-600" title={episode}>
+							{episode}
 						</span>
 					</div>
-				) : (
-					'—'
-				),
+				)
+			},
 		},
 		{
 			key: 'missing',
 			label: 'Missing episodes',
-			compact: { showLabel: true },
 			sort: (show) => show.missingEpisodeCount ?? null,
 			cell: (show) => show.missingEpisodeCount ?? '—',
 		},
 		{
 			key: 'torrent',
 			label: 'Torrents',
-			compact: { showLabel: true },
 			sort: (show) => show.torrentStatus,
 			cell: (show) => <MediaTorrentStatusChip status={show.torrentStatus} stale={show.torrentEvidenceStale} />,
 		},
 		{
 			key: 'actions',
 			label: 'Actions',
-			compact: { span: 'full' },
 			cell: (show) => (
-				<div className="flex min-w-0 flex-wrap items-center gap-2">
+				<div className={actionButtons}>
 					{canSearch && <TrackerSearchButton target={{ kind: 'show', showKey: show.key }} label={show.title} />}
 					<Button
 						size="sm"
@@ -467,7 +466,6 @@ function ShowWatchlist() {
 			<MediaTable
 				fillViewport={true}
 				fillColumn="title"
-				compactCards={true}
 				tableId="watchlist-shows"
 				label="TV show watchlist"
 				columns={columns}

@@ -4,7 +4,7 @@ import { useLibraryTablePreference } from '@/hooks/useLibraryTablePreference'
 import { indexedFileSize } from '@/lib/libraryFileSize'
 import type { MediaEpisode, MediaTitleDetail } from '@/types/library-media'
 import { Accordion, AccordionItem, Alert, Button, type Selection } from '@heroui/react'
-import { IconChevronDown, IconChevronRight, IconRefresh } from '@tabler/icons-react'
+import { IconRefresh } from '@tabler/icons-react'
 import prettyBytes from 'pretty-bytes'
 import { type ReactNode, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { EpisodeFilesDrawer } from './EpisodeFilesDrawer.tsx'
@@ -13,6 +13,7 @@ import { MediaFileTags } from './MediaFileTags.tsx'
 import { type MediaColumn, MediaTable, compileMediaSearch } from './MediaTable.tsx'
 import { RefreshProgress } from './RefreshStatus.tsx'
 import { ScopedMediaInfoProgress, type ScopedMediaInfoRefresh } from './ScopedMediaInfoRefresh.tsx'
+import { TableDisclosureButton } from './TableDisclosureButton.tsx'
 import { TrackerSearchButton } from './TrackerSearchButton.tsx'
 import { type EpisodeEvidenceTab, episodeCode, episodeColumns, episodeSearchFields, episodeTrackerColumn } from './mediaEvidence.tsx'
 import { type MediaAvailability, MediaAvailabilityFilter, isMediaAvailability, matchesAvailability } from './mediaStatus.tsx'
@@ -98,22 +99,15 @@ function showEpisodeColumns(
 			cell: (episode) => {
 				const label = nameColumn.cell(episode)
 				const expanded = files.expanded.has(episode.id)
-				const Chevron = expanded ? IconChevronDown : IconChevronRight
 				return (
 					<div className="flex min-w-0 items-center gap-1">
 						{episode.files.length > 0 ? (
-							<Button
-								isIconOnly={true}
-								size="sm"
-								variant="light"
-								className="size-6 min-w-0 shrink-0 text-default-600"
-								aria-label={`${expanded ? 'Hide' : 'Show'} files for ${episodeCode(episode)}`}
-								aria-expanded={expanded}
-								aria-controls={expanded ? files.listId(episode) : undefined}
-								onPress={() => files.toggle(episode)}
-							>
-								<Chevron size={16} aria-hidden={true} />
-							</Button>
+							<TableDisclosureButton
+								expanded={expanded}
+								label={`${expanded ? 'Hide' : 'Show'} files for ${episodeCode(episode)}`}
+								controls={expanded ? files.listId(episode) : undefined}
+								onToggle={() => files.toggle(episode)}
+							/>
 						) : (
 							<span className="w-6 shrink-0" aria-hidden={true} />
 						)}

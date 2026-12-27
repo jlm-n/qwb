@@ -1,4 +1,4 @@
-import { libraryScanCounts, libraryScanDetail } from '@/lib/libraryRefresh'
+import { libraryScanCounts, libraryScanDetail, libraryScanPhaseLabels } from '@/lib/libraryRefresh'
 import type { LibraryRefreshSource, LibraryRefreshStatus, LibraryStatus } from '@/types/library-inventory'
 import { Alert, Button, Popover, PopoverContent, PopoverTrigger, Progress } from '@heroui/react'
 import { IconChevronDown, IconRefresh } from '@tabler/icons-react'
@@ -98,7 +98,7 @@ function MetadataRefreshProgress({
 	return <RefreshProgress label={`${label} refresh`} ariaLabel={`${sourceLabels[source]} progress`} progress={counts || undefined} />
 }
 
-export function LibraryMetadataRefreshProgress({ status, actions }: { status: LibraryStatus; actions: RefreshActions }) {
+function LibraryMetadataRefreshProgress({ status, actions }: { status: LibraryStatus; actions: RefreshActions }) {
 	const sources = status.refreshes?.tvdb || status.refreshes?.tmdb ? metadataProviders : (['metadata'] as const)
 	const running = sources.filter((source) => status.refreshes?.[source]?.running || actions[source]?.pending)
 	if (running.length === 0) {
@@ -113,6 +113,37 @@ export function LibraryMetadataRefreshProgress({ status, actions }: { status: Li
 				<MetadataRefreshProgress key={source} source={source} progress={status.refreshes?.[source]?.metadataProgress} />
 			))}
 		</section>
+	)
+}
+
+function LibraryTorrentInventoryProgress({ status }: { status: LibraryStatus }) {
+	const progress = status.scanning ? status.progress : undefined
+	if (!progress || progress.phase === 'discovering' || (progress.phase !== 'reading-torrents' && !status.refreshes?.torrents?.running)) {
+		return null
+	}
+	const counts = libraryScanCounts(progress)
+	const detail = libraryScanDetail(progress, counts)
+	return (
+		<section aria-label="qBittorrent inventory progress" className="shrink-0 border-b border-divider bg-content1 px-3 py-2">
+			<RefreshProgress
+				label={libraryScanPhaseLabels[progress.phase]}
+				ariaLabel="qBittorrent inventory progress"
+				progress={counts && detail ? { ...counts, detail } : undefined}
+			/>
+		</section>
+	)
+}
+
+export function LibraryRefreshIndicators({
+	status,
+	actions,
+	showTorrentInventory,
+}: { status: LibraryStatus; actions: RefreshActions; showTorrentInventory: boolean }) {
+	return (
+		<>
+			<LibraryMetadataRefreshProgress status={status} actions={actions} />
+			{showTorrentInventory && <LibraryTorrentInventoryProgress status={status} />}
+		</>
 	)
 }
 

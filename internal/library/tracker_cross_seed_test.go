@@ -22,6 +22,12 @@ func (read fakeCrossSeedSource) Snapshot(ctx context.Context) (qbittorrent.Snaps
 	return read(ctx)
 }
 
+func (read fakeCrossSeedSource) Torrent(ctx context.Context, hash string) (qbittorrent.Fields, bool, error) {
+	snapshot, err := read(ctx)
+	fields, exists := snapshot.Torrents[hash]
+	return fields, exists, err
+}
+
 func TestNativeCrossSeedRequiresCompleteIdenticalFilesAndObservedRecheck(t *testing.T) {
 	const sourceHash = "1111111111111111111111111111111111111111"
 	const candidateHash = "2222222222222222222222222222222222222222"

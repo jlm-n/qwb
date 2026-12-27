@@ -44,6 +44,8 @@ type Service struct {
 	metadataOps   metadataOperations
 	metadataJobs  *metadataScheduler
 	searchIndex   searchEntriesCache
+	readVersion   catalogVersionReader
+	readCatalogs  map[string]*catalogReadCache
 	db            *sql.DB
 	opts          Options
 	tables        map[string]bool
@@ -77,7 +79,15 @@ func Open(path string, options ...Options) (*Service, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(4)
-	service := &Service{db: db, opts: opts, searchIndex: searchEntriesCache{gate: make(chan struct{}, 1)}}
+	service := &Service{
+		db:          db,
+		opts:        opts,
+		searchIndex: searchEntriesCache{gate: make(chan struct{}, 1)},
+		readCatalogs: map[string]*catalogReadCache{
+			"movie": {gate: make(chan struct{}, 1)},
+			"show":  {gate: make(chan struct{}, 1)},
+		},
+	}
 	if err := service.initialize(); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("open library inventory: %w", err)
@@ -146,6 +156,7 @@ func (s *Service) Close() error {
 		s.analysis.wg.Wait()
 	}
 	s.closeSearchIndex()
+	s.closeCatalogVersion()
 	return s.db.Close()
 }
 
@@ -183,11 +194,18 @@ func endpoint(fn operation) http.HandlerFunc {
 }
 
 func decodeBody(r *http.Request, target any) error {
-	decoder := json.NewDecoder(io.LimitReader(r.Body, 65537))
+	return decodeBodyWithLimit(r, target, 64<<10)
+}
+
+const maxBulkLibraryBody = 4 << 20
+
+func decodeBodyWithLimit(r *http.Request, target any, limit int64) error {
+	body := &io.LimitedReader{R: r.Body, N: limit + 1}
+	decoder := json.NewDecoder(body)
 	if err := decoder.Decode(target); err != nil {
 		return bad("Enter a valid JSON request.")
 	}
-	if decoder.InputOffset() > 65536 || decoder.Decode(new(any)) != io.EOF {
+	if decoder.Decode(new(any)) != io.EOF || body.N == 0 {
 		return bad("Enter a valid JSON request.")
 	}
 	return nil

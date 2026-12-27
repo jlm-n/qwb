@@ -47,7 +47,10 @@ func (s *Service) savedTorrentEvidence(ctx context.Context, db reader) ([]savedT
 	return entries, matches, err
 }
 
-func (c catalog) applyTorrentEvidence(members []savedTorrentFile, matches map[string]savedTorrentMatch) {
+func (c catalog) applyTorrentEvidence(kind string, members []savedTorrentFile, matches map[string]savedTorrentMatch) {
+	if len(members) == 0 {
+		return
+	}
 	folders := make(map[[2]string]string)
 	byName := make(map[[2]string]map[string]*int)
 	for key, group := range c.groups {
@@ -93,10 +96,10 @@ func (c catalog) applyTorrentEvidence(members []savedTorrentFile, matches map[st
 				}
 			}
 		}
-		if key == "" && member.Root != "tvshows" {
+		if key == "" && kind != "show" && member.Root != "tvshows" {
 			key = movieTorrentNameMatch(member, byName)
 		}
-		if key == "" && member.Root != "movies" {
+		if key == "" && kind != "movie" && member.Root != "movies" {
 			for _, label := range []string{videoStem(member.Path), member.Torrent.Name} {
 				name, year := titleOf("show", label)
 				if matched, unique := uniqueTorrentName(byName[[2]string{"tvshows", normalized(name)}], year, false); unique {

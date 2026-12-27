@@ -21,7 +21,7 @@ func (s *Service) Supports(r *http.Request) bool {
 		}
 	case http.MethodPost:
 		switch path {
-		case "/folders/delete-preview", "/folders/delete":
+		case "/folders/delete-preview", "/folders/delete", "/folders/batch-delete-preview", "/folders/batch-delete":
 			return s.inventoryJobs != nil && s.opts.Deletion.Owner != nil
 		case "/scans", "/refresh/filesystem", "/refresh/filesystem/movies", "/refresh/filesystem/tvshows", "/refresh/torrents":
 			return s.inventoryJobs != nil

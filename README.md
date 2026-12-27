@@ -119,7 +119,7 @@ Use **Find alternatives** in the Torrents context menu and enable **Cross-seed o
 
 Cross-seeding uses paths reported by qBittorrent, including save paths outside the library mounts. QWB verifies that preallocation is disabled before submitting a cross-seed because it can resize shared files.
 
-In the Torrents table, **Group copies** collapses same-name completed torrents. Expand the copies to select and manage each torrent individually. Torrent links in the Library open the exact copy in Torrents.
+In **App Settings**, **Group copies** groups completed torrents by exact name and reported size. Use the copy count to reveal and select individual torrents. [Group copies guide](docs/site/guides/torrents.md#group-copies)
 
 ### Review torrent adds
 

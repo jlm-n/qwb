@@ -5,7 +5,9 @@ package library
 import (
 	"context"
 	"database/sql"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -22,6 +24,105 @@ func waitInventoryJob(t *testing.T, service *Service) {
 	}
 	if service.inventoryProgress() != nil {
 		t.Fatal("inventory job did not finish")
+	}
+}
+
+func TestTorrentInventoryRefreshReportsTorrentWork(t *testing.T) {
+	list := make(chan struct{})
+	failedTorrent := make(chan struct{})
+	lastTorrent := make(chan struct{})
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		wait := func(gate <-chan struct{}) bool {
+			select {
+			case <-gate:
+				return true
+			case <-r.Context().Done():
+				return false
+			}
+		}
+		switch r.URL.Path {
+		case "/api/v2/torrents/info":
+			if wait(list) {
+				_, _ = io.WriteString(w, `[
+					{"hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"Unavailable","content_path":"/movies/unavailable.mkv"},
+					{"hash":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","name":"Sample","content_path":"/movies/sample.mkv"}
+				]`)
+			}
+		case "/api/v2/torrents/files":
+			switch r.URL.Query().Get("hash") {
+			case "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa":
+				if wait(failedTorrent) {
+					w.WriteHeader(http.StatusBadGateway)
+				}
+			case "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb":
+				if wait(lastTorrent) {
+					_, _ = io.WriteString(w, `[{"index":0,"name":"sample.mkv","size":100,"progress":1,"priority":1}]`)
+				}
+			default:
+				http.NotFound(w, r)
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer upstream.Close()
+	client, err := qbittorrent.NewClient(upstream.URL, "fixture-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	service, err := Open(filepath.Join(dir, "inventory.sqlite"), Options{
+		Writable: true,
+		MediaAnalysis: MediaAnalysisOptions{
+			Movies:  MediaPath{LocalPath: filepath.Join(dir, "movies"), TorrentPath: "/movies"},
+			TVShows: MediaPath{LocalPath: filepath.Join(dir, "tvshows"), TorrentPath: "/tvshows"},
+		},
+		InventoryRefresh: InventoryRefreshOptions{QBittorrentURL: upstream.URL, ReadTorrents: client.Inventory},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+
+	handler := service.Handler()
+	callLibrary(t, handler, http.MethodPost, "/refresh/torrents", "", http.StatusAccepted, nil)
+	expectProgress := func(read, total int) {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for {
+			var status struct {
+				Progress  *inventoryProgress
+				Refreshes map[string]freshness
+			}
+			callLibrary(t, handler, http.MethodGet, "/status", "", http.StatusOK, &status)
+			progress, torrents := status.Progress, status.Refreshes["torrents"]
+			if progress != nil && progress.Phase == "reading-torrents" && progress.TorrentsRead == read && progress.TorrentsTotal == total {
+				if !torrents.Running || torrents.Progress == nil || *torrents.Progress != *progress {
+					t.Fatalf("torrent refresh did not expose the active progress: %+v", torrents)
+				}
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("want %d of %d torrents read, got %+v", read, total, progress)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	expectProgress(0, 0)
+	close(list)
+	expectProgress(0, 2)
+	close(failedTorrent)
+	expectProgress(1, 2)
+	close(lastTorrent)
+	waitInventoryJob(t, service)
+
+	var finished struct {
+		Progress         *inventoryProgress
+		TorrentInventory string
+	}
+	callLibrary(t, handler, http.MethodGet, "/status", "", http.StatusOK, &finished)
+	if finished.Progress != nil || finished.TorrentInventory != "incomplete" {
+		t.Fatalf("expected the progress to clear and the inventory to remain incomplete: %+v", finished)
 	}
 }
 
@@ -61,7 +162,7 @@ func TestInventoryRefreshPublishesOnlyVerifiedGenerations(t *testing.T) {
 			Mappings: []MediaPath{{LocalPath: outside, TorrentPath: "/downloads"}},
 		}, InventoryRefresh: InventoryRefreshOptions{
 			QBittorrentURL: "http://127.0.0.1:9",
-			ReadTorrents: func(context.Context) (qbittorrent.Inventory, error) {
+			ReadTorrents: func(context.Context, func(int, int)) (qbittorrent.Inventory, error) {
 				return qbittorrent.Inventory{Complete: true, Members: []qbittorrent.InventoryMember{first}}, nil
 			},
 		},

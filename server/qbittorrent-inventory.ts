@@ -23,6 +23,8 @@ interface FileMetadata {
 	priority: number
 }
 
+type InventoryProgress = (read: number, total: number) => void
+
 const REQUEST_TIMEOUT_MS = 15_000
 const INVENTORY_TIMEOUT_MS = 60_000
 const FILE_REQUEST_CONCURRENCY = 6
@@ -266,10 +268,13 @@ async function readInventoryMembers(
 	base: URL,
 	apiKey: string,
 	signal: AbortSignal,
-	includeDestinationPaths = false
+	includeDestinationPaths = false,
+	onProgress?: InventoryProgress
 ): Promise<TorrentInventory> {
 	const inventory: TorrentInventory = { complete: true, members: [] }
 	const pending = torrents.values()
+	let read = 0
+	onProgress?.(read, torrents.length)
 	const worker = async () => {
 		for (const torrent of pending) {
 			const members = await readMembers(torrent, base, apiKey, signal, includeDestinationPaths)
@@ -282,17 +287,18 @@ async function readInventoryMembers(
 					inventory.members.push(member)
 				}
 			}
+			onProgress?.(++read, torrents.length)
 		}
 	}
 	await Promise.all(Array.from({ length: Math.min(torrents.length, FILE_REQUEST_CONCURRENCY) }, worker))
 	return inventory
 }
 
-export async function readTorrentInventory(target: URL, apiKey: string): Promise<TorrentInventory> {
+export async function readTorrentInventory(target: URL, apiKey: string, onProgress?: InventoryProgress): Promise<TorrentInventory> {
 	const base = torrentsEndpoint(target)
 	const signal = AbortSignal.timeout(INVENTORY_TIMEOUT_MS)
 	const torrents = await readTorrentList(base, apiKey, signal, true)
-	return readInventoryMembers(torrents, base, apiKey, signal)
+	return readInventoryMembers(torrents, base, apiKey, signal, false, onProgress)
 }
 
 export async function readTorrentMember(target: URL, apiKey: string, hash: string, index: number) {

@@ -82,6 +82,10 @@ describe('qBittorrent inventory', () => {
 
 	it('requests missing file lists and retains resolved members when another manifest fails', async () => {
 		const missingHash = 'b'.repeat(40)
+		let finishMissingRequest!: (response: Response) => void
+		const missingResponse = new Promise<Response>((resolve) => {
+			finishMissingRequest = resolve
+		})
 		const request = vi.fn((url: URL) => {
 			if (url.pathname.endsWith('/info')) {
 				return Promise.resolve(
@@ -92,17 +96,29 @@ describe('qBittorrent inventory', () => {
 					])
 				)
 			}
-			return Promise.resolve(
-				url.searchParams.get('hash') === hash ? Response.json([member('Movie.mkv')]) : new Response(null, { status: 404 })
-			)
+			return url.searchParams.get('hash') === hash ? Promise.resolve(Response.json([member('Movie.mkv')])) : missingResponse
 		})
 		vi.stubGlobal('fetch', request)
 
-		expect(await readTorrentInventory(target, 'test-token')).toEqual({
+		const progress = vi.fn()
+		const inventory = readTorrentInventory(target, 'test-token', progress)
+		try {
+			await vi.waitFor(() =>
+				expect(progress.mock.calls).toEqual([
+					[0, 3],
+					[1, 3],
+					[2, 3],
+				])
+			)
+		} finally {
+			finishMissingRequest(new Response(null, { status: 404 }))
+		}
+		expect(await inventory).toEqual({
 			complete: false,
 			members: [{ hash, name: 'Movie', index: 0, path: '/movies/Movie.mkv', size: 10, progress: 1, priority: 1 }],
 			unresolved: expect.arrayContaining([{ hash: missingHash }, { hash: 'c'.repeat(40) }]),
 		})
+		expect(progress.mock.lastCall).toEqual([3, 3])
 		expect(request).toHaveBeenCalledTimes(3)
 	})
 

@@ -7,6 +7,7 @@ import type { LibraryStatus } from '@/types/library-inventory'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, expect, test, vi } from 'vitest'
+import { TorrentChangeLocationModal } from './TorrentChangeLocationModal.tsx'
 import { TorrentContextMenu } from './TorrentContextMenu.tsx'
 
 const completedHash = 'a'.repeat(40)
@@ -239,6 +240,25 @@ test.each([
 	const fetchRequest = await openActions(hashes, capabilities)
 	expect(screen.queryByRole('menuitem', { name: 'Find alternatives' })).toBeNull()
 	expect(fetchRequest).toHaveBeenCalledTimes(1)
+})
+
+test('suggests a visible movie folder when the release starts with a bracketed group', async () => {
+	const name = '[Baws] Violet Evergarden The Movie v2 (BD 4K HEVC TrueHD) [04D69662].mkv'
+	const fetchFiles = vi.fn<typeof fetch>().mockResolvedValue(Response.json([{ name }]))
+	vi.stubGlobal('fetch', fetchFiles)
+	render(
+		<TorrentChangeLocationModal
+			isOpen={true}
+			torrentHashes={[completedHash]}
+			currentLocation="/downloads"
+			currentName={name}
+			onClose={() => undefined}
+		/>
+	)
+	fireEvent.click(screen.getByTitle('Normalize location'))
+	const location = screen.getByLabelText<HTMLInputElement>('New location')
+	await waitFor(() => expect(location.value).toBe('/movies/Baws.Violet.Evergarden.The.Movie.v2.BD.4K.HEVC.TrueHD.04D69662'))
+	expect(fetchFiles.mock.calls.map(([input]) => String(input))).toEqual(['/api/v2/torrents/files'])
 })
 
 test('removes only the hashes confirmed before the selection changed', async () => {

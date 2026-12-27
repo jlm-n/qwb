@@ -40,6 +40,38 @@ func NewEntry(result map[string]any, fields []string) Entry {
 	}
 }
 
+// EntryBuilder reuses normalized fields while constructing one library snapshot.
+// In particular, every episode of a show includes the same titles and aliases.
+type EntryBuilder struct {
+	normalizedFields map[string]string
+}
+
+func (b *EntryBuilder) normalize(value string) string {
+	if cached, ok := b.normalizedFields[value]; ok {
+		return cached
+	}
+	if b.normalizedFields == nil {
+		b.normalizedFields = make(map[string]string)
+	}
+	text := normalize(value)
+	b.normalizedFields[value] = text
+	return text
+}
+
+func (b *EntryBuilder) Entry(result map[string]any, fields []string) Entry {
+	title, _ := result["title"].(string)
+	fields = append([]string{title}, fields...)
+	var text strings.Builder
+	text.WriteByte(' ')
+	for _, field := range fields {
+		if normalized := b.normalize(field); normalized != "" {
+			text.WriteString(normalized)
+			text.WriteByte(' ')
+		}
+	}
+	return Entry{Result: result, fields: fields, normalizedTitle: b.normalize(title), searchText: text.String()}
+}
+
 type Sources struct {
 	Library  func(context.Context) ([]Entry, error)
 	Torrents func(context.Context) ([]Entry, error)
@@ -215,6 +247,31 @@ type rankedGroup struct {
 	top   []rankedResult
 }
 
+func (candidate rankedResult) precedes(other rankedResult, sorter *collate.Collator) bool {
+	if candidate.score != other.score {
+		return candidate.score > other.score
+	}
+	order := sorter.CompareString(candidate.title, other.title)
+	return order < 0 || (order == 0 && candidate.key < other.key)
+}
+
+func (group *rankedGroup) add(candidate rankedResult, sorter *collate.Collator) {
+	group.total++
+	index := len(group.top)
+	// Most matches lose to the lowest-ranked result and need only one comparison.
+	for index > 0 && candidate.precedes(group.top[index-1], sorter) {
+		index--
+	}
+	if index >= resultsPerGroup {
+		return
+	}
+	if len(group.top) < resultsPerGroup {
+		group.top = append(group.top, rankedResult{})
+	}
+	copy(group.top[index+1:], group.top[index:])
+	group.top[index] = candidate
+}
+
 func rankedGroups(ctx context.Context, rank rankEntry, sources ...[]Entry) ([]Group, error) {
 	groups := make(map[string]*rankedGroup, len(groupOrder))
 	sorter := collate.New(language.Und)
@@ -234,27 +291,7 @@ func rankedGroups(ctx context.Context, rank rankEntry, sources ...[]Entry) ([]Gr
 			groups[kind] = group
 		}
 		key, _ := entry.Result["hash"].(string)
-		group.total++
-		candidate := rankedResult{score: score, title: title, key: key, result: entry.Result}
-		for i, old := range group.top {
-			if score < old.score {
-				continue
-			}
-			if score == old.score {
-				order := sorter.CompareString(title, old.title)
-				if order > 0 || (order == 0 && key >= old.key) {
-					continue
-				}
-			}
-			group.top = append(group.top, rankedResult{})
-			copy(group.top[i+1:], group.top[i:])
-			group.top[i] = candidate
-			group.top = group.top[:min(len(group.top), resultsPerGroup)]
-			return nil
-		}
-		if len(group.top) < resultsPerGroup {
-			group.top = append(group.top, candidate)
-		}
+		group.add(rankedResult{score: score, title: title, key: key, result: entry.Result}, sorter)
 		return nil
 	}
 	for _, entries := range sources {

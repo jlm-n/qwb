@@ -1,5 +1,12 @@
 import type { LibraryRefreshSource, LibraryScanProgress } from '../types/library-inventory.ts'
 
+export const libraryScanPhaseLabels: Record<LibraryScanProgress['phase'], string> = {
+	discovering: 'Scanning library folders',
+	'reading-torrents': 'Reading qBittorrent inventory',
+	matching: 'Checking torrent files',
+	saving: 'Saving inventory',
+}
+
 export function libraryRefreshPath(source: LibraryRefreshSource) {
 	if (source === 'movies' || source === 'tvshows') {
 		return `refresh/filesystem/${source}`
@@ -11,6 +18,10 @@ export function libraryRefreshPath(source: LibraryRefreshSource) {
 }
 
 export function libraryScanCounts(progress: LibraryScanProgress | null | undefined) {
+	const torrentsTotal = progress?.torrentsTotal ?? 0
+	if (progress?.phase === 'reading-torrents' && torrentsTotal > 0) {
+		return { current: progress.torrentsRead ?? 0, total: torrentsTotal, unit: 'torrents checked' }
+	}
 	if (progress?.phase === 'matching' && progress.torrentFilesTotal > 0) {
 		return { current: progress.torrentFilesChecked, total: progress.torrentFilesTotal, unit: 'torrent files checked' }
 	}
@@ -23,7 +34,7 @@ export function libraryScanDetail(progress: LibraryScanProgress | null | undefin
 	if (counts) {
 		return `${counts.current.toLocaleString()} of ${counts.total.toLocaleString()} ${counts.unit}`
 	}
-	if (progress) {
+	if (progress && progress.phase !== 'reading-torrents') {
 		return `${progress.filesFound.toLocaleString()} ${progress.filesFound === 1 ? 'file' : 'files'} found`
 	}
 }

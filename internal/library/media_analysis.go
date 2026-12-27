@@ -1,6 +1,7 @@
 package library
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -66,6 +67,66 @@ type indexedAnalysisFile struct {
 	root, relative, rootID, id, modified string
 	size                                 int64
 	incomplete, stale, tagged            bool
+}
+
+type analysisFileFilter func(indexedAnalysisFile) bool
+
+type analysisTargetPaths struct {
+	files, folders map[string]bool
+}
+
+func bulkAnalysisFilter(raw json.RawMessage) (analysisFileFilter, bool) {
+	var targets []struct {
+		Root string          `json:"root"`
+		Path *string         `json:"path"`
+		Kind json.RawMessage `json:"kind"`
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&targets) != nil || len(targets) == 0 {
+		return nil, false
+	}
+	pathsByRoot := make(map[string]analysisTargetPaths, 2)
+	for _, target := range targets {
+		if (target.Root != "movies" && target.Root != "tvshows") || target.Path == nil || !validFolder(*target.Path) {
+			return nil, false
+		}
+		var kind string
+		if target.Kind != nil && (json.Unmarshal(target.Kind, &kind) != nil || kind != "file" || *target.Path == "") {
+			return nil, false
+		}
+		paths, exists := pathsByRoot[target.Root]
+		if !exists {
+			paths = analysisTargetPaths{files: make(map[string]bool), folders: make(map[string]bool)}
+			pathsByRoot[target.Root] = paths
+		}
+		if kind == "file" {
+			paths.files[*target.Path] = true
+		} else {
+			paths.folders[*target.Path] = true
+		}
+	}
+	return func(file indexedAnalysisFile) bool {
+		paths, exists := pathsByRoot[file.root]
+		if !exists {
+			return false
+		}
+		if paths.files[file.relative] {
+			return true
+		}
+		separator := strings.LastIndexByte(file.relative, '/')
+		if separator < 0 {
+			return paths.folders[""]
+		}
+		for separator > 0 {
+			parent := file.relative[:separator]
+			if paths.folders[parent] {
+				return true
+			}
+			separator = strings.LastIndexByte(parent, '/')
+		}
+		return false
+	}, true
 }
 
 func (s *Service) initializeAnalysis() error {
@@ -371,16 +432,23 @@ func (s *Service) saveAnalysis(ctx context.Context, file indexedAnalysisFile, ta
 
 func (s *Service) startAnalysis(w http.ResponseWriter, r *http.Request) {
 	var input map[string]json.RawMessage
-	body, err := io.ReadAll(io.LimitReader(r.Body, 65537))
-	if err != nil || len(body) > 65536 || (strings.TrimSpace(string(body)) != "" && json.Unmarshal(body, &input) != nil) {
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxBulkLibraryBody+1))
+	if err != nil || len(body) > maxBulkLibraryBody || (len(bytes.TrimSpace(body)) != 0 && (json.Unmarshal(body, &input) != nil || input == nil)) {
 		writeAnalysisJSON(w, http.StatusBadRequest, map[string]string{"error": "Select movies, TV shows, or the whole library."})
 		return
 	}
 	var root *string
 	var scope *analysisSelection
-	var scoped map[string]bool
+	var filter analysisFileFilter
 	rootInput, showInput := input["root"], input["showKey"]
-	if showInput != nil {
+	if targetsInput := input["targets"]; targetsInput != nil {
+		var ok bool
+		filter, ok = bulkAnalysisFilter(targetsInput)
+		if !ok || rootInput != nil || showInput != nil || input["season"] != nil || input["episodeId"] != nil {
+			writeAnalysisJSON(w, http.StatusBadRequest, map[string]string{"error": "Select indexed library files or folders."})
+			return
+		}
+	} else if showInput != nil {
 		var selected analysisSelection
 		if rootInput != nil || json.Unmarshal(body, &selected) != nil || selected.ShowKey == "" ||
 			len(selected.ShowKey) > 2048 || (selected.Season != nil && *selected.Season < 0) ||
@@ -412,10 +480,11 @@ func (s *Service) startAnalysis(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		scoped = make(map[string]bool, len(files))
+		scoped := make(map[string]bool, len(files))
 		for _, file := range files {
 			scoped[file.Path] = true
 		}
+		filter = func(file indexedAnalysisFile) bool { return scoped[file.relative] }
 		root, scope = new("tvshows"), &selected
 	} else if input["season"] != nil || input["episodeId"] != nil {
 		writeAnalysisJSON(w, http.StatusBadRequest, map[string]string{"error": "Select a TV show, season, or episode."})
@@ -438,7 +507,7 @@ func (s *Service) startAnalysis(w http.ResponseWriter, r *http.Request) {
 	job.state = mediaInfoRefresh{Running: true, Root: root, Scope: scope, StartedAt: new(nowISO()), RefreshedAt: job.state.RefreshedAt}
 	job.wg.Add(1)
 	job.mu.Unlock()
-	go s.runAnalysis(root, scoped)
+	go s.runAnalysis(root, filter)
 	status, err := s.status(r.Context())
 	if err != nil {
 		writeAnalysisJSON(w, http.StatusInternalServerError, map[string]string{"error": "Could not load MediaInfo refresh status."})
@@ -456,7 +525,7 @@ func writeAnalysisJSON(w http.ResponseWriter, status int, value any) {
 	_ = json.NewEncoder(w).Encode(value)
 }
 
-func (s *Service) listAnalysisFiles(ctx context.Context, root *string, scoped map[string]bool) ([]indexedAnalysisFile, error) {
+func (s *Service) listAnalysisFiles(ctx context.Context, root *string, filter analysisFileFilter) ([]indexedAnalysisFile, error) {
 	sqlText := s.analysisFilesSQL()
 	if sqlText == "" {
 		return nil, nil
@@ -478,18 +547,18 @@ func (s *Service) listAnalysisFiles(ctx context.Context, root *string, scoped ma
 		if err != nil {
 			return nil, err
 		}
-		if videoSuffix.MatchString(file.relative) && (scoped == nil || scoped[file.relative]) {
+		if (filter == nil || filter(file)) && videoSuffix.MatchString(file.relative) {
 			result = append(result, file)
 		}
 	}
 	return result, rows.Err()
 }
 
-func (s *Service) runAnalysis(root *string, scoped map[string]bool) {
+func (s *Service) runAnalysis(root *string, filter analysisFileFilter) {
 	job := s.analysis
 	defer job.wg.Done()
 	ctx := job.ctx
-	files, err := s.listAnalysisFiles(ctx, root, scoped)
+	files, err := s.listAnalysisFiles(ctx, root, filter)
 	job.mu.Lock()
 	job.state.Total = len(files)
 	if err != nil {
@@ -500,7 +569,7 @@ func (s *Service) runAnalysis(root *string, scoped map[string]bool) {
 		if ctx.Err() != nil || err != nil {
 			break
 		}
-		skipped := scoped == nil && file.tagged
+		skipped := filter == nil && file.tagged
 		if !skipped {
 			skipped, err = s.analyzeFile(ctx, file)
 		}
@@ -529,7 +598,7 @@ func (s *Service) runAnalysis(root *string, scoped map[string]bool) {
 	if job.state.Error == nil && job.state.Failed > 0 {
 		job.state.Error = new(fmt.Sprintf("MediaInfo could not analyze %d of %d files.", job.state.Failed, job.state.Total))
 	}
-	if scoped == nil && err == nil && (job.state.Failed == 0 || job.state.Failed < job.state.Total) {
+	if filter == nil && err == nil && (job.state.Failed == 0 || job.state.Failed < job.state.Total) {
 		job.state.RefreshedAt = new(nowISO())
 	}
 	raw, err := json.Marshal(job.state)

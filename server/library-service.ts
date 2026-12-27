@@ -36,7 +36,7 @@ import {
 	scanRoot,
 } from './library-files.ts'
 import { createLibraryFolderDeletion } from './library-folder-deletion.ts'
-import { isLibraryFolderPath, libraryFolderContainsFile } from './library-folder-path.ts'
+import { isLibraryFolderPath, libraryFileDirectory, libraryFolderContainsFile } from './library-folder-path.ts'
 import {
 	FILESYSTEM_MAX_AGE,
 	type FilesystemSnapshot,
@@ -105,6 +105,7 @@ const LOG_INTERVAL_MS = 10_000
 const TRAILING_SLASHES = /\/+$/
 const FILE_SEARCH_TIMEOUT_MS = 2_000
 const MAX_FILE_SEARCHES = 2
+const MAX_FILE_SELECTION_BYTES = 4 * 1024 * 1024
 const SEASON_FOLDER_NAME = /^(?:(?:season[ ._-]*|s)(\d{1,4})|specials)$/i
 const INCOMPLETE_FILE_SUFFIX = /\.!qb$/i
 const MEDIAINFO_VIDEO_SUFFIX = /\.(?:mkv|mp4|m4v|avi|mov|wmv|webm|mpg|mpeg|ts|m2ts|mts|vob|ogm|flv)$/i
@@ -337,6 +338,40 @@ function readFolderRef(body: unknown): LibraryFolderRef {
 	return { root, path: body.path }
 }
 
+function readFolderTargets(body: unknown) {
+	if (!(body && typeof body === 'object' && 'targets' in body && Array.isArray(body.targets) && body.targets.length > 0)) {
+		throw new MediaCatalogError(400, 'Select one or more indexed library files or folders.')
+	}
+	const key = ({ root, path }: LibraryFolderRef) => `${root}/${path}`
+	const folders = new Map<string, LibraryFolderRef>()
+	const files = new Map<string, LibraryFolderRef>()
+	for (const target of body.targets) {
+		const ref = readFolderRef(target)
+		const entries = ref.kind === 'file' ? files : folders
+		entries.set(key(ref), ref)
+	}
+	return [...folders.values(), ...files.values()].filter(({ root, path, kind }) => {
+		let parent = libraryFileDirectory(path)
+		if (kind === 'file' && !parent && folders.has(`${root}/`)) {
+			return false
+		}
+		while (parent) {
+			if (folders.has(`${root}/${parent}`)) {
+				return false
+			}
+			parent = libraryFileDirectory(parent)
+		}
+		return true
+	})
+}
+
+function readFolderDeletionId(body: unknown) {
+	if (!(body && typeof body === 'object' && 'id' in body && typeof body.id === 'string')) {
+		throw new MediaCatalogError(400, 'Confirm a folder deletion preview.')
+	}
+	return body.id
+}
+
 function foldedPath(path: string) {
 	return path.normalize('NFC').toLowerCase()
 }
@@ -494,6 +529,14 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 
 	function findIndexedFile(root: LibraryRootId, path: string) {
 		return selectIndexedFile.get(root, path) as StoredFile | undefined
+	}
+
+	function folderTargetRows({ root, path, kind }: LibraryFolderRef) {
+		if (kind === 'file') {
+			const row = findIndexedFile(root, path)
+			return row ? [row] : []
+		}
+		return folderRows(root, path)
 	}
 
 	function currentMediaInfoFile(root: LibraryRootId, path: string): MediaInfoIndexedFile | undefined {
@@ -759,16 +802,15 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 	}
 	updateCatalog()
 
-	function indexedFolder({ root, path, kind }: LibraryFolderRef) {
+	function indexedFolder(ref: LibraryFolderRef) {
+		const { root } = ref
 		const mapping = config.roots.find(({ id }) => id === root)
 		const snapshot = rootSelect.get(root) as StoredRoot | undefined
 		if (!(mapping && snapshot)) {
 			return
 		}
 		const stale = filesystem.roots.some((entry) => entry.id === root && entry.stale)
-		const selected = kind === 'file' ? findIndexedFile(root, path) : undefined
-		const rows = kind === 'file' ? (selected ? [selected] : []) : folderRows(root, path)
-		const files = rows.map(({ path, size, modifiedAt, identity, association, stale: fileStale }) => ({
+		const files = folderTargetRows(ref).map(({ path, size, modifiedAt, identity, association, stale: fileStale }) => ({
 			path,
 			size,
 			modifiedAt,
@@ -1015,7 +1057,10 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 		const startedAt = performance.now()
 		logScan(scan, 'Reading the qBittorrent inventory')
 		try {
-			const inventory = await readTorrentInventory(target, apiKey)
+			const inventory = await readTorrentInventory(target, apiKey, (read, total) => {
+				scan.progress.torrentsRead = read
+				scan.progress.torrentsTotal = total
+			})
 			const elapsed = Math.round(performance.now() - startedAt)
 			if (inventory.complete) {
 				logScan(scan, `Read ${inventory.members.length} torrent files in ${elapsed} ms`)
@@ -1472,10 +1517,6 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 		}
 	}
 
-	function confirmFolderDeletion(id: string) {
-		return runInventoryDeletion(() => folderDeletion.confirm(id))
-	}
-
 	function runInventoryDeletion<Result extends LibraryFolderDeleteResult | LibraryShowDeleteResult>(operation: () => Promise<Result>) {
 		if (closing || inventoryBusy()) {
 			throw new MediaCatalogError(409, 'Wait for the current inventory operation to finish before deleting files.')
@@ -1490,14 +1531,17 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 
 	async function sendFolderAction(request: IncomingMessage, response: ServerResponse, pathname: string) {
 		try {
-			const body = await readJsonBody(request)
+			const batchPreview = pathname === '/folders/batch-delete-preview'
+			const body = await readJsonBody(request, batchPreview ? { maxBytes: MAX_FILE_SELECTION_BYTES } : {})
+			if (batchPreview) {
+				return sendJson(response, 200, await folderDeletion.previewBatch(readFolderTargets(body)))
+			}
 			if (pathname === '/folders/delete-preview') {
 				return sendJson(response, 200, await folderDeletion.preview(readFolderRef(body)))
 			}
-			if (!(body && typeof body === 'object' && 'id' in body && typeof body.id === 'string')) {
-				throw new MediaCatalogError(400, 'Confirm a folder deletion preview.')
-			}
-			return sendJson(response, 200, await confirmFolderDeletion(body.id))
+			const id = readFolderDeletionId(body)
+			const confirm = pathname === '/folders/batch-delete' ? folderDeletion.confirmBatch : folderDeletion.confirm
+			return sendJson(response, 200, await runInventoryDeletion(() => confirm(id)))
 		} catch (error) {
 			if (error instanceof MediaCatalogError) {
 				return sendJson(response, error.status, { error: error.message })
@@ -1560,9 +1604,27 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 		})
 	}
 
+	function mediaInfoSelectedFiles(refs: LibraryFolderRef[]) {
+		const roots = rootIdentities()
+		return refs.flatMap((ref) =>
+			folderTargetRows(ref).flatMap((row) => {
+				const indexed = mediaInfoIdentity(row, roots)
+				return indexed && indexed.size > 0 ? [indexed] : []
+			})
+		)
+	}
+
 	async function sendMediaInfoRefresh(request: IncomingMessage, response: ServerResponse) {
 		try {
-			const scope = readMediaInfoRefreshScope(await readJsonBody(request, { allowEmpty: true }))
+			const body = await readJsonBody(request, { allowEmpty: true, maxBytes: MAX_FILE_SELECTION_BYTES })
+			if (body && typeof body === 'object' && 'targets' in body) {
+				if ('root' in body || 'showKey' in body || 'season' in body || 'episodeId' in body) {
+					throw new MediaCatalogError(400, 'Choose indexed files or folders for this MediaInfo refresh.')
+				}
+				mediaInfoRefresh.start(null, { files: mediaInfoSelectedFiles(readFolderTargets(body)) })
+				return sendJson(response, 202, currentStatus())
+			}
+			const scope = readMediaInfoRefreshScope(body)
 			if (scope && typeof scope === 'object') {
 				mediaInfoRefresh.start('tvshows', { scope, files: mediaInfoShowFiles(scope) })
 			} else {
@@ -1721,6 +1783,8 @@ export function createLibraryService(target: URL, apiKey: string, env: NodeJS.Pr
 					return sendMediaInfoRefresh(request, response)
 				case 'POST /folders/delete-preview':
 				case 'POST /folders/delete':
+				case 'POST /folders/batch-delete-preview':
+				case 'POST /folders/batch-delete':
 					return sendFolderAction(request, response, url.pathname)
 				case 'GET /folders':
 					return sendInventoryFolders(url.searchParams, response)
