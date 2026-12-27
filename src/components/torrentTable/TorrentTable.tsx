@@ -56,12 +56,12 @@ const focusClasses =
 	'outline-none data-[focus-visible]:outline data-[focus-visible]:outline-2 data-[focus-visible]:-outline-offset-2 data-[focus-visible]:outline-focus'
 
 function isIconColumn(column: ColumnOption) {
-	return column.uid === 'state' || column.uid === 'normalized_priority' || column.uid === 'actions'
+	return column.uid === 'normalized_priority' || column.uid === 'actions'
 }
 
 function torrentColumnWidth(column: ColumnOption, mobile: boolean) {
 	if (column.uid === 'name') {
-		return { width: '1fr' as const, minWidth: mobile ? 0 : 160 }
+		return { width: '1fr' as const, minWidth: mobile ? 0 : 136 }
 	}
 	if (isIconColumn(column)) {
 		return { width: 44, minWidth: 44 }
@@ -96,6 +96,7 @@ export function TorrentTable({ virtualized, tableRef, isLoading, ...props }: Tor
 		onTorrentOpen,
 		onTorrentContextMenu,
 	} = props
+	const statusInName = columns.some(({ uid }) => uid === 'state')
 	return (
 		<HeroTable
 			isHeaderSticky={!mobile}
@@ -103,15 +104,14 @@ export function TorrentTable({ virtualized, tableRef, isLoading, ...props }: Tor
 			aria-label="Torrent list"
 			style={{ '--torrent-row-height': `${rowHeight}px` } as CSSProperties}
 			classNames={{
-				base: 'min-h-0 min-w-0 flex-1',
-				wrapper: mobile ? 'min-h-0 min-w-0 flex-1 overflow-x-hidden rounded-none px-3 py-0' : 'min-h-0 min-w-0 flex-1 rounded-none',
+				base: 'qwb-torrent-table-surface min-h-0 min-w-0 flex-1',
+				wrapper: `min-h-0 min-w-0 flex-1 rounded-none p-0 shadow-none ${mobile ? 'overflow-x-hidden' : ''}`,
 				table: mobile ? 'w-full table-fixed' : undefined,
 				thead: mobile ? 'sr-only' : undefined,
-				th: 'px-2',
+				th: 'rounded-none px-2',
 				tr: 'h-[var(--torrent-row-height)]',
-				td: 'px-2 py-0',
+				td: 'px-2 py-0 before:!bg-transparent group-data-[selected=true]:!text-foreground',
 			}}
-			isStriped={true}
 			color="primary"
 			{...selectionOptions}
 			selectionBehavior={selecting ? 'toggle' : 'replace'}
@@ -126,10 +126,10 @@ export function TorrentTable({ virtualized, tableRef, isLoading, ...props }: Tor
 				{(column) => (
 					<HeroTableColumn
 						key={column.uid}
-						align={['actions', 'state'].includes(column.uid) ? 'center' : 'start'}
+						align={isIconColumn(column) ? 'center' : 'start'}
 						allowsSorting={column.sortable}
 						hideHeader={column.hideHeader}
-						className={mobile ? undefined : column.uid === 'name' ? 'min-w-40' : compactColumn}
+						className={mobile ? undefined : column.uid === 'name' ? `min-w-32 ${statusInName ? 'pl-10' : ''}` : compactColumn}
 					>
 						{column.name}
 					</HeroTableColumn>
@@ -151,7 +151,7 @@ export function TorrentTable({ virtualized, tableRef, isLoading, ...props }: Tor
 									</HeroTableCell>
 								)
 							}
-							const content = renderCell(columnKey as ColumnOption['uid'], torrent, group, copy)
+							const content = renderCell(columnKey as ColumnOption['uid'], torrent, group, copy, statusInName)
 							return (
 								<HeroTableCell data-role="torrent-table-cell" className={columnKey === 'name' ? undefined : compactColumn}>
 									{columnKey === 'name' ? <div className="w-0 min-w-full">{content}</div> : content}
@@ -182,6 +182,7 @@ function VirtualizedTorrentTable({
 	const visibleHeadingHeight = mobile ? 0 : headingHeight
 	const layoutOptions = useMemo(() => ({ rowHeight, headingHeight: visibleHeadingHeight }), [rowHeight, visibleHeadingHeight])
 	const rowHeader = columns.find(({ uid }) => uid === 'name')?.uid ?? columns[0]?.uid
+	const statusInName = columns.some(({ uid }) => uid === 'state')
 	function onFocusCapture(event: FocusEvent<HTMLElement>) {
 		const viewport = viewportRef.current
 		const row = event.target.closest<HTMLElement>('[data-torrent-hash]')
@@ -201,7 +202,7 @@ function VirtualizedTorrentTable({
 
 	return (
 		<ResizableTableContainer
-			className={`relative z-0 flex min-h-0 min-w-0 flex-1 flex-col bg-content1 shadow-small ${mobile ? 'px-3' : 'p-4'}`}
+			className="qwb-torrent-table-surface relative z-0 flex min-h-0 min-w-0 flex-1 flex-col"
 			render={(containerProps) => <div {...containerProps} onFocusCapture={onFocusCapture} />}
 		>
 			<Virtualizer layout={TableLayout} layoutOptions={layoutOptions}>
@@ -218,7 +219,7 @@ function VirtualizedTorrentTable({
 					onRowAction={onTorrentOpen}
 					onContextMenu={(event) => handleTorrentContextMenu(event, onTorrentContextMenu)}
 				>
-					<TableHeader columns={columns} className={mobile ? 'sr-only' : 'h-full bg-default-100 shadow-small'}>
+					<TableHeader columns={columns} className={mobile ? 'sr-only' : 'h-full bg-default-100'}>
 						{(column) => (
 							<Column
 								id={column.uid}
@@ -226,7 +227,7 @@ function VirtualizedTorrentTable({
 								isRowHeader={column.uid === rowHeader}
 								allowsSorting={column.sortable}
 								{...torrentColumnWidth(column, mobile)}
-								className={`flex h-full items-center gap-1 whitespace-nowrap px-2 text-tiny font-semibold text-foreground-500 data-[allows-sorting]:cursor-pointer ${focusClasses}`}
+								className={`flex h-full items-center gap-1 whitespace-nowrap px-2 text-tiny font-semibold text-foreground-500 data-[allows-sorting]:cursor-pointer ${statusInName && column.uid === 'name' ? 'pl-10' : ''} ${focusClasses}`}
 							>
 								{({ sortDirection }) => (
 									<>
@@ -252,15 +253,7 @@ function VirtualizedTorrentTable({
 								aria-roledescription="torrent table row"
 								data-role="torrent-table-row"
 								data-torrent-hash={torrent.hash}
-								className={({ isSelected, state }) => {
-									const index = state.collection.getItem(torrent.hash)?.index ?? 0
-									const background = isSelected
-										? 'bg-primary/20 text-primary'
-										: index % 2
-											? 'bg-default-100'
-											: 'bg-content1'
-									return `h-full ${background} ${isSelected ? '' : 'data-[hovered]:bg-default-200/50'} ${focusClasses}`
-								}}
+								className={`h-full bg-content1 data-[hovered]:bg-default-100 ${focusClasses}`}
 							>
 								{(column) => (
 									<Cell
@@ -277,7 +270,7 @@ function VirtualizedTorrentTable({
 												{mobile ? (
 													<MobileTorrentCell torrent={torrent} group={group} copy={copy} />
 												) : (
-													renderCell(column.uid, torrent, group, copy)
+													renderCell(column.uid, torrent, group, copy, statusInName)
 												)}
 											</div>
 										)}

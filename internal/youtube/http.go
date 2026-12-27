@@ -21,6 +21,7 @@ func (s *Service) Handler() http.Handler {
 		})
 	})
 	mux.HandleFunc("GET "+basePath+"/sources", s.serveSources)
+	mux.HandleFunc("GET "+basePath+"/overview", s.serveOverview)
 	mux.HandleFunc("POST "+basePath+"/sources", s.serveAddSource)
 	mux.HandleFunc("GET "+basePath+"/sources/{id}", s.serveSource)
 	mux.HandleFunc("PATCH "+basePath+"/sources/{id}", s.serveEditSource)

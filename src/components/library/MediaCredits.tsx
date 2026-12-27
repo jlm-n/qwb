@@ -7,20 +7,22 @@ const tmdbLogo =
 export function MediaCredits() {
 	const [logoUnavailable, setLogoUnavailable] = useState(false)
 	return (
-		<section
-			aria-labelledby="metadata-credits"
-			className="space-y-4 rounded-medium border border-divider bg-content1 p-4 text-small sm:p-5"
-		>
+		<section aria-labelledby="metadata-credits" className="qwb-content-card space-y-4 p-4 sm:p-5">
 			<h2 id="metadata-credits" className="text-medium font-semibold">
 				Metadata credits
 			</h2>
-			<div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-default-700">
-				<Link underline="always" href="https://www.themoviedb.org" isExternal={true}>
-					{logoUnavailable ? (
-						'TMDB'
-					) : (
+			<div className="space-y-2">
+				<Link
+					className="inline-flex items-center gap-2 text-foreground"
+					underline="hover"
+					href="https://www.themoviedb.org"
+					isExternal={true}
+					showAnchorIcon={true}
+				>
+					The Movie Database
+					{!logoUnavailable && (
 						<img
-							alt="TMDB"
+							alt=""
 							src={tmdbLogo}
 							width={56}
 							className="h-auto"
@@ -29,13 +31,19 @@ export function MediaCredits() {
 						/>
 					)}
 				</Link>
-				<p>This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
+				<p className="text-small text-default-600">This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
 			</div>
-			<Link underline="always" href="https://www.thetvdb.com" isExternal={true}>
+			<Link underline="hover" href="https://www.thetvdb.com" isExternal={true} showAnchorIcon={true} className="text-foreground">
 				TV metadata from TheTVDB
 			</Link>
 			<p>
-				<Link underline="always" href="https://www.justwatch.com" isExternal={true}>
+				<Link
+					underline="hover"
+					href="https://www.justwatch.com"
+					isExternal={true}
+					showAnchorIcon={true}
+					className="text-foreground"
+				>
 					Streaming and rental availability from JustWatch
 				</Link>
 			</p>

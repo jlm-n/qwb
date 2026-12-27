@@ -10,24 +10,38 @@ export const TORRENT_TABLE_COLUMNS: ColumnOption[] = [
 		hideHeader: true,
 	},
 	{
-		uid: 'state',
-		name: 'STATE',
-		description: 'torrent current state',
-		sortable: true,
-		width: 10,
-		hideHeader: true,
-	},
-	{
 		uid: 'name',
-		name: 'NAME',
+		name: 'Name',
 		description: 'torrent name',
 		sortable: true,
 		width: '100%',
 	},
 
 	{
+		uid: 'state',
+		name: 'Status',
+		description: 'torrent current state',
+		sortable: true,
+		width: 102,
+	},
+	{
+		uid: 'progress',
+		name: 'Progress',
+		description: 'torrent current progress in %',
+		sortable: true,
+		width: 104,
+	},
+
+	{
+		uid: 'tracker',
+		name: 'Tracker',
+		description: 'torrent tracker name',
+		sortable: true,
+		width: 66,
+	},
+	{
 		uid: 'dlspeed',
-		name: 'SPEED DL',
+		name: 'Download',
 		description: 'the current download speed of the torrent',
 		sortable: true,
 		width: 86,
@@ -48,7 +62,7 @@ export const TORRENT_TABLE_COLUMNS: ColumnOption[] = [
 	},
 	{
 		uid: 'upspeed',
-		name: 'SPEED UP',
+		name: 'Upload',
 		description: 'torrent current upload speed',
 		sortable: true,
 		width: 86,
@@ -77,7 +91,7 @@ export const TORRENT_TABLE_COLUMNS: ColumnOption[] = [
 	},
 	{
 		uid: 'total_size',
-		name: 'SIZE',
+		name: 'Size',
 		description: 'torrent total size',
 		sortable: true,
 		width: 86,
@@ -157,14 +171,6 @@ export const TORRENT_TABLE_COLUMNS: ColumnOption[] = [
 		width: 120,
 	},
 	{
-		uid: 'progress',
-		name: 'PROGRESS',
-		description: 'torrent current progress in %',
-		sortable: true,
-		width: 104,
-	},
-
-	{
 		uid: 'completion_on',
 		name: 'COMPLETED',
 		description: 'torrent completion date',
@@ -173,18 +179,10 @@ export const TORRENT_TABLE_COLUMNS: ColumnOption[] = [
 	},
 	{
 		uid: 'added_on',
-		name: 'ADDED',
+		name: 'Added',
 		description: 'torrent added date',
 		sortable: true,
-		width: 148,
-	},
-	{
-		uid: 'tracker',
-		name: 'TRACKER',
-		description: 'torrent tracker name',
-		sortable: true,
-		width: 80,
-		hideHeader: true,
+		width: 112,
 	},
 	{
 		uid: 'hash',

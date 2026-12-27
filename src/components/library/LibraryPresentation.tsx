@@ -4,6 +4,7 @@ import { Button, ButtonGroup, Card, Link as HeroLink } from '@heroui/react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { MediaPoster } from './MediaPoster.tsx'
+import { useCollectionListLayout } from './MediaTable.tsx'
 
 export type LibraryPresentation = 'table' | 'posters'
 
@@ -19,6 +20,7 @@ export function LibraryPresentationSwitch({
 	value,
 	onChange,
 }: { value: LibraryPresentation; onChange: (value: LibraryPresentation) => void }) {
+	const compact = useCollectionListLayout()
 	return (
 		<ButtonGroup aria-label="Presentation" size="sm" variant="light" className="qwb-glass-control">
 			<Button
@@ -28,7 +30,7 @@ export function LibraryPresentationSwitch({
 				variant={value === 'table' ? 'flat' : 'light'}
 				onPress={() => onChange('table')}
 			>
-				Table
+				{compact ? 'List' : 'Table'}
 			</Button>
 			<Button
 				aria-pressed={value === 'posters'}

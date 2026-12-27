@@ -590,6 +590,36 @@ function FileBatchActions({
 	)
 }
 
+function CompactFolderRow({ row, columns }: { row: FolderTreeRow; columns: MediaColumn<FolderTreeRow>[] }) {
+	const [name, , size, modified, association, actions] = columns
+	return (
+		<div className="qwb-folder-list-row">
+			{name.cell(row)}
+			{row.kind !== 'children' && (
+				<div className="qwb-folder-list-info" style={{ paddingInlineStart: row.depth * folderTreeIndent }}>
+					<div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-tiny">
+						{row.kind === 'folder' && (
+							<span className="text-default-600">
+								{row.folder.fileCount.toLocaleString()} {row.folder.fileCount === 1 ? 'file' : 'files'}
+							</span>
+						)}
+						{size.cell(row)}
+						{modified.cell(row)}
+					</div>
+					<div className="flex flex-wrap items-start justify-between gap-1">
+						{association.cell(row)}
+						{actions.cell(row)}
+					</div>
+				</div>
+			)}
+		</div>
+	)
+}
+
+function describeFolderCount(total?: number) {
+	return total === undefined ? undefined : `${total.toLocaleString()} indexed ${total === 1 ? 'folder' : 'folders'}`
+}
+
 export function LibraryFilesPage() {
 	const [association, setAssociation] = useLibraryTablePreference<LibraryFolderFilters['association']>(
 		FILES_TABLE_ID,
@@ -668,7 +698,7 @@ export function LibraryFilesPage() {
 	const emptyMessage = inventoryEmptyMessage(filters, scanning, error)
 
 	return (
-		<LibraryTablePage label="Library inventory" title="Files">
+		<LibraryTablePage label="Library inventory" title="Files" description={describeFolderCount(total)}>
 			<ScanProgress scanning={scanning} status={status} />
 			<MediaError message={error && (result ? `${error} Showing the last loaded folder list.` : error)} />
 			{deletedCount > 0 && (
@@ -680,6 +710,8 @@ export function LibraryFilesPage() {
 			<MediaTable
 				fillViewport={true}
 				fillColumn="path"
+				compactCards={true}
+				renderCompactRow={(row) => <CompactFolderRow row={row} columns={columns} />}
 				allowAllRows={true}
 				label="Library folders"
 				columns={columns}

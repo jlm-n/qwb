@@ -137,7 +137,7 @@ test('shows provider credits only on the About page linked from the logo menu', 
 	expect(screen.getByRole('combobox', { name: 'Search QWB' })).toBeTruthy()
 	const credits = within(screen.getByRole('region', { name: 'Metadata credits' }))
 	expect(credits.getByText(tmdbNotice)).toBeTruthy()
-	expect(credits.getByRole('link', { name: 'TMDB' }).getAttribute('href')).toBe('https://www.themoviedb.org')
+	expect(credits.getByRole('link', { name: 'The Movie Database' }).getAttribute('href')).toBe('https://www.themoviedb.org')
 	expect(credits.getByRole('link', { name: 'TV metadata from TheTVDB' }).getAttribute('href')).toBe('https://www.thetvdb.com')
 
 	fireEvent.click(logo)

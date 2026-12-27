@@ -11,7 +11,7 @@ import type {
 	DiscoverRegionsResponse,
 	DiscoverResponse,
 } from '@/types/library-discover'
-import { Alert, Button, ButtonGroup, Card, Chip, Link as HeroLink, Pagination, Select, SelectItem, Spinner } from '@heroui/react'
+import { Alert, Button, Card, Chip, Link as HeroLink, Pagination, Select, SelectItem, Spinner } from '@heroui/react'
 import { IconBookmarkPlus, IconExternalLink } from '@tabler/icons-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -176,11 +176,13 @@ function DiscoverChoices<Key extends string>({
 	onChange: (choice: Key) => void
 }) {
 	return (
-		<ButtonGroup size="sm" variant="light" aria-label={label} className="qwb-glass-control max-w-full">
+		<fieldset className="qwb-discover-choices flex min-w-0 flex-wrap gap-2">
+			<legend className="sr-only">{label}</legend>
 			{choices.map(({ id, label }) => (
 				<Button
 					key={id}
-					className="min-w-0 px-2.5 max-sm:min-h-11 sm:px-3"
+					size="sm"
+					className="qwb-collection-control min-w-0 px-2.5 sm:px-3"
 					color={value === id ? 'primary' : 'default'}
 					variant={value === id ? 'flat' : 'light'}
 					aria-pressed={value === id}
@@ -189,7 +191,7 @@ function DiscoverChoices<Key extends string>({
 					{label}
 				</Button>
 			))}
-		</ButtonGroup>
+		</fieldset>
 	)
 }
 
@@ -266,8 +268,8 @@ function DiscoverCard({
 	const linkClass = 'group block -outline-offset-2 focus-visible:outline focus-visible:outline-primary'
 	const artwork = (
 		<>
-			<MediaPoster kind={kind} url={posterUrl} size="tile" />
-			<div className="flex items-start gap-2 p-2.5">
+			<MediaPoster kind={kind} url={posterUrl} size="tile" className="rounded-medium" />
+			<div className="qwb-discover-card-copy">
 				<div className="flex min-w-0 flex-1 flex-col gap-0.5">
 					<span className="break-words text-small font-semibold group-hover:text-primary">{title}</span>
 					<span className="text-tiny text-default-600">
@@ -283,7 +285,7 @@ function DiscoverCard({
 	)
 
 	return (
-		<Card as="li" shadow="none" className="qwb-content-card min-w-0 overflow-hidden">
+		<Card as="li" shadow="none" className="qwb-discover-card qwb-content-card min-w-0 overflow-hidden">
 			{libraryPath ? (
 				<Link to={libraryPath} aria-label={`Open ${title} in library`} className={linkClass}>
 					{artwork}
@@ -294,7 +296,7 @@ function DiscoverCard({
 				</HeroLink>
 			)}
 			{(libraryPath || membership?.watchlisted || canAdd) && (
-				<div className="flex flex-wrap items-center gap-1.5 px-2.5 pb-2.5">
+				<div className="flex flex-wrap items-center gap-1.5">
 					{libraryPath && (
 						<Chip size="sm" variant="flat" color="success">
 							In library
@@ -407,19 +409,26 @@ export function LibraryDiscoverPage() {
 	const { data, error, loading, retry, addToWatchlist, watchlistActions } = useDiscover(queryKey)
 
 	return (
-		<LibraryTablePage title="Discover" label="Discover media">
-			<div className="flex shrink-0 flex-wrap items-center gap-2">
+		<LibraryTablePage
+			title="Discover"
+			label="Discover media"
+			titleAction={
+				regional ? (
+					<DiscoverRegion selected={data?.region ?? region} onChange={(region) => select({ region })} />
+				) : (
+					<Chip size="sm" variant="flat">
+						Global
+					</Chip>
+				)
+			}
+		>
+			<div className="qwb-discover-controls flex shrink-0 flex-wrap items-center gap-2">
 				<DiscoverChoices label="Feed" choices={feeds} value={feed} onChange={(feed) => select({ feed })} />
 				{(feed === 'trending' || feed === 'streaming') && (
 					<DiscoverChoices label="Media type" choices={kinds} value={kind} onChange={(kind) => select({ kind })} />
 				)}
 				{feed === 'trending' && (
 					<DiscoverChoices label="Time period" choices={periods} value={period} onChange={(period) => select({ period })} />
-				)}
-				{regional ? (
-					<DiscoverRegion selected={data?.region ?? region} onChange={(region) => select({ region })} />
-				) : (
-					<span className="text-tiny text-default-600">Global</span>
 				)}
 			</div>
 			{error && (

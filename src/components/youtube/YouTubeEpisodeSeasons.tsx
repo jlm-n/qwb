@@ -1,4 +1,6 @@
+import { ContextualHeader } from '@/components/layout/ContextualHeader'
 import { SearchInput } from '@/components/layout/SearchInput'
+import { MediaDetailToolbar, usePhoneEpisodeSort } from '@/components/library/MediaDetailsHeader'
 import { MediaFileTags } from '@/components/library/MediaFileTags'
 import { MediaInfoButton } from '@/components/library/MediaInfoButton'
 import { type MediaColumn, MediaTable, compileMediaSearch, filterMediaRows } from '@/components/library/MediaTable'
@@ -10,10 +12,10 @@ import { useLibraryTablePreference } from '@/hooks/useLibraryTablePreference'
 import { Button, Link, Progress } from '@heroui/react'
 import { IconArchive, IconCircleMinus, IconDownload, IconFileCheck, IconTrash } from '@tabler/icons-react'
 import prettyBytes from 'pretty-bytes'
-import { useId, useMemo, useState } from 'react'
+import { type ReactNode, useId, useMemo, useState } from 'react'
 import { YouTubeFileDeleteDialog } from './YouTubeFileDeleteDialog.tsx'
 import { YouTubeThumbnail } from './YouTubeThumbnail.tsx'
-import type { YouTubeMediaInfoScanJob, YouTubeSource, YouTubeVideo } from './api.ts'
+import { type YouTubeMediaInfoScanJob, type YouTubeSource, type YouTubeVideo, youTubeSourceName } from './api.ts'
 import { type DownloadState, downloadRunning, useYouTubeDownloads } from './useYouTubeDownloads.ts'
 import { YouTubeMediaInfoScanButton, YouTubeMediaInfoScanProgress } from './youtube-media-info-scan.tsx'
 
@@ -239,6 +241,28 @@ function useLocalFileDisclosure() {
 	return { expanded, toggle, rowListId: (videoId: string) => `${id}-files-${videoId}` }
 }
 
+function CompactYouTubeEpisode({ video, fileControls, archive }: { video: YouTubeVideo; fileControls: ReactNode; archive: ReactNode }) {
+	return (
+		<div className="qwb-episode-card-row qwb-youtube-episode-row">
+			<div className="qwb-youtube-episode-preview">
+				<YouTubeThumbnail url={video.thumbnailUrl} kind="video" />
+				<div className="min-w-0">
+					<Link className="qwb-youtube-episode-title" href={video.url} isExternal={true}>
+						{video.title}
+					</Link>
+					<p className="qwb-youtube-episode-caption">
+						{video.dateApproximate ? '≈ ' : ''}
+						{formatAirDate(video.airDate ?? null)}
+						{video.duration ? ` · ${durationToString(video.duration)}` : ''}
+					</p>
+					{video.archived && archive}
+				</div>
+			</div>
+			<div className="qwb-youtube-download-controls">{fileControls}</div>
+		</div>
+	)
+}
+
 export function YouTubeEpisodeSeasons({
 	source,
 	videos,
@@ -250,6 +274,7 @@ export function YouTubeEpisodeSeasons({
 	onScanSeasonMediaInfo,
 	watchAutomatic,
 	onFilesChanged,
+	headerActions,
 }: {
 	source: YouTubeSource
 	videos: YouTubeVideo[]
@@ -261,6 +286,7 @@ export function YouTubeEpisodeSeasons({
 	onScanSeasonMediaInfo: (season: number) => void
 	watchAutomatic: boolean
 	onFilesChanged: () => void
+	headerActions?: ReactNode
 }) {
 	const [search, setSearch] = useLibraryTablePreference(
 		`youtube-episodes-${source.id}`,
@@ -268,6 +294,7 @@ export function YouTubeEpisodeSeasons({
 		'',
 		(value): value is string => typeof value === 'string'
 	)
+	const [phoneSort, setPhoneSort] = usePhoneEpisodeSort(`youtube-episodes-${source.id}`)
 	const { matches, error } = useMemo(() => compileMediaSearch(search), [search])
 	const seasons = useMemo(() => groupBySeason(filterMediaRows(videos, matches, episodeSearchFields)), [videos, matches])
 	const seasonsWithFiles = useMemo(
@@ -327,8 +354,28 @@ export function YouTubeEpisodeSeasons({
 	]
 
 	return (
-		<section className="flex min-w-0 flex-col gap-3" aria-labelledby="youtube-episodes-heading">
-			<h2 className="text-lg font-semibold" id="youtube-episodes-heading">
+		<section
+			className="qwb-detail-section qwb-episode-seasons"
+			aria-labelledby="youtube-episodes-heading"
+			data-contextual={headerActions ? '' : undefined}
+		>
+			{headerActions && (
+				<ContextualHeader
+					title={youTubeSourceName(source)}
+					backTo="/library/youtube"
+					backLabel="Back to YouTube"
+					actions={
+						<MediaDetailToolbar
+							filter={<SearchInput label="Filter YouTube episodes" value={search} onChange={setSearch} error={error} />}
+							filterActive={Boolean(search)}
+							sort={phoneSort}
+							onSort={setPhoneSort}
+							actions={headerActions}
+						/>
+					}
+				/>
+			)}
+			<h2 className="sr-only" id="youtube-episodes-heading">
 				Episodes
 			</h2>
 			<SearchInput label="Search YouTube episodes" placeholder="Filter episodes" value={search} onChange={setSearch} error={error} />
@@ -354,11 +401,20 @@ export function YouTubeEpisodeSeasons({
 							label={season}
 							fillColumn="title"
 							compactCards={true}
+							compactAtTablet={true}
 							paginate={false}
 							rows={episodes}
 							rowKey={({ id }) => id}
 							columns={columns}
+							renderCompactRow={(video) => (
+								<CompactYouTubeEpisode
+									video={video}
+									fileControls={columns[4].cell(video)}
+									archive={columns[3].cell(video)}
+								/>
+							)}
 							initialSort={{ column: 'date', direction: 'descending' }}
+							sharedSort={headerActions ? { descriptor: phoneSort, onSortChange: setPhoneSort } : undefined}
 							emptyContent="No episodes found."
 							renderRowDetails={(video) =>
 								expanded.has(video.id) && video.localFiles && video.localFiles.length > 0 ? (

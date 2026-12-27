@@ -3,7 +3,7 @@ import { ApplicationSettingsForm } from '@/components/settingsForm/ApplicationSe
 import { ServerSettingsForm } from '@/components/settingsForm/ServerSettingsForm'
 import { assembleQBittorrentPreferences } from '@/components/settingsForm/assembleQBittorrentPreferences'
 import { Button, Drawer, DrawerBody, DrawerContent, DrawerFooter, DrawerHeader, Tab, Tabs, useDisclosure } from '@heroui/react'
-import { IconSettings } from '@tabler/icons-react'
+import { IconSettings, IconX } from '@tabler/icons-react'
 import { memo, useCallback, useRef, useState } from 'react'
 
 export const AppAndServerSettingsButton = memo(
@@ -30,25 +30,54 @@ export const AppAndServerSettingsButton = memo(
 					onClose={close}
 					size="2xl"
 					radius="lg"
-					classNames={{ base: 'qwb-sheet md:m-3 sm:rounded-none md:rounded-lg' }}
+					hideCloseButton={true}
+					classNames={{
+						base: 'qwb-sheet md:m-3 sm:rounded-none md:rounded-lg',
+						body: 'min-h-0 gap-0 overflow-y-auto px-4 py-4 sm:px-6',
+					}}
 				>
 					<DrawerContent>
-						<DrawerHeader className="qwb-sheet-header">
-							<Tabs size="lg" selectedKey={currentTab} onSelectionChange={setCurrentTab}>
-								<Tab title="App Settings" key="appSettings" />
-								{!appSettingsOnly && <Tab title="QBittorrent Settings" key="qbittorrentSettings" />}
-							</Tabs>
+						<DrawerHeader className="qwb-sheet-header flex-col gap-3 px-4 sm:px-6">
+							<div className="flex items-center justify-between gap-3">
+								<h2 className="text-2xl font-semibold tracking-tight">Settings</h2>
+								<Button
+									className="qwb-glass-control"
+									variant="flat"
+									size="sm"
+									startContent={<IconX size={16} aria-hidden={true} />}
+									onPress={close}
+								>
+									Close
+								</Button>
+							</div>
+							{!appSettingsOnly && (
+								<Tabs
+									aria-label="Settings section"
+									fullWidth={true}
+									color="primary"
+									size="sm"
+									classNames={{ tabList: 'qwb-control-group w-full gap-1', tab: 'min-h-9 w-full font-semibold' }}
+									selectedKey={currentTab}
+									onSelectionChange={setCurrentTab}
+								>
+									<Tab title="App" key="appSettings" />
+									<Tab title="qBittorrent" key="qbittorrentSettings" />
+								</Tabs>
+							)}
 						</DrawerHeader>
-						<DrawerBody className="w-full">
-							{currentTab === 'appSettings' && <ApplicationSettingsForm />}
-							{currentTab === 'qbittorrentSettings' && <ServerSettingsForm formRef={serverSettingsFormRef} />}
+						<DrawerBody>
+							{appSettingsOnly || currentTab === 'appSettings' ? (
+								<ApplicationSettingsForm />
+							) : (
+								<ServerSettingsForm formRef={serverSettingsFormRef} />
+							)}
 						</DrawerBody>
-						{currentTab === 'qbittorrentSettings' && (
+						{!appSettingsOnly && currentTab === 'qbittorrentSettings' && (
 							<DrawerFooter>
-								<Button color="danger" variant="light" onPress={close}>
+								<Button className="qwb-glass-control" variant="flat" onPress={close}>
 									Cancel
 								</Button>
-								<Button color="primary" onPress={handleSubmit} isLoading={isSetPreferencesLoading}>
+								<Button color="primary" radius="full" onPress={handleSubmit} isLoading={isSetPreferencesLoading}>
 									Save preferences
 								</Button>
 							</DrawerFooter>

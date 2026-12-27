@@ -1,7 +1,7 @@
 import { libraryScanCounts, libraryScanDetail, libraryScanPhaseLabels } from '@/lib/libraryRefresh'
 import type { LibraryRefreshSource, LibraryRefreshStatus, LibraryStatus } from '@/types/library-inventory'
 import { Alert, Button, Popover, PopoverContent, PopoverTrigger, Progress } from '@heroui/react'
-import { IconChevronDown, IconRefresh } from '@tabler/icons-react'
+import { IconRefresh } from '@tabler/icons-react'
 import clsx from 'clsx'
 import { RefreshProgress, RefreshStatus } from './RefreshStatus.tsx'
 import { libraryRefreshSources } from './useLibraryConnection.ts'
@@ -217,12 +217,12 @@ export function LibraryRefreshControls({
 				<Button
 					aria-label="Library refresh"
 					aria-busy={refreshing}
-					className="qwb-glass-control min-w-0 shrink-0 gap-1.5 px-2.5 sm:px-3"
-					variant="bordered"
-					startContent={<IconRefresh className={clsx('size-4 shrink-0', refreshing && refreshAnimation)} aria-hidden={true} />}
-					endContent={<IconChevronDown className="size-3.5 shrink-0 text-default-600" aria-hidden={true} />}
+					title="Library refresh"
+					isIconOnly={true}
+					className="qwb-glass-control qwb-shell-icon qwb-shell-refresh"
+					variant="light"
 				>
-					<span className="hidden sm:inline">Refresh</span>
+					<IconRefresh className={clsx('size-[18px] shrink-0', refreshing && refreshAnimation)} aria-hidden={true} />
 				</Button>
 			</PopoverTrigger>
 			<PopoverContent aria-label="Library refresh" className="qwb-glass-menu max-w-[calc(100vw-1.5rem)] p-0">

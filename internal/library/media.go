@@ -101,6 +101,7 @@ func (s *Service) mediaState(ctx context.Context) (map[string]any, error) {
 }
 
 func (s *Service) registerMedia(mux *http.ServeMux) {
+	mux.HandleFunc("GET "+prefix+"/media/overview", endpoint(s.collectionOverview))
 	mux.HandleFunc("GET "+prefix+"/media/titles", endpoint(s.titles))
 	mux.HandleFunc("GET "+prefix+"/media/titles/{key}", endpoint(s.titleDetail))
 	mux.HandleFunc("DELETE "+prefix+"/media/titles/{key}", endpoint(s.hideTitle))

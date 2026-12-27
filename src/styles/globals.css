@@ -8,6 +8,6 @@
 	padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
-[data-app-shell]:not(:has(> .qwb-shell-bar)) {
+[data-app-shell]:not(:has(.qwb-shell-bar)) {
 	padding-top: env(safe-area-inset-top, 0px);
 }

@@ -1,3 +1,4 @@
+import { ContextualHeaderContext } from '@/components/layout/ContextualHeader'
 import { GlobalSearch, type GlobalSearchHandle } from '@/components/layout/GlobalSearch'
 import { MobileNavigation } from '@/components/layout/MobileNavigation'
 import { PageNavigation } from '@/components/layout/PageNavigation'
@@ -21,7 +22,7 @@ import {
 	IconTransfer,
 	IconUserCircle,
 } from '@tabler/icons-react'
-import { type ReactNode, type RefObject, useRef, useState } from 'react'
+import { type CSSProperties, type ReactNode, type RefObject, useRef, useState } from 'react'
 import { Link, Outlet, matchPath, useLocation, useOutletContext } from 'react-router-dom'
 import { LibraryRefreshControls, LibraryRefreshIndicators } from './LibraryRefreshControls.tsx'
 import { useLibraryConnection } from './useLibraryConnection.ts'
@@ -71,6 +72,8 @@ function LibraryHeader({
 	onSearchOpenChange,
 	mobile,
 	section,
+	title,
+	mobileToolbarRef,
 }: {
 	libraryAvailable: boolean
 	isTorrentPage: boolean
@@ -80,6 +83,8 @@ function LibraryHeader({
 	onSearchOpenChange: (open: boolean) => void
 	mobile: boolean
 	section?: string
+	title?: string
+	mobileToolbarRef: (element: HTMLDivElement | null) => void
 }) {
 	const groups = [
 		{
@@ -96,35 +101,29 @@ function LibraryHeader({
 	]
 	return (
 		<header
-			className="qwb-shell-bar relative z-30 flex min-w-0 shrink-0 items-center gap-2 border-b border-divider px-3 py-2 text-small"
+			className="qwb-shell-bar relative z-30 min-w-0 border-b border-divider text-small"
 			data-mobile-search={mobile && searchOpen ? '' : undefined}
 		>
-			<div className="qwb-shell-leading flex shrink-0 items-center gap-2">
+			<div className="qwb-shell-leading">
 				<PageNavigation groups={groups} />
-				<nav
-					aria-label="Primary sections"
-					className="qwb-glass-control qwb-primary-navigation hidden items-center gap-0.5 p-0.5 md:flex"
-				>
-					{[librarySection, torrentSection, activitySection].map(({ path, label, icon: Icon }) => (
-						<Link key={path} to={path} aria-current={section === label ? 'page' : undefined}>
-							<Icon size={16} aria-hidden={true} />
-							{label}
-						</Link>
-					))}
-				</nav>
+				{title && <span className="qwb-shell-title truncate">{title}</span>}
 			</div>
-			{mobile && (
-				<span className="qwb-mobile-title min-w-0 flex-1 truncate px-1 text-small font-semibold" aria-hidden={true}>
-					{section ?? 'QWB'}
-				</span>
-			)}
+			<nav aria-label="Primary sections" className="qwb-glass-control qwb-primary-navigation">
+				{[librarySection, torrentSection, activitySection].map(({ path, label, icon: Icon }) => (
+					<Link key={path} to={path} aria-current={section === label ? 'page' : undefined}>
+						<Icon size={16} aria-hidden={true} />
+						{label}
+					</Link>
+				))}
+			</nav>
 			<GlobalSearch ref={search} mobile={mobile} onOpenChange={onSearchOpenChange} />
 			{(refreshMenu || isTorrentPage) && (
 				<div className="qwb-shell-trailing flex shrink-0 items-center gap-2">
 					{refreshMenu}
-					{isTorrentPage && <AppAndServerSettingsButton className="qwb-glass-control shrink-0" />}
+					{isTorrentPage && <AppAndServerSettingsButton className="qwb-glass-control qwb-shell-settings shrink-0" />}
 				</div>
 			)}
+			{mobile && <div ref={mobileToolbarRef} className="qwb-shell-context" />}
 		</header>
 	)
 }
@@ -139,6 +138,15 @@ function getCapabilities(status: LibraryStatus | undefined): LibraryCapabilities
 	}
 }
 
+const detailTitles = [
+	['/library/tv/:key/episodes/:episodeId', 'Episode'],
+	['/library/tv/:key', 'TV show detail'],
+	['/library/movies/:key', 'Movie detail'],
+	['/library/youtube/:id', 'YouTube source'],
+	['/library/to-acquire', 'To acquire'],
+] as const
+const titledViews = [...libraryViews, librarySection, torrentSection, monitoringSection, activitySection, aboutSection, accountSection]
+
 function getPageLayout(pathname: string) {
 	const path = pathname.replace(trailingSlashes, '').toLowerCase() || '/'
 	const isLibraryPage = Boolean(matchPath('/library/*', path))
@@ -146,6 +154,7 @@ function getPageLayout(pathname: string) {
 	const isActivityPage = path === activitySection.path
 	const isTorrentPage = path === torrentSection.path
 	const isLibraryHome = path === librarySection.path || path === '/library/to-acquire'
+	const isLibraryTablePage = libraryViews.some((view) => view.path === path)
 	const section = isTorrentPage
 		? torrentSection.label
 		: [activitySection.path, monitoringSection.path, addHistorySection.path].includes(path)
@@ -157,10 +166,12 @@ function getPageLayout(pathname: string) {
 		isActivityPage,
 		isTorrentPage,
 		isLibraryHome,
-		isLibraryTablePage: libraryViews.some((view) => view.path === path),
+		isLibraryTablePage,
+		contentClass: `min-h-0 min-w-0 flex-1 ${isTorrentPage ? '' : 'overflow-auto'} ${isLibraryTablePage ? 'flex flex-col' : ''}`,
 		needsLibrary: isLibraryPage && !independentLibraryViews.some((pattern) => matchPath(pattern, path)),
 		showTorrentInventory: path !== '/library/files',
 		section,
+		title: titledViews.find((view) => view.path === path)?.label ?? detailTitles.find(([pattern]) => matchPath(pattern, path))?.[1],
 	}
 }
 
@@ -170,64 +181,88 @@ export function LibraryLayout() {
 	const main = useRef<HTMLElement>(null)
 	const search = useRef<GlobalSearchHandle>(null)
 	const [searchOpen, setSearchOpen] = useState(false)
+	const [mobileToolbar, setMobileToolbar] = useState<HTMLDivElement | null>(null)
+	const [artworkHue, setArtworkHue] = useState<number>()
 	const layout = getPageLayout(pathname)
 	const { isTorrentPage, isLibraryTablePage } = layout
 	const activity = useTransferActivity(mobile || layout.isActivityPage)
-	const { status, revision, readError, actions, refresh, retry } = useLibraryConnection(layout.needsLibrary)
+	const { status, revision, readError, actions, refresh, retry } = useLibraryConnection(layout.needsLibrary || layout.isActivityPage)
 	const context = { ...getCapabilities(status), revision, activity } satisfies LibraryOutletContext
 	const connecting = layout.needsLibrary && !status && !layout.isLibraryHome
 	const refreshStatus = layout.needsLibrary ? status : undefined
+	const mobileSearch = mobile && searchOpen
 
 	return (
-		<>
-			<LibraryHeader
-				libraryAvailable={Boolean(status)}
-				isTorrentPage={isTorrentPage}
-				mobile={mobile}
-				section={layout.section}
-				search={search}
-				searchOpen={searchOpen}
-				onSearchOpenChange={setSearchOpen}
-				refreshMenu={refreshStatus && <LibraryRefreshControls status={refreshStatus} actions={actions} onRefresh={refresh} />}
-			/>
-			{refreshStatus && (
-				<LibraryRefreshIndicators status={refreshStatus} actions={actions} showTorrentInventory={layout.showTorrentInventory} />
-			)}
-			<main
-				ref={main}
-				data-library-root-table={isLibraryTablePage ? '' : undefined}
-				className={`min-h-0 min-w-0 flex-1 ${isTorrentPage ? '' : 'overflow-auto'} ${isLibraryTablePage ? 'flex flex-col' : ''}`}
+		<ContextualHeaderContext.Provider value={{ mobileToolbar, setArtworkHue }}>
+			<div
+				className="qwb-workspace"
+				data-search-active={mobileSearch || undefined}
+				data-artwork-theme={artworkHue !== undefined && !mobileSearch}
+				style={{ '--qwb-page-hue': artworkHue } as CSSProperties}
 			>
-				{isTorrentPage && <h1 className="sr-only">Torrents</h1>}
-				{connecting && <h1 className="sr-only">Library</h1>}
-				{refreshStatus && readError && (
-					<Alert
-						color="warning"
-						variant="flat"
-						hideIcon={true}
-						radius="none"
-						className="shrink-0"
-						description={`${readError} Showing the last loaded data.`}
+				<LibraryHeader
+					libraryAvailable={Boolean(status)}
+					isTorrentPage={isTorrentPage}
+					mobile={mobile}
+					section={layout.section}
+					title={layout.title}
+					mobileToolbarRef={setMobileToolbar}
+					search={search}
+					searchOpen={searchOpen}
+					onSearchOpenChange={setSearchOpen}
+					refreshMenu={refreshStatus && <LibraryRefreshControls status={refreshStatus} actions={actions} onRefresh={refresh} />}
+				/>
+				{refreshStatus && !mobileSearch && (
+					<LibraryRefreshIndicators status={refreshStatus} actions={actions} showTorrentInventory={layout.showTorrentInventory} />
+				)}
+				<main
+					ref={main}
+					hidden={mobileSearch}
+					data-torrents-view={isTorrentPage || undefined}
+					data-library-root-table={isLibraryTablePage || undefined}
+					className={layout.contentClass}
+				>
+					{refreshStatus && readError && (
+						<Alert
+							color="warning"
+							variant="flat"
+							hideIcon={true}
+							radius="none"
+							className="shrink-0"
+							description={`${readError} Showing the last loaded data.`}
+						/>
+					)}
+					{connecting ? <LibraryConnection loading={!readError} retry={retry} /> : <Outlet context={context} />}
+				</main>
+				{mobile && (
+					<MobileNavigation
+						mainRef={main}
+						onSearch={(trigger) => search.current?.show(trigger)}
+						searchOpen={searchOpen}
+						transfer={activity.data?.downloads[0]}
 					/>
 				)}
-				{connecting ? <LibraryConnection loading={!readError} retry={retry} /> : <Outlet context={context} />}
-			</main>
-			{mobile && (
-				<MobileNavigation
-					mainRef={main}
-					onSearch={(trigger) => search.current?.show(trigger)}
-					searchOpen={searchOpen}
-					transfer={activity.data?.downloads[0]}
-				/>
-			)}
-		</>
+			</div>
+		</ContextualHeaderContext.Provider>
 	)
 }
 
-export function LibraryTablePage({ label, title, children }: { label: string; title: string; children: ReactNode }) {
+export function LibraryTablePage({
+	label,
+	title,
+	description,
+	titleAction,
+	children,
+}: { label: string; title: string; description?: string; titleAction?: ReactNode; children: ReactNode }) {
 	return (
-		<section className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 p-3 sm:p-5" aria-label={label}>
-			<h1 className="qwb-page-title shrink-0 text-xl font-semibold text-foreground sm:text-2xl">{title}</h1>
+		<section className="qwb-library-list-page qwb-page-gutter flex min-h-0 min-w-0 flex-1 flex-col gap-3" aria-label={label}>
+			<header className="qwb-library-collection-heading">
+				<div className="min-w-0">
+					<h1 className="qwb-page-title text-foreground">{title}</h1>
+					{description && <p>{description}</p>}
+				</div>
+				{titleAction}
+			</header>
 			{children}
 		</section>
 	)

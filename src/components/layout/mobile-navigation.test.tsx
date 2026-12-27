@@ -88,7 +88,7 @@ test('ignores a scroll clamp from resizing the dock and expands on a deliberate 
 	expect(dock.getByRole('link', { name: 'Library' })).toBeTruthy()
 })
 
-test('keeps the compact Search button mounted while the global search is open', () => {
+test('shows the full dock on the search page and preserves the compact button for focus restoration', () => {
 	const onSearch = vi.fn()
 	const { rerender } = showFixture(onSearch)
 	const dock = within(screen.getByRole('navigation', { name: 'Mobile navigation' }))
@@ -103,9 +103,17 @@ test('keeps the compact Search button mounted while the global search is open', 
 			<Fixture onSearch={onSearch} searchOpen={true} />
 		</MemoryRouter>
 	)
-	expect(dock.getByRole('button', { name: 'Search', expanded: true })).toBe(trigger)
+	expect(trigger.isConnected).toBe(true)
+	expect(dock.getByRole('button', { name: 'Search', expanded: true })).not.toBe(trigger)
+	expect(dock.getByRole('link', { name: 'Library' })).toBeTruthy()
+	expect(dock.queryByRole('link', { name: transferLink })).toBeNull()
 	scroll(view, 10)
-	expect(dock.queryByRole('link', { name: 'Library' })).toBeNull()
+	rerender(
+		<MemoryRouter initialEntries={['/']}>
+			<Fixture onSearch={onSearch} />
+		</MemoryRouter>
+	)
+	expect(dock.getByRole('button', { name: 'Search' })).toBe(trigger)
 })
 
 test('leaves navigation to the header at wide widths', () => {

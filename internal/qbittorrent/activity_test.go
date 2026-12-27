@@ -34,7 +34,12 @@ func TestActivityReadsSharedSamplesWithoutDrivingTheUpstreamPoll(t *testing.T) {
 	read := func() activitySummary {
 		t.Helper()
 		w := httptest.NewRecorder()
-		live.ActivityHandler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/activity/v1", nil))
+		live.ActivityHandler(func(_ context.Context, hash string) string {
+			if hash != "fast" {
+				t.Fatalf("unexpected artwork lookup for %q", hash)
+			}
+			return "/poster.png"
+		}).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/activity/v1", nil))
 		var report activitySummary
 		if err := json.Unmarshal(w.Body.Bytes(), &report); err != nil || w.Code != http.StatusOK {
 			t.Fatalf("activity returned %d and %s", w.Code, w.Body)
@@ -53,6 +58,9 @@ func TestActivityReadsSharedSamplesWithoutDrivingTheUpstreamPoll(t *testing.T) {
 	}
 	if report.DownloadCount != 2 || len(report.Downloads) != 2 || report.Downloads[0].Hash != "fast" || report.Downloads[0].Progress != 0.7 {
 		t.Fatalf("unexpected active downloads: %v", report.Downloads)
+	}
+	if report.Downloads[0].PosterURL != "/poster.png" || report.Downloads[1].PosterURL != "" {
+		t.Fatalf("unexpected download posters: %v", report.Downloads)
 	}
 	if len(report.Recent) != 2 || report.Recent[0].Kind != "completed" || report.Recent[0].Hash != "complete" || report.Recent[1].Kind != "added" {
 		t.Fatalf("unexpected recent events: %v", report.Recent)

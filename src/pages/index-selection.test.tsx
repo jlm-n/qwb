@@ -112,6 +112,7 @@ it('shows live status counts for individual torrents and keeps them when applyin
 	renderTorrentPage('/')
 	const table = within(screen.getByRole('grid', { name: 'Torrent list' }))
 	await table.findByRole('button', { name: 'Show copies of Fixture Release' })
+	fireEvent.click(screen.getByRole('button', { name: 'Filters' }))
 	const statusButton = screen.getByRole('button', { name: 'Status' })
 	fireEvent.keyDown(statusButton, { key: 'ArrowDown' })
 
@@ -242,8 +243,9 @@ it('applies the saved copy grouping from App Settings and shows transfer speeds 
 	const table = within(screen.getByRole('grid', { name: 'Torrent list' }))
 	await table.findByRole('button', { name: 'Show copies of Fixture Release' })
 	expect(renderedRowHeight(table.getByRole('row', { name: fixtureReleaseRow }))).toBe('40px')
-	const footer = screen.getByText('4 kB/s (20 kB)').closest('[data-table-pagination]') as HTMLElement
-	expect(within(footer).getByText('3 kB/s (10 kB)')).toBeTruthy()
+	const footer = screen.getByText('4 kB/s').closest('footer') as HTMLElement
+	expect(within(footer).getByText('3 kB/s')).toBeTruthy()
+	expect(within(footer).getByTitle('Session total 20 kB')).toBeTruthy()
 	expect(screen.queryByRole('switch', { name: 'Group copies' })).toBeNull()
 
 	fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
@@ -308,6 +310,8 @@ it('shows compact phone rows and sorts and selects them through the mobile contr
 		matches: query === '(max-width: 639px)',
 		addEventListener: vi.fn(),
 		removeEventListener: vi.fn(),
+		addListener: vi.fn(),
+		removeListener: vi.fn(),
 	}))
 	const added = Date.UTC(2026, 8, 24, 12) / 1000
 	vi.stubGlobal(
@@ -428,7 +432,9 @@ it('keeps the page from the URL while loading and restores it when navigating ba
 	expect(screen.queryByText('Torrent 12')).toBeNull()
 	expect(torrentQuery()).toBe('?page=2&extra=keep')
 
-	fireEvent.click(screen.getByRole('button', { name: 'pagination item 3' }))
+	press(screen.getByRole('button', { name: 'Page 2 of 3. Jump to page.' }))
+	fireEvent.change(await screen.findByLabelText('Page number'), { target: { value: '3' } })
+	fireEvent.click(screen.getByRole('button', { name: 'Go' }))
 	await screen.findByText('Torrent 02')
 	expect(torrentQuery()).toBe('?page=3&extra=keep')
 
@@ -452,8 +458,8 @@ it('shows, filters, sorts and selects across all torrents, and remembers All unt
 	const allRow = await table.findByRole('row', { name: firstTorrentRow })
 	expect(renderedRowHeight(allRow)).toBe('40px')
 	expect(torrentQuery()).toBe('?page=1&extra=keep')
-	expect(screen.queryByRole('button', { name: 'next page button' })).toBeNull()
-	fireEvent.click(table.getByRole('columnheader', { name: 'NAME' }))
+	expect(screen.queryByRole('button', { name: 'Next page' })).toBeNull()
+	fireEvent.click(table.getByRole('columnheader', { name: 'Name' }))
 	await waitFor(() => expect(table.getAllByRole('row', { selected: false })[0].textContent).toContain('Torrent 01'))
 	press(table.getByRole('row', { name: firstTorrentRow }))
 	press(table.getByRole('row', { name: twelfthTorrentRow }), true)
@@ -470,7 +476,7 @@ it('shows, filters, sorts and selects across all torrents, and remembers All unt
 	fireEvent.click(rowsPerPage())
 	fireEvent.click(await screen.findByRole('option', { name: '5' }))
 	await waitFor(() => expect(screen.queryByText('Torrent 12')).toBeNull())
-	fireEvent.click(await screen.findByRole('button', { name: 'next page button' }))
+	fireEvent.click(await screen.findByRole('button', { name: 'Next page' }))
 	await screen.findByText('Torrent 07')
 	expect(torrentQuery()).toBe('?page=2&extra=keep')
 })
@@ -654,9 +660,9 @@ it('keeps the sort column and direction on reload and ignores invalid saved sort
 	localStorage.setItem('torrentSort', JSON.stringify({ column: 'missing-column', direction: 'ascending' }))
 	const view = renderTorrentPage('/?page=2')
 	await screen.findByText('Torrent 03')
-	expect(screen.getByRole('columnheader', { name: 'ADDED' }).getAttribute('aria-sort')).toBe('descending')
+	expect(screen.getByRole('columnheader', { name: 'Added' }).getAttribute('aria-sort')).toBe('descending')
 
-	const nameColumn = screen.getByRole('columnheader', { name: 'NAME' })
+	const nameColumn = screen.getByRole('columnheader', { name: 'Name' })
 	fireEvent.click(nameColumn)
 	await screen.findByText('Torrent 10')
 	expect(nameColumn.getAttribute('aria-sort')).toBe('ascending')
@@ -665,7 +671,7 @@ it('keeps the sort column and direction on reload and ignores invalid saved sort
 	view.unmount()
 	renderTorrentPage('/?page=2')
 	await screen.findByText('Torrent 10')
-	expect(screen.getByRole('columnheader', { name: 'NAME' }).getAttribute('aria-sort')).toBe('ascending')
+	expect(screen.getByRole('columnheader', { name: 'Name' }).getAttribute('aria-sort')).toBe('ascending')
 	expect(torrentQuery()).toBe('?page=2')
 })
 
@@ -681,22 +687,23 @@ it('opens and focuses the exact torrent while preserving the page, filter and so
 	const filter = screen.getByRole<HTMLInputElement>('textbox', { name: 'Search torrents' })
 	fireEvent.change(filter, { target: { value: '/Torrent (?!01)' } })
 	await waitFor(() => expect(table.queryByRole('row', { name: firstTorrentRow })).toBeNull())
-	fireEvent.click(screen.getByRole('button', { name: 'pagination item 2' }))
+	fireEvent.click(screen.getByRole('button', { name: 'Next page' }))
 	await table.findByRole('row', { name: seventhTorrentRow })
 
 	fireEvent.click(screen.getByRole('button', { name: 'Open global torrent result' }))
-	const detailTitle = await screen.findByRole('heading', { name: 'Torrent 01' })
+	const details = within(await screen.findByRole('dialog'))
+	const detailTitle = details.getByRole('heading', { name: 'Torrent 01' })
 	expect(document.activeElement).toBe(detailTitle)
 	expect(filter.value).toBe('/Torrent (?!01)')
-	expect(table.queryByRole('row', { name: firstTorrentRow })).toBeNull()
-	expect(table.getByRole('row', { name: seventhTorrentRow })).toBeTruthy()
-	expect(table.getByRole('columnheader', { name: 'NAME' }).getAttribute('aria-sort')).toBe('ascending')
 	expect(torrentQuery()).toBe(`?extra=keep&page=2&torrent=${firstTorrentHash}&torrentView=details`)
 	expect(fetch.mock.calls.find(([url]) => url === '/api/v2/torrents/properties')?.[1]?.body?.toString()).toBe(`hash=${firstTorrentHash}`)
 
-	fireEvent.click(screen.getByRole('button', { name: 'Show bottom panel' }))
-	await waitFor(() => expect(screen.queryByRole('heading', { name: 'Torrent 01' })).toBeNull())
+	fireEvent.click(details.getByRole('button', { name: 'Back to torrents' }))
+	await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 	expect(torrentQuery()).toBe('?extra=keep&page=2')
+	expect(table.queryByRole('row', { name: firstTorrentRow })).toBeNull()
+	expect(table.getByRole('row', { name: seventhTorrentRow })).toBeTruthy()
+	expect(table.getByRole('columnheader', { name: 'Name' }).getAttribute('aria-sort')).toBe('ascending')
 })
 
 it('reports an unavailable linked torrent alongside the existing table', async () => {

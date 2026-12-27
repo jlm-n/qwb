@@ -6,6 +6,10 @@ export interface ActiveTransfer {
 	name: string
 	progress: number
 	downloadSpeed: number
+	posterUrl?: string
+	size?: number
+	completed?: number
+	eta?: number
 }
 
 interface TransferEvent {

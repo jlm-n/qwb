@@ -7,6 +7,7 @@ export const TorrentSearchInput = memo(
 		<SearchInput
 			label="Search torrents"
 			placeholder="Filter by name or hash"
+			className="min-w-0 w-full"
 			value={searchFilter}
 			onChange={onSearchFilterChange}
 			error={compileSearchPattern(searchFilter)?.error}

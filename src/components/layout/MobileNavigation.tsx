@@ -1,6 +1,6 @@
+import { MediaPoster } from '@/components/library/MediaPoster'
 import { useMobileLayout } from '@/hooks/useMobileLayout'
 import { IconActivity, IconBooks, IconChevronRight, IconDownload, IconLayoutGrid, IconSearch, IconTransfer } from '@tabler/icons-react'
-import prettyBytes from 'pretty-bytes'
 import { type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 
@@ -18,6 +18,7 @@ export interface MobileNavigationTransfer {
 	name: string
 	progress: number
 	downloadSpeed: number
+	posterUrl?: string
 }
 
 function activeSection(pathname: string) {
@@ -72,20 +73,23 @@ function compactAfterScroll({ top, travel }: DockScroll) {
 
 function MobileTransfer({ transfer }: { transfer: MobileNavigationTransfer }) {
 	const percent = Number.isFinite(transfer.progress) ? Math.min(100, Math.max(0, Math.round(transfer.progress * 100))) : 0
-	const speed = Number.isFinite(transfer.downloadSpeed) && transfer.downloadSpeed > 0 ? ` · ${prettyBytes(transfer.downloadSpeed)}/s` : ''
 	return (
 		<Link
 			className="qwb-mobile-transfer qwb-glass-control"
 			to={{ pathname: '/', search: `?torrent=${encodeURIComponent(transfer.hash)}` }}
 			title={transfer.name}
-			aria-label={`Open transfer ${transfer.name}, ${percent}% downloaded${speed}`}
+			aria-label={`Open transfer ${transfer.name}, ${percent}% downloaded`}
 		>
-			<IconDownload aria-hidden={true} size={19} className="shrink-0 text-primary" />
+			{transfer.posterUrl ? (
+				<MediaPoster kind="show" url={transfer.posterUrl} className="qwb-mobile-transfer-art" />
+			) : (
+				<span className="qwb-mobile-transfer-art">
+					<IconDownload aria-hidden={true} size={18} />
+				</span>
+			)}
 			<span className="min-w-0 flex-1">
 				<span className="block truncate text-small font-semibold leading-tight">{transfer.name}</span>
-				<span className="block truncate text-tiny tabular-nums text-default-600">
-					{percent}% downloaded{speed}
-				</span>
+				<span className="block truncate text-tiny tabular-nums text-default-600">Downloading · {percent}%</span>
 			</span>
 			<span aria-hidden={true} className="qwb-mobile-transfer-track">
 				<span style={{ width: `${percent}%` }} />
@@ -118,6 +122,7 @@ export function MobileNavigation({
 	const scroll = useRef<DockScroll>({ top: 0, height: 0, travel: 0 })
 	const [compactLocation, setCompactLocation] = useState<string>()
 	const compact = compactLocation === key
+	const compactVisible = compact && !searchOpen
 
 	useEffect(() => {
 		const main = mainRef.current
@@ -163,11 +168,12 @@ export function MobileNavigation({
 	}
 
 	return (
-		<nav ref={navRef} aria-label="Mobile navigation" className="qwb-mobile-navigation" data-compact={compact || undefined}>
+		<nav ref={navRef} aria-label="Mobile navigation" className="qwb-mobile-navigation" data-compact={compactVisible || undefined}>
 			{compact && (
 				<button
 					type="button"
 					className="qwb-glass-control qwb-mobile-navigation-icon qwb-mobile-section-toggle"
+					hidden={!compactVisible}
 					aria-label={section ? `Show all sections, current section ${section.name}` : 'Show all sections'}
 					aria-controls={tabsId}
 					aria-expanded={false}
@@ -180,8 +186,8 @@ export function MobileNavigation({
 					<ActiveIcon aria-hidden={true} size={21} />
 				</button>
 			)}
-			{transfer && <MobileTransfer transfer={transfer} />}
-			<div className="qwb-glass-control qwb-mobile-tabs" id={tabsId} ref={tabsRef} hidden={compact}>
+			{transfer && !searchOpen && <MobileTransfer transfer={transfer} />}
+			<div className="qwb-glass-control qwb-mobile-tabs" id={tabsId} ref={tabsRef} hidden={compactVisible}>
 				{sections.map(({ path, name, Icon }) => (
 					<Link key={path} to={path} aria-current={active === path && !searchOpen ? 'page' : undefined}>
 						<Icon aria-hidden={true} size={21} />
@@ -197,6 +203,7 @@ export function MobileNavigation({
 				<button
 					type="button"
 					className="qwb-glass-control qwb-mobile-navigation-icon qwb-mobile-compact-search"
+					hidden={!compactVisible}
 					aria-label="Search"
 					aria-expanded={searchOpen}
 					onClick={(event) => onSearch(event.currentTarget)}

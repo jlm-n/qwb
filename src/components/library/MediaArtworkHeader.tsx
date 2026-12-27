@@ -1,7 +1,14 @@
+import { useShellArtwork } from '@/components/layout/ContextualHeader'
 import { getPosterHue } from '@/lib/posterPalette'
 import { type CSSProperties, type ReactNode, useEffect, useState } from 'react'
 
-export function MediaArtworkHeader({ poster, className, children }: { poster?: string | null; className: string; children: ReactNode }) {
+export function MediaArtworkHeader({
+	poster,
+	className,
+	children,
+	as: Element = 'header',
+	themePage = false,
+}: { poster?: string | null; className: string; children: ReactNode; as?: 'header' | 'div'; themePage?: boolean }) {
 	const [palette, setPalette] = useState<{ poster: string; hue: number }>()
 	const [failedPoster, setFailedPoster] = useState<string>()
 
@@ -22,8 +29,9 @@ export function MediaArtworkHeader({ poster, className, children }: { poster?: s
 
 	const artwork = palette?.poster === poster ? palette : undefined
 	const canShowBackdrop = poster && poster !== failedPoster
+	useShellArtwork(themePage ? artwork?.hue : undefined)
 	return (
-		<header
+		<Element
 			className={`qwb-media-header ${className}`}
 			data-media-artwork={artwork ? '' : undefined}
 			style={
@@ -45,6 +53,6 @@ export function MediaArtworkHeader({ poster, className, children }: { poster?: s
 				</div>
 			)}
 			{children}
-		</header>
+		</Element>
 	)
 }

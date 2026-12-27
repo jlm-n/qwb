@@ -8,6 +8,7 @@ import { useSetFilePriority } from '@/api/useSetFilePriority'
 import { withRequestTimeout } from '@/api/withRequestTimeout'
 import { useLibraryCapabilities } from '@/components/library/LibraryLayout'
 import { MediaInfoButton } from '@/components/library/MediaInfoButton'
+import { useMobileLayout } from '@/hooks/useMobileLayout'
 import { useSettings } from '@/hooks/useSettings'
 import type { FileRename } from '@/lib/torrentFileRename'
 
@@ -45,6 +46,7 @@ const PRIORITY_TO_STRING: Record<QBittorrentFilePriority, string> = {
 }
 
 const compactColumn = 'w-px whitespace-nowrap'
+const expandedFileColumn = 'w-px whitespace-nowrap max-sm:hidden'
 const folderBreadcrumb = {
 	base: 'min-w-0 max-w-max basis-full',
 	item: 'min-w-0',
@@ -152,6 +154,7 @@ function TorrentFileList({
 	sortDescriptor: SortDescriptor
 	onSortChange: (descriptor: SortDescriptor) => void
 }) {
+	const mobile = useMobileLayout()
 	const [getTorrentFiles] = useGetTorrentFiles()
 	const { sharedClient: libraryAvailable } = useLibraryCapabilities()
 	const [renameFolder, renameFolderLoading] = useRenameFolder()
@@ -292,7 +295,11 @@ function TorrentFileList({
 				isHeaderSticky={true}
 				isStriped={true}
 				className="min-w-0 px-4"
-				classNames={{ table: 'w-full table-auto', th: 'px-2 first:w-px', td: 'px-2 first:w-px' }}
+				classNames={{
+					table: 'w-full table-auto',
+					th: 'px-2 first:w-px',
+					td: 'px-2 first:w-px max-sm:py-1',
+				}}
 				selectionMode="multiple"
 				selectionBehavior="replace"
 				showSelectionCheckboxes={true}
@@ -303,22 +310,22 @@ function TorrentFileList({
 				removeWrapper={true}
 			>
 				<TableHeader>
-					<TableColumn className={compactColumn} allowsSorting={true} key="index">
+					<TableColumn className={expandedFileColumn} allowsSorting={true} key="index">
 						INDEX
 					</TableColumn>
-					<TableColumn className="w-full min-w-40" allowsSorting={true} key="name" isRowHeader={true}>
+					<TableColumn className="w-full min-w-0 sm:min-w-40" allowsSorting={true} key="name" isRowHeader={true}>
 						NAME
 					</TableColumn>
-					<TableColumn className={compactColumn} allowsSorting={true} key="size">
+					<TableColumn className={expandedFileColumn} allowsSorting={true} key="size">
 						SIZE
 					</TableColumn>
-					<TableColumn className={compactColumn} allowsSorting={true} key="progress">
+					<TableColumn className={expandedFileColumn} allowsSorting={true} key="progress">
 						PROGRESS
 					</TableColumn>
-					<TableColumn className={compactColumn} allowsSorting={true} key="availability">
+					<TableColumn className={expandedFileColumn} allowsSorting={true} key="availability">
 						AVAIL.
 					</TableColumn>
-					<TableColumn className={compactColumn} allowsSorting={true} key="priority">
+					<TableColumn className={expandedFileColumn} allowsSorting={true} key="priority">
 						PRIORITY
 					</TableColumn>
 					<TableColumn className={compactColumn} hideHeader={true} key="media-info">
@@ -328,19 +335,27 @@ function TorrentFileList({
 				<TableBody items={sortedFiles || []}>
 					{({ index, name, size, progress, availability, priority }) => (
 						<TableRow key={index}>
-							<TableCell className={compactColumn}>{index}</TableCell>
+							<TableCell className={expandedFileColumn}>{index}</TableCell>
 							<TableCell className="whitespace-nowrap">
 								<div className="w-0 min-w-full overflow-clip" title={name}>
 									<FileNameCell fileName={name} onNamePressed={onNamePressed} />
+									{mobile && (
+										<div className="flex items-center gap-1 text-tiny tabular-nums text-default-600">
+											<span>{prettyBytes(size)}</span>
+											<span aria-hidden="true">·</span>
+											<span>{Math.floor(progress * 100)}%</span>
+											<TorrentPriorityCell fileId={index.toString()} torrentHash={torrentHash} priority={priority} />
+										</div>
+									)}
 								</div>
 							</TableCell>
-							<TableCell className={compactColumn}>{prettyBytes(size)}</TableCell>
-							<TableCell className={compactColumn}>
+							<TableCell className={expandedFileColumn}>{prettyBytes(size)}</TableCell>
+							<TableCell className={expandedFileColumn}>
 								<TorrentProgressCell progress={progress} torrentState="unknown" />
 							</TableCell>
-							<TableCell className={compactColumn}>{availability.toFixed(2)}</TableCell>
-							<TableCell className={compactColumn}>
-								<TorrentPriorityCell fileId={index.toString()} torrentHash={torrentHash} priority={priority} />
+							<TableCell className={expandedFileColumn}>{availability.toFixed(2)}</TableCell>
+							<TableCell className={expandedFileColumn}>
+								{!mobile && <TorrentPriorityCell fileId={index.toString()} torrentHash={torrentHash} priority={priority} />}
 							</TableCell>
 							<TableCell className={compactColumn}>
 								<div className="size-6">

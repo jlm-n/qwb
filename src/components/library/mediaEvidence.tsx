@@ -68,10 +68,11 @@ export function EpisodeTorrentEvidence({
 	torrents,
 	stale,
 	showProgress = false,
-}: { torrents: LibraryTorrentLink[]; stale?: boolean; showProgress?: boolean }) {
+	label = 'Episode torrents',
+}: { torrents: LibraryTorrentLink[]; stale?: boolean; showProgress?: boolean; label?: string }) {
 	const { sharedClient } = useLibraryCapabilities()
 	return (
-		<ul aria-label="Episode torrents" className="divide-y divide-divider">
+		<ul aria-label={label} className="divide-y divide-divider">
 			{[...groupEpisodeTorrents(torrents)].map(([hash, members]) => {
 				const tracker = members.find((member) => member.tracker)?.tracker
 				const stages = new Map(members.map((member) => [`${torrentLinkStatus(member)}:${torrentEvidenceProgress(member)}`, member]))

@@ -11,7 +11,7 @@ const sorts = [
 	{ column: 'name', direction: 'descending', label: 'Name Z–A' },
 ] as const
 
-function MobileTorrentSort({
+function TorrentListSort({
 	sort,
 	onSortChange,
 }: {
@@ -25,7 +25,7 @@ function MobileTorrentSort({
 				<Button
 					size="sm"
 					variant="flat"
-					className="qwb-glass-control"
+					className="qwb-torrent-control"
 					aria-label={selected ? `Sort torrents, ${selected.label}` : 'Sort torrents'}
 					startContent={<IconArrowsSort size={16} aria-hidden={true} />}
 				>
@@ -52,23 +52,17 @@ function MobileTorrentSort({
 	)
 }
 
-export function useMobileTorrentControls(
-	mobile: boolean,
-	sort: SortDescriptor,
-	onSortChange: (sort: SortDescriptor) => void,
-	onOpen: (key: Key) => void
-) {
+export function useTorrentListControls(sort: SortDescriptor, onSortChange: (sort: SortDescriptor) => void, onOpen: (key: Key) => void) {
 	const [select, setSelect] = useState(false)
-	const selecting = mobile && select
-	const controls = mobile && (
+	const controls = (
 		<>
-			<MobileTorrentSort sort={sort} onSortChange={onSortChange} />
+			<TorrentListSort sort={sort} onSortChange={onSortChange} />
 			<Button
 				size="sm"
 				variant="flat"
-				color={selecting ? 'primary' : 'default'}
-				className="qwb-glass-control"
-				aria-pressed={selecting}
+				color={select ? 'primary' : 'default'}
+				className="qwb-torrent-control"
+				aria-pressed={select}
 				startContent={<IconListCheck size={16} aria-hidden={true} />}
 				onPress={() => setSelect((selected) => !selected)}
 			>
@@ -76,5 +70,5 @@ export function useMobileTorrentControls(
 			</Button>
 		</>
 	)
-	return { controls, selecting, onTorrentOpen: mobile && !selecting ? onOpen : undefined }
+	return { controls, selecting: select, onTorrentOpen: select ? undefined : onOpen }
 }

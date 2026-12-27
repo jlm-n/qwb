@@ -120,6 +120,7 @@ export function useTrackerReleaseFilters(tableId: string, releases: readonly Tra
 	const selected = { resolution: resolutions, group: groups, format: formats, type: types, codec: codecs }
 	const setSelection = { resolution: setResolutions, group: setGroups, format: setFormats, type: setTypes, codec: setCodecs }
 	const active = Object.values(selected).some((values) => values.length > 0)
+	const groupFilterOptions = groupOptions(releases, groups)
 
 	function toggle(filter: ReleaseTagFilter, key: string) {
 		const values = selected[filter]
@@ -155,6 +156,14 @@ export function useTrackerReleaseFilters(tableId: string, releases: readonly Tra
 		matches,
 		selected,
 		toggle,
+		clear,
+		groups: [
+			{ filter: 'resolution', label: 'Resolution', options: resolutionOptions },
+			{ filter: 'codec', label: 'Codec', options: codecOptions },
+			{ filter: 'format', label: 'Video formats', options: formatOptions },
+			{ filter: 'type', label: 'Release type', options: typeOptions },
+			{ filter: 'group', label: 'Release group', options: groupFilterOptions },
+		] as const,
 		controls: (
 			<>
 				<ReleaseFilter
@@ -164,13 +173,7 @@ export function useTrackerReleaseFilters(tableId: string, releases: readonly Tra
 					selected={resolutions}
 					onChange={setResolutions}
 				/>
-				<ReleaseFilter
-					filter="group"
-					label="Release group"
-					options={groupOptions(releases, groups)}
-					selected={groups}
-					onChange={setGroups}
-				/>
+				<ReleaseFilter filter="group" label="Release group" options={groupFilterOptions} selected={groups} onChange={setGroups} />
 				<ReleaseFilter filter="type" label="Release type" options={typeOptions} selected={types} onChange={setTypes} />
 				<ReleaseFilter filter="codec" label="Codec" options={codecOptions} selected={codecs} onChange={setCodecs} />
 				<ReleaseFilter filter="format" label="Video formats" options={formatOptions} selected={formats} onChange={setFormats} />

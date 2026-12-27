@@ -2,19 +2,19 @@ import { qwbFetch } from '@/api/qwbFetch'
 import { SessionCheckError } from '@/components/layout/SessionCheckError'
 import { authClient } from '@/lib/authClient'
 import { allowsPasswordSignIn } from '@/lib/sessionDiagnostics'
-import { Accordion, AccordionItem, Alert, Button, Form, Image, Input, Link, Spinner } from '@heroui/react'
-import { IconFingerprint } from '@tabler/icons-react'
+import { Accordion, AccordionItem, Alert, Button, Chip, Form, Image, Input, Link, Spinner } from '@heroui/react'
+import { IconKey, IconLink, IconLogout, IconUserCircle } from '@tabler/icons-react'
 import { type FormEvent, type ReactNode, useState } from 'react'
 import { Navigate, Link as RouterLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 
 const internalPath = /^\/(?![/\\])/
-const passkeyIcon = <IconFingerprint size={18} aria-hidden={true} />
+const passkeyIcon = <IconKey size={18} aria-hidden={true} />
 
 function AuthCard({ title, children }: { title: string; children: ReactNode }) {
 	return (
-		<main className="grid min-h-0 flex-1 place-items-center overflow-auto p-4 sm:p-8">
-			<section className="qwb-content-card flex w-full max-w-sm flex-col gap-5 p-6 sm:p-8">
-				<div className="flex items-center gap-3">
+		<main className="grid min-h-0 flex-1 place-items-center overflow-auto p-6 sm:p-8">
+			<section className="qwb-content-card flex w-full max-w-sm flex-col gap-4 p-4 sm:p-6">
+				<div className="grid justify-items-start gap-4">
 					<Image
 						alt=""
 						src={`${import.meta.env.BASE_URL}qwb-icon.png`}
@@ -25,7 +25,7 @@ function AuthCard({ title, children }: { title: string; children: ReactNode }) {
 						disableAnimation={true}
 						disableSkeleton={true}
 					/>
-					<h1 className="qwb-page-title text-xl font-semibold">{title}</h1>
+					<h1 className="qwb-page-title">{title}</h1>
 				</div>
 				{children}
 			</section>
@@ -129,7 +129,13 @@ export function LoginPage() {
 		<AuthCard title="Sign in to QWB">
 			{canUsePasskeys ? (
 				<>
-					<Button color="primary" startContent={passkeyIcon} isDisabled={busy} onPress={() => run(signInWithPasskey)}>
+					<Button
+						color="primary"
+						className="min-h-11 font-semibold"
+						startContent={passkeyIcon}
+						isDisabled={busy}
+						onPress={() => run(signInWithPasskey)}
+					>
 						Sign in with a passkey
 					</Button>
 					{passwordForm && (
@@ -140,7 +146,11 @@ export function LoginPage() {
 							keepContentMounted={true}
 							selectedKeys={passwordOpen ? ['password'] : []}
 							onSelectionChange={(keys) => setPasswordOpen(keys === 'all' || keys.has('password'))}
-							itemClasses={{ title: 'text-small text-default-600', content: 'p-0' }}
+							itemClasses={{
+								title: 'text-small font-semibold',
+								trigger: 'min-h-11 rounded-medium border border-divider px-3 py-1',
+								content: 'p-0',
+							}}
 						>
 							<AccordionItem key="password" title="Administrator sign-in">
 								<div hidden={!passwordOpen} className="pt-2">
@@ -220,7 +230,13 @@ export function EnrollPage() {
 						Sign out to accept invitation
 					</Button>
 				) : (
-					<Button color="primary" startContent={passkeyIcon} isLoading={busy} onPress={() => run(() => enroll(token))}>
+					<Button
+						color="primary"
+						className="min-h-11 font-semibold"
+						startContent={passkeyIcon}
+						isLoading={busy}
+						onPress={() => run(() => enroll(token))}
+					>
 						Create your passkey
 					</Button>
 				)
@@ -263,13 +279,17 @@ function Invitations() {
 	}
 
 	return (
-		<section className="flex flex-col gap-3 rounded-large border border-divider bg-content1 p-4" aria-labelledby="invitation-heading">
+		<section className="flex flex-col gap-3" aria-labelledby="invitation-heading">
 			<h2 className="font-semibold" id="invitation-heading">
 				Invite a user
 			</h2>
-			<Form validationBehavior="native" className="flex flex-row flex-wrap items-center gap-2" onSubmit={createInvitation}>
+			<Form
+				validationBehavior="native"
+				className="qwb-content-card flex flex-col items-stretch gap-3 p-4"
+				onSubmit={createInvitation}
+			>
 				<Input
-					className="min-w-36 flex-1"
+					variant="bordered"
 					label="Invitee username"
 					name="invitee"
 					autoComplete="off"
@@ -277,7 +297,13 @@ function Invitations() {
 					onValueChange={setUsername}
 					isRequired={true}
 				/>
-				<Button type="submit" color="primary" isLoading={busy}>
+				<Button
+					type="submit"
+					color="primary"
+					className="min-h-11 font-semibold"
+					startContent={<IconLink size={17} aria-hidden={true} />}
+					isLoading={busy}
+				>
 					Create invitation
 				</Button>
 			</Form>
@@ -335,31 +361,52 @@ export function AccountPage() {
 		return null
 	}
 	return (
-		<section className="mx-auto flex w-full max-w-2xl flex-col gap-4 p-4 sm:p-6">
-			<div>
-				<h1 className="qwb-page-title text-xl font-semibold">Account</h1>
-				<p className="text-small text-default-600">{session.user.username ?? session.user.name}</p>
-			</div>
-			{session.user.localDevelopment ? (
-				<p className="text-small text-default-600">Authentication is disabled for local development.</p>
-			) : (
-				<>
-					<div className="flex flex-wrap gap-2">
+		<section className="qwb-page-gutter mx-auto flex w-full max-w-2xl flex-col gap-5">
+			<h1 className="qwb-page-title">Account</h1>
+			<div className="qwb-content-card flex flex-col gap-3 p-4">
+				<div className="flex min-w-0 items-center gap-3">
+					<IconUserCircle size={28} aria-hidden={true} className="shrink-0" />
+					<div className="min-w-0 flex-1">
+						<p className="truncate font-semibold">{session.user.username ?? session.user.name}</p>
+						<p className="text-small text-default-600">Signed in</p>
+					</div>
+					{session.user.role === 'admin' && (
+						<Chip color="primary" size="sm" radius="sm" variant="flat">
+							Administrator
+						</Chip>
+					)}
+				</div>
+				{session.user.localDevelopment ? (
+					<p className="text-small text-default-600">Authentication is disabled for local development.</p>
+				) : (
+					<div className="flex flex-col gap-3 border-t border-divider pt-3">
 						{canUsePasskeys && (
-							<Button color="primary" startContent={passkeyIcon} isDisabled={busy} onPress={() => run(addPasskey)}>
+							<Button
+								color="primary"
+								className="min-h-11 font-semibold"
+								startContent={passkeyIcon}
+								isDisabled={busy}
+								onPress={() => run(addPasskey)}
+							>
 								Add a passkey
 							</Button>
 						)}
-						<Button variant="bordered" isDisabled={busy} onPress={() => run(signOut)}>
+						<Button
+							variant="bordered"
+							className="min-h-11 font-semibold"
+							startContent={<IconLogout size={17} aria-hidden={true} />}
+							isDisabled={busy}
+							onPress={() => run(signOut)}
+						>
 							Sign out
 						</Button>
 					</div>
-					{!canUsePasskeys && <PasskeyContextNotice />}
-					{notice && <output className="text-small">{notice}</output>}
-					<AuthError>{error}</AuthError>
-					{canUsePasskeys && session.user.role === 'admin' && <Invitations />}
-				</>
-			)}
+				)}
+				{!(session.user.localDevelopment || canUsePasskeys) && <PasskeyContextNotice />}
+				{notice && <output className="text-small">{notice}</output>}
+				<AuthError>{error}</AuthError>
+			</div>
+			{!session.user.localDevelopment && canUsePasskeys && session.user.role === 'admin' && <Invitations />}
 		</section>
 	)
 }

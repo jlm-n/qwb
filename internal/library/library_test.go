@@ -88,6 +88,11 @@ func TestInventoryAndCatalogFromExistingGenerations(t *testing.T) {
 	if result.Total != 2 || result.Folders[0].Size != 40 || result.Folders[1].Size != 15 || result.Folders[1].Association != "mixed" {
 		t.Fatalf("Unexpected folder aggregation: %#v", result)
 	}
+	var overview collectionOverview
+	callLibrary(t, handler, http.MethodGet, "/media/overview", "", http.StatusOK, &overview)
+	if overview.Shows != 1 || overview.Movies != 1 || overview.Folders != result.Total {
+		t.Fatalf("Unexpected collection counts: %#v", overview)
+	}
 	var shows struct{ Titles []mediaTitle }
 	callLibrary(t, handler, http.MethodGet, "/media/titles?kind=show&today=2025-01-02", "", http.StatusOK, &shows)
 	if len(shows.Titles) != 1 {

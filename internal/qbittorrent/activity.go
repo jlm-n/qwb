@@ -1,6 +1,7 @@
 package qbittorrent
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"sort"
@@ -15,6 +16,10 @@ type activityDownload struct {
 	Name          string  `json:"name"`
 	Progress      float64 `json:"progress"`
 	DownloadSpeed int64   `json:"downloadSpeed"`
+	PosterURL     string  `json:"posterUrl,omitempty"`
+	Size          int64   `json:"size,omitempty"`
+	Completed     int64   `json:"completed,omitempty"`
+	ETA           int64   `json:"eta,omitempty"`
 }
 
 type activityEvent struct {
@@ -53,7 +58,7 @@ func activeDownload(fields Fields) bool {
 
 // ActivityHandler reads the shared sample without polling the client or marking
 // the browser proxy active. Library tabs can display transfer status on the idle cadence.
-func (live *Live) ActivityHandler() http.Handler {
+func (live *Live) ActivityHandler(poster func(context.Context, string) string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -62,7 +67,12 @@ func (live *Live) ActivityHandler() http.Handler {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(live.browser.syncer.readActivity())
+		report := live.browser.syncer.readActivity()
+		if poster != nil && len(report.Downloads) > 0 {
+			primary := &report.Downloads[0]
+			primary.PosterURL = poster(r.Context(), primary.Hash)
+		}
+		_ = json.NewEncoder(w).Encode(report)
 	})
 }
 
@@ -98,7 +108,10 @@ func (syncer *Syncer) readActivity() activitySummary {
 		if downloading {
 			progress, err := strconv.ParseFloat(string(fields["progress"]), 64)
 			if err == nil && progress >= 0 && progress < 1 {
-				report.Downloads = append(report.Downloads, activityDownload{hash, name, progress, activityCounter(fields, "dlspeed")})
+				report.Downloads = append(report.Downloads, activityDownload{
+					Hash: hash, Name: name, Progress: progress, DownloadSpeed: activityCounter(fields, "dlspeed"),
+					Size: activityCounter(fields, "size"), Completed: activityCounter(fields, "completed"), ETA: activityCounter(fields, "eta"),
+				})
 			}
 		}
 		if added >= cutoff && added <= lastEventTime {

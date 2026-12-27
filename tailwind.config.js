@@ -31,12 +31,40 @@ module.exports = {
 			themes: {
 				light: {
 					colors: {
+						background: '#f2f0f7',
+						foreground: '#1e182c',
+						content1: '#fdfcff',
+						content2: '#f1edf6',
+						content3: '#e9e3f0',
+						content4: '#e1d9e9',
+						divider: '#e0dae9',
 						primary: { ...purple, DEFAULT: purple[700], foreground: '#ffffff' },
 						focus: purple[700],
 					},
 				},
 				dark: {
 					colors: {
+						background: '#141319',
+						foreground: '#f2effa',
+						content1: '#1d1c25',
+						content2: '#24232f',
+						content3: '#2d2b37',
+						content4: '#373442',
+						divider: '#33313e',
+						default: {
+							50: '#1d1c25',
+							100: '#24232f',
+							200: '#33313e',
+							300: '#4c485c',
+							400: '#726d81',
+							500: '#908ba1',
+							600: '#ada8bc',
+							700: '#c7c1d5',
+							800: '#e7e1f1',
+							900: '#f2effa',
+							DEFAULT: '#33313e',
+							foreground: '#f2effa',
+						},
 						primary: {
 							50: purple[900],
 							100: purple[800],

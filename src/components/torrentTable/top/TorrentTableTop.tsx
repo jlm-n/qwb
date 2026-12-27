@@ -4,15 +4,52 @@ import { TorrentContextMenu } from '@/components/torrentContextMenu/TorrentConte
 import type { TorrentStatusCounts } from '@/components/torrentTable/torrentStatus'
 import type { TrackerAlertCounts, TrackerAlertFilter } from '@/components/torrentTable/trackerAlerts'
 import type { QBittorrentTorrent } from '@/types/QBittorrentTorrent'
-import { ButtonGroup, type Selection } from '@heroui/react'
-import type { ReactNode } from 'react'
+import type { QBittorrentTorrentState } from '@/types/QBittorrentTorrentState'
+import { Button, ButtonGroup, type Selection } from '@heroui/react'
+import { IconAdjustmentsHorizontal } from '@tabler/icons-react'
+import { type ReactNode, useId, useState } from 'react'
 import { CategoriesDropdown } from './CategoriesDropdown.tsx'
-import { ShowBottomPanelButton } from './ShowBottomPanelButton.tsx'
 import { TagsDropdown } from './TagsDropdown.tsx'
+import { TorrentInspectorButton } from './TorrentInspectorButton.tsx'
 import { TorrentRefreshButtons } from './TorrentRefreshButtons.tsx'
 import { TorrentSearchInput } from './TorrentSearchInput.tsx'
 import { TrackerAlertsDropdown } from './TrackerAlertsDropdown.tsx'
 import { TrackersDropdown } from './TrackersDropdown.tsx'
+
+const quickStates: { label: string; states: ('all' | QBittorrentTorrentState)[] }[] = [
+	{ label: 'All', states: ['all'] },
+	{ label: 'Seeding', states: ['uploading', 'stalledUP', 'forcedUP'] },
+	{ label: 'Downloading', states: ['downloading', 'stalledDL', 'forcedDL', 'metaDL'] },
+	{ label: 'Error', states: ['error', 'missingFiles'] },
+]
+
+function QuickTorrentFilters({
+	counts,
+	selected,
+	onChange,
+}: { counts: TorrentStatusCounts; selected: Selection; onChange: (selection: Selection) => void }) {
+	const active = selected === 'all' ? new Set(['all']) : selected
+	return (
+		<fieldset className="qwb-torrent-facets">
+			<legend className="sr-only">Quick status filters</legend>
+			{quickStates.map(({ label, states }) => {
+				const pressed = active.size === states.length && states.every((state) => active.has(state))
+				const count = states.reduce((sum, state) => sum + (counts[state] ?? 0), 0)
+				return (
+					<Button
+						key={label}
+						size="sm"
+						className="qwb-torrent-control"
+						aria-pressed={pressed}
+						onPress={() => onChange(new Set(states))}
+					>
+						{label} {count}
+					</Button>
+				)
+			})}
+		</fieldset>
+	)
+}
 
 export function TorrentTableTop({
 	autoRefreshEnabled,
@@ -20,7 +57,7 @@ export function TorrentTableTop({
 	onAutoRefreshChange,
 	onIncrementalTorrentRefresh,
 	onSearchFilterChange,
-	onShowBottomPanelChange,
+	onShowInspectorChange,
 	onStatusFilterChange,
 	onTrackerAlertFilterChange,
 	onTrackerFilterChange,
@@ -28,7 +65,7 @@ export function TorrentTableTop({
 	onCategoryFilterChange,
 	searchFilter,
 	selectedTorrentHashes,
-	showBottomPanel,
+	showInspector,
 	statusCounts,
 	statusFilter,
 	trackerAlertCounts,
@@ -40,14 +77,14 @@ export function TorrentTableTop({
 	categories,
 	tags,
 	torrents,
-	mobileControls,
+	listControls,
 }: {
 	autoRefreshEnabled: boolean
 	isRefreshing: boolean
 	onAutoRefreshChange: (autoRefreshEnabled: boolean) => void
 	onIncrementalTorrentRefresh: () => void
 	onSearchFilterChange: (searchFilter?: string) => void
-	onShowBottomPanelChange: (showBottomPanel: boolean) => void
+	onShowInspectorChange: (showInspector: boolean) => void
 	onStatusFilterChange: (statusFilter: Selection) => void
 	onTrackerAlertFilterChange: (filter: TrackerAlertFilter) => void
 	onTrackerFilterChange: (trackerFilter: Selection) => void
@@ -55,7 +92,7 @@ export function TorrentTableTop({
 	onCategoryFilterChange: (categoryFilter: Selection) => void
 	searchFilter: string
 	selectedTorrentHashes: string[]
-	showBottomPanel: boolean
+	showInspector: boolean
 	statusCounts: TorrentStatusCounts
 	statusFilter: Selection
 	trackerAlertCounts: TrackerAlertCounts
@@ -67,16 +104,39 @@ export function TorrentTableTop({
 	categories: Record<string, { total: number }>
 	tags: Record<string, { total: number }>
 	torrents: Map<string, QBittorrentTorrent>
-	mobileControls?: ReactNode
+	listControls?: ReactNode
 }) {
+	const [showFilters, setShowFilters] = useState(false)
+	const filtersId = useId()
 	return (
-		<div className="flex min-w-0 shrink-0 flex-wrap items-center gap-2 p-3">
-			<div className="min-w-0 flex-1 basis-40 max-sm:basis-full">
-				<TorrentSearchInput searchFilter={searchFilter} onSearchFilterChange={onSearchFilterChange} />
+		<div className="qwb-torrent-top">
+			<div className="qwb-torrent-heading">
+				<h1>Torrents</h1>
+				<TorrentAddButton />
 			</div>
-			<div className="flex min-w-0 max-w-full items-start gap-2">
-				<TorrentContextMenu torrentHashes={selectedTorrentHashes} torrents={torrents} tags={Object.keys(tags)} />
-				<ButtonGroup className="qwb-control-group min-w-0 flex-wrap gap-y-1.5 max-sm:gap-1.5">
+			<div className="qwb-torrent-toolbar">
+				<TorrentSearchInput searchFilter={searchFilter} onSearchFilterChange={onSearchFilterChange} />
+				<div className="qwb-torrent-actions">
+					<Button
+						className="qwb-torrent-control"
+						aria-expanded={showFilters}
+						aria-controls={filtersId}
+						startContent={<IconAdjustmentsHorizontal size={17} aria-hidden={true} />}
+						onPress={() => setShowFilters((visible) => !visible)}
+					>
+						Filters
+					</Button>
+					{listControls}
+					<span className="hidden min-[1024px]:inline-flex">
+						<TorrentInspectorButton showInspector={showInspector} onShowInspectorChange={onShowInspectorChange} />
+					</span>
+					{selectedTorrentHashes.length > 0 && (
+						<TorrentContextMenu torrentHashes={selectedTorrentHashes} torrents={torrents} tags={Object.keys(tags)} />
+					)}
+				</div>
+			</div>
+			<div id={filtersId} hidden={!showFilters} className="qwb-torrent-filter-panel">
+				<div className="flex min-w-0 flex-wrap gap-2">
 					<TorrentStatusDropdown counts={statusCounts} statusFilter={statusFilter} setStatusFilter={onStatusFilterChange} />
 					<TrackersDropdown trackers={trackers} trackerFilter={trackerFilter} onTrackerFilterChange={onTrackerFilterChange} />
 					<TrackerAlertsDropdown
@@ -90,12 +150,8 @@ export function TorrentTableTop({
 						categoriesFilter={categoryFilter}
 						onCategoriesFilterChange={onCategoryFilterChange}
 					/>
-				</ButtonGroup>
-			</div>
-			<div className="ml-auto flex max-w-full flex-wrap items-center gap-2">
-				{mobileControls}
-				<ButtonGroup className="qwb-control-group">
-					<ShowBottomPanelButton showBottomPanel={showBottomPanel} onShowBottomPanelChange={onShowBottomPanelChange} />
+				</div>
+				<ButtonGroup className="qwb-control-group shrink-0">
 					<TorrentRefreshButtons
 						isRefreshing={isRefreshing}
 						autoRefreshEnabled={autoRefreshEnabled}
@@ -103,8 +159,8 @@ export function TorrentTableTop({
 						onAutoRefreshChange={onAutoRefreshChange}
 					/>
 				</ButtonGroup>
-				<TorrentAddButton />
 			</div>
+			<QuickTorrentFilters counts={statusCounts} selected={statusFilter} onChange={onStatusFilterChange} />
 		</div>
 	)
 }

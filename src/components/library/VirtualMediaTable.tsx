@@ -24,6 +24,7 @@ import type { MediaColumn } from './MediaTable.tsx'
 
 const tableLayoutOptions = { estimatedRowHeight: 76, headingHeight: 44 }
 const listLayoutOptions = { estimatedRowHeight: 240, gap: 8 }
+const collectionLayoutOptions = { estimatedRowHeight: 82 }
 const selectionWidth = 40
 const mobileSpans = { half: 'col-span-2', 'three-quarters': 'col-span-3', full: 'col-span-full' }
 const listClass = 'min-h-0 min-w-0 flex-1 overflow-auto outline-none'
@@ -48,6 +49,7 @@ interface VirtualMediaTableProps<Item> {
 	rowKey: (item: Item) => Key
 	fillColumn?: string
 	compactOnMobile: boolean
+	collection?: boolean
 	sort?: SortDescriptor
 	onSort: (sort: SortDescriptor) => void
 	selection?: VirtualSelection
@@ -84,6 +86,7 @@ export function VirtualMediaTable<Item>({
 	rowKey,
 	fillColumn,
 	compactOnMobile,
+	collection,
 	sort,
 	onSort,
 	selection,
@@ -96,19 +99,23 @@ export function VirtualMediaTable<Item>({
 	if (compactOnMobile && !desktop) {
 		const rowLabel = columns.find((column) => column.rowHeader)?.sort
 		return (
-			<Virtualizer layout={ListLayout} layoutOptions={listLayoutOptions} shouldObserveItemSize={true}>
+			<Virtualizer
+				layout={ListLayout}
+				layoutOptions={collection ? collectionLayoutOptions : listLayoutOptions}
+				shouldObserveItemSize={true}
+			>
 				<GridList
 					{...selection}
 					aria-label={label}
 					ref={scrollRef}
-					className="min-h-0 min-w-0 flex-1 overflow-auto outline-none"
+					className={`min-h-0 min-w-0 flex-1 overflow-auto outline-none ${collection ? 'qwb-virtual-collection' : ''}`}
 					items={rows}
 					dependencies={[columns, rowLabel, selectable, onRowContextMenu]}
 				>
 					{({ id, item }) => (
 						<GridListItem
 							id={id}
-							className={`relative grid grid-cols-[minmax(0,1.15fr)_repeat(3,minmax(0,1fr))] items-start gap-2 rounded-medium border border-divider px-2 py-2 text-small ${rowColors} ${focusRing}`}
+							className={`relative grid grid-cols-[minmax(0,1.15fr)_repeat(3,minmax(0,1fr))] items-start text-small ${collection ? 'qwb-virtual-collection-row' : 'gap-2 rounded-medium border border-divider px-2 py-2'} ${rowColors} ${focusRing}`}
 							textValue={String(rowLabel?.(item) ?? id)}
 							onContextMenu={onRowContextMenu ? (event) => onRowContextMenu(item, event) : undefined}
 						>

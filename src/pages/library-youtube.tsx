@@ -1,3 +1,4 @@
+import { CollectionListRow } from '@/components/library/CollectionListRow'
 import { LibraryTablePage } from '@/components/library/LibraryLayout'
 import { LibraryPosterCard, LibraryPresentationSwitch, useLibraryPresentation } from '@/components/library/LibraryPresentation'
 import { MediaPoster } from '@/components/library/MediaPoster'
@@ -23,7 +24,7 @@ import {
 } from '@/components/youtube/api'
 import { YouTubeRefreshProgress, useYouTubeRefresh } from '@/components/youtube/useYouTubeRefresh'
 import { type YouTubeVerification, useYouTubeVerification, verificationRunning } from '@/components/youtube/useYouTubeVerification'
-import { Alert, Button, Dropdown, DropdownItem, DropdownMenu, DropdownTrigger, Link, Progress, Spinner } from '@heroui/react'
+import { Alert, Button, Chip, Dropdown, DropdownItem, DropdownMenu, DropdownTrigger, Link, Progress, Spinner } from '@heroui/react'
 import {
 	IconCircleCheck,
 	IconCircleX,
@@ -38,14 +39,14 @@ import {
 	IconRefresh,
 	IconTrash,
 } from '@tabler/icons-react'
-import { useEffect, useState } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
 
 const sourceKinds = { channel: 'Channel', playlist: 'Playlist' }
 const tableId = 'youtube-sources'
 type SourceDialog = { kind: 'add' | 'import' } | { kind: 'edit' | 'remove' | 'match'; source: YouTubeSource }
 
-function YouTubeSourceCheck({ source, job }: { source: YouTubeSource; job?: YouTubeVerification }) {
+function YouTubeSourceCheck({ source, job, readable }: { source: YouTubeSource; job?: YouTubeVerification; readable?: boolean }) {
 	if (verificationRunning(job)) {
 		const label = job?.status === 'queued' ? 'Queued' : 'Checking'
 		return (
@@ -72,7 +73,13 @@ function YouTubeSourceCheck({ source, job }: { source: YouTubeSource; job?: YouT
 		)
 	}
 	if (job?.status === 'succeeded' || source.lastSuccessfulAt) {
-		return <CompactStatusIcon icon={IconCircleCheck} color="success" label="Verified" />
+		return readable ? (
+			<Chip color="success" variant="flat" size="sm" radius="sm">
+				Verified
+			</Chip>
+		) : (
+			<CompactStatusIcon icon={IconCircleCheck} color="success" label="Verified" />
+		)
 	}
 	return <CompactStatusIcon icon={IconHelpCircle} label="Not checked" />
 }
@@ -244,6 +251,63 @@ function useYouTubeSources(available: boolean, automaticAvailable: boolean) {
 	return { sources, setSources, sourcesError, reloadSources: () => setRevision((value) => value + 1) }
 }
 
+function YouTubeCollectionRow({
+	source,
+	automaticAvailable,
+	job,
+	actions,
+}: {
+	source: YouTubeSource
+	automaticAvailable: boolean
+	job?: YouTubeVerification
+	actions: ReactNode
+}) {
+	return (
+		<CollectionListRow
+			title={youTubeSourceName(source)}
+			to={youTubeSourcePath(source.id)}
+			artwork={<MediaPoster kind="show" url={source.tvdbMatch?.posterUrl ?? source.thumbnailUrl} />}
+			description={`${sourceKinds[source.kind]} · ${source.videoCount.toLocaleString()} ${source.videoCount === 1 ? 'episode' : 'episodes'}`}
+			status={
+				<>
+					<Chip size="sm" variant="flat" color={source.paused ? 'warning' : 'success'}>
+						{source.paused ? 'Paused' : 'Enabled'}
+					</Chip>
+					<YouTubeSourceCheck source={source} job={job} readable={true} />
+					{!source.paused && source.intervalSeconds > 0 && (
+						<span className="shrink-0 self-center">
+							{source.localFolder
+								? automaticAvailable
+									? `Every ${formatYouTubeInterval(source.intervalSeconds)}`
+									: 'Auto-download unavailable'
+								: 'Needs folder'}
+						</span>
+					)}
+				</>
+			}
+			actions={actions}
+		/>
+	)
+}
+
+function describeSourceCount(sources?: YouTubeSource[]) {
+	return sources ? `${sources.length.toLocaleString()} ${sources.length === 1 ? 'source' : 'sources'}` : undefined
+}
+
+function AddSourceButton({ available, onPress }: { available: boolean; onPress: () => void }) {
+	return available ? (
+		<Button
+			size="sm"
+			color="primary"
+			className="shrink-0 rounded-full max-sm:min-h-11"
+			startContent={<IconPlus aria-hidden={true} size={16} />}
+			onPress={onPress}
+		>
+			Add source
+		</Button>
+	) : null
+}
+
 export function LibraryYouTubePage() {
 	const { status, statusError, retryStatus } = useYouTubeStatus()
 	const available = status?.available === true
@@ -413,7 +477,12 @@ export function LibraryYouTubePage() {
 	]
 
 	return (
-		<LibraryTablePage title="YouTube" label="YouTube library">
+		<LibraryTablePage
+			title="YouTube"
+			label="YouTube library"
+			description={describeSourceCount(sources)}
+			titleAction={<AddSourceButton available={available} onPress={() => setDialog({ kind: 'add' })} />}
+		>
 			<YouTubeLibraryStatus status={status} error={statusError} onRetry={retryStatus} />
 			{available && (
 				<>
@@ -428,6 +497,14 @@ export function LibraryYouTubePage() {
 						fillViewport={true}
 						fillColumn="name"
 						compactCards={true}
+						renderCompactRow={(source) => (
+							<YouTubeCollectionRow
+								source={source}
+								automaticAvailable={automaticAvailable}
+								job={verification.jobs.get(source.id)}
+								actions={columns.find(({ key }) => key === 'actions')?.cell(source)}
+							/>
+						)}
 						renderCard={
 							presentation === 'posters'
 								? (source) => <YouTubeSourceCard source={source} automaticAvailable={automaticAvailable} />
@@ -451,8 +528,7 @@ export function LibraryYouTubePage() {
 						loading={sources === undefined && !sourcesError}
 						emptyContent="No YouTube sources."
 						controls={
-							<div className="flex flex-wrap gap-2">
-								<LibraryPresentationSwitch value={presentation} onChange={setPresentation} />
+							<div className="qwb-collection-filters flex flex-wrap gap-2">
 								<Button
 									size="sm"
 									variant="flat"
@@ -465,8 +541,6 @@ export function LibraryYouTubePage() {
 								>
 									Refresh YouTube
 								</Button>
-								<YouTubeFolderMatchesDialog enabled={status.storageAvailable} onApplied={reloadSources} />
-								<YouTubeDownloadSettingsButton />
 								<Button
 									size="sm"
 									variant="flat"
@@ -476,15 +550,16 @@ export function LibraryYouTubePage() {
 								>
 									Import
 								</Button>
-								<Button
-									size="sm"
-									color="primary"
-									className="rounded-full max-sm:min-h-11"
-									startContent={<IconPlus aria-hidden={true} size={16} />}
-									onPress={() => setDialog({ kind: 'add' })}
-								>
-									Add source
-								</Button>
+								<details className="qwb-source-tools">
+									<summary>
+										<IconDots size={17} aria-hidden={true} /> Source tools
+									</summary>
+									<div className="flex flex-wrap gap-2 px-2 pb-2">
+										<YouTubeFolderMatchesDialog enabled={status.storageAvailable} onApplied={reloadSources} />
+										<YouTubeDownloadSettingsButton />
+									</div>
+								</details>
+								<LibraryPresentationSwitch value={presentation} onChange={setPresentation} />
 							</div>
 						}
 					/>

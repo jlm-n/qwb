@@ -30,6 +30,7 @@ const future: WatchlistMovie = {
 const foregroundEpisode = /Signal Fire/
 const upcomingMovie = /The Glass Coast/
 const downloadingEpisode = /Downpour/
+const youtubeEpisode = /Winter Above the Tree Line/
 
 beforeEach(() => {
 	vi.useFakeTimers({ toFake: ['Date'] })
@@ -75,17 +76,44 @@ test('links the library overview to exact episode and watchlist entries and grou
 		if (pathname === '/api/library/v1/media/watchlist') {
 			return Promise.resolve(Response.json({ movies: [future], tmdb: true, trackers: [] } satisfies MovieWatchlistResponse))
 		}
+		if (pathname === '/api/library/v1/media/overview') {
+			return Promise.resolve(Response.json({ shows: 2, movies: 3, folders: 4 }))
+		}
+		if (pathname === '/api/youtube/v1/overview') {
+			return Promise.resolve(
+				Response.json({
+					sources: 1,
+					recent: [
+						{
+							sourceId: 7,
+							sourceName: 'Field Notes',
+							id: 'm_a5pkdzGpw',
+							title: 'Winter Above the Tree Line',
+							airDate: '2026-12-03',
+							local: false,
+							downloadState: 'running',
+							progress: 64,
+						},
+					],
+				})
+			)
+		}
 		throw new Error(`Unexpected fixture endpoint: ${pathname}`)
 	})
 	vi.stubGlobal('fetch', requests)
 	openLibrary()
 
-	const featured = await screen.findByText('1 missing')
+	const featured = await screen.findByText('1 missing · 1 in progress')
 	expect(within(featured.closest('header') as HTMLElement).getByText(aired.title)).toBeTruthy()
 	expect(screen.getByRole('link', { name: foregroundEpisode }).getAttribute('href')).toBe('/library/tv/tvdb_800/episodes/42')
 	const upcoming = screen.getByRole('region', { name: 'Upcoming releases' })
 	expect(within(upcoming).getByRole('link', { name: upcomingMovie }).getAttribute('href')).toBe('/library/watchlist?movie=713')
 	expect(screen.queryByText('Behind the Scenes')).toBeNull()
+	const recent = screen.getByRole('region', { name: 'Recent episodes' })
+	expect(within(recent).getByRole('link', { name: youtubeEpisode }).getAttribute('href')).toBe('/library/youtube/7')
+	expect(within(recent).getByText('Downloading · 64%')).toBeTruthy()
+	expect(screen.getByText('2 series')).toBeTruthy()
+	expect(screen.getByText('4 folders')).toBeTruthy()
 	fireEvent.click(screen.getByRole('link', { name: 'Review releases' }))
 
 	const missing = await screen.findByRole('region', { name: 'Missing files' })

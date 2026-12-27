@@ -1,4 +1,5 @@
-import { MediaDetailHero } from '@/components/library/MediaDetailsHeader'
+import { useHasContextualHeader } from '@/components/layout/ContextualHeader'
+import { MediaDetailHero, MediaDetailLayout } from '@/components/library/MediaDetailsHeader'
 import { MediaPoster } from '@/components/library/MediaPoster'
 import { MediaError } from '@/components/library/mediaStatus'
 import { YouTubeDownloadSettingsDialog } from '@/components/youtube/YouTubeDownloadSettingsDialog'
@@ -6,7 +7,6 @@ import { YouTubeEpisodeSeasons } from '@/components/youtube/YouTubeEpisodeSeason
 import { YouTubeFolderDialog } from '@/components/youtube/YouTubeFolderDialog'
 import { RemoveYouTubeSourceDialog, YouTubeSourceDialog } from '@/components/youtube/YouTubeSourceDialog'
 import { YouTubeTVDBMatchDialog } from '@/components/youtube/YouTubeTVDBMatchDialog'
-import { YouTubeThumbnail } from '@/components/youtube/YouTubeThumbnail'
 import {
 	type YouTubeSource,
 	type YouTubeVideo,
@@ -25,6 +25,7 @@ import {
 	IconArrowLeft,
 	IconBrandYoutube,
 	IconChevronDown,
+	IconDots,
 	IconEdit,
 	IconFolder,
 	IconFolderSearch,
@@ -46,46 +47,55 @@ type SourceDialog = (typeof sourceDialogs)[number]
 
 function BackToYouTube() {
 	return (
-		<RouterLink className="inline-flex items-center gap-1.5 text-small text-primary hover:underline" to={youTubeLibraryPath}>
+		<RouterLink
+			className="inline-flex items-center gap-1.5 text-small text-primary hover:underline"
+			to={youTubeLibraryPath}
+			aria-label="Back to YouTube"
+		>
 			<IconArrowLeft size={16} aria-hidden={true} />
-			Back to YouTube
+			YouTube
 		</RouterLink>
 	)
 }
 
 function LocalFolderOverview({ source }: { source: YouTubeSource }) {
-	if (!source.localFolder) {
-		return (
-			<div>
-				<dt className="text-default-600">Local folder</dt>
-				<dd className="font-medium">Unassigned</dd>
-			</div>
-		)
-	}
-	const count = source.localFileCount ?? 0
 	return (
-		<>
-			<div className="min-w-0">
-				<dt className="text-default-600">Local folder</dt>
-				<dd className="font-medium [overflow-wrap:anywhere]">{source.localFolder}</dd>
-			</div>
-			<div>
-				<dt className="text-default-600">Last folder scan</dt>
-				<dd className="font-medium">
-					{source.lastScanAt ? (
-						<>
-							<time dateTime={source.lastScanAt}>{new Date(source.lastScanAt).toLocaleString()}</time>
-							<span className="text-default-600">
-								{' '}
-								· {count.toLocaleString()} {count === 1 ? 'file' : 'files'}
-							</span>
-						</>
-					) : (
-						'Not scanned'
-					)}
-				</dd>
-			</div>
-		</>
+		<div className="qwb-detail-storage">
+			<IconFolder size={17} aria-hidden={true} />
+			<dl>
+				<dt className="sr-only">Local folder</dt>
+				<dd>{source.localFolder || 'Unassigned'}</dd>
+				{source.lastSuccessfulAt && (
+					<>
+						<dt className="sr-only">Last verified</dt>
+						<dd className="qwb-detail-folder">
+							Verified{' '}
+							<time dateTime={source.lastSuccessfulAt} title={new Date(source.lastSuccessfulAt).toLocaleString()}>
+								{new Date(source.lastSuccessfulAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+							</time>
+						</dd>
+					</>
+				)}
+				{source.localFolder && (
+					<>
+						<dt className="sr-only">Last folder scan</dt>
+						<dd className="qwb-detail-folder">
+							{source.lastScanAt ? (
+								<>
+									Scanned{' '}
+									<time dateTime={source.lastScanAt} title={new Date(source.lastScanAt).toLocaleString()}>
+										{new Date(source.lastScanAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+									</time>{' '}
+									· {(source.localFileCount ?? 0).toLocaleString()} files
+								</>
+							) : (
+								'Folder not scanned'
+							)}
+						</dd>
+					</>
+				)}
+			</dl>
+		</div>
 	)
 }
 
@@ -102,13 +112,16 @@ function automaticScheduleState(source: YouTubeSource, available: boolean) {
 	return available ? `Every ${formatYouTubeInterval(source.intervalSeconds)}` : 'Unavailable'
 }
 
+function canDownloadAutomatically(source: YouTubeSource | undefined, available: boolean) {
+	return Boolean(available && source?.localFolder && !source.paused && source.intervalSeconds > 0)
+}
+
 function AutomaticScheduleOverview({ source, available }: { source: YouTubeSource; available: boolean }) {
-	const scheduled = available && source.intervalSeconds > 0 && !source.paused && Boolean(source.localFolder)
+	const scheduled = canDownloadAutomatically(source, available)
 	const check = source.nextAutomaticCheckAt ?? source.lastAutomaticCheckAt
-	return (
-		<div>
-			<dt className="text-default-600">Automatic downloads</dt>
-			<dd className="font-medium">{automaticScheduleState(source, available)}</dd>
+	return scheduled && (check || source.automaticError) ? (
+		<dl className="qwb-detail-facts">
+			<dt className="sr-only">Automatic downloads</dt>
 			{scheduled && check && (
 				<dd className="text-tiny text-default-600">
 					{source.nextAutomaticCheckAt ? 'Next check' : 'Last check'}{' '}
@@ -120,52 +133,45 @@ function AutomaticScheduleOverview({ source, available }: { source: YouTubeSourc
 					{source.automaticError}
 				</dd>
 			)}
-		</div>
-	)
+		</dl>
+	) : null
 }
 
 function YouTubeSourceHeader({
 	source,
 	automaticAvailable,
 	actions,
-}: { source: YouTubeSource; automaticAvailable: boolean; actions: ReactNode }) {
+	contextual,
+}: { source: YouTubeSource; automaticAvailable: boolean; actions: ReactNode; contextual: boolean }) {
 	const title = youTubeSourceName(source)
 	const match = source.tvdbMatch
 	return (
 		<MediaDetailHero
 			artwork={match?.posterUrl || source.thumbnailUrl}
-			poster={
-				match?.posterUrl ? (
-					<MediaPoster kind="show" size="large" url={match.posterUrl} alt={`${match.title} poster`} />
-				) : (
-					<YouTubeThumbnail url={source.thumbnailUrl} kind={source.kind} size="large" />
-				)
-			}
-			breadcrumb={<BackToYouTube />}
+			poster={<MediaPoster kind="show" size="large" url={match?.posterUrl || source.thumbnailUrl} alt={`${title} poster`} />}
+			breadcrumb={!contextual && <BackToYouTube />}
 			title={title}
 			summary={
 				<>
-					<span className="text-default-600">{source.kind === 'channel' ? 'Channel' : 'Playlist'}</span>
-					{match?.year != null && <span className="text-default-600">{match.year}</span>}
+					<span className="qwb-detail-caption">
+						{source.kind === 'channel' ? 'Channel' : 'Playlist'} · {source.videoCount.toLocaleString()}{' '}
+						{source.videoCount === 1 ? 'episode' : 'episodes'}
+						{match?.year != null && ` · ${match.year}`}
+					</span>
 					<Chip size="sm" variant="flat" color={source.paused ? 'warning' : 'success'}>
 						{source.paused ? 'Paused' : 'Enabled'}
+					</Chip>
+					<Chip
+						size="sm"
+						variant="flat"
+						aria-label={`Automatic downloads: ${automaticScheduleState(source, automaticAvailable)}`}
+					>
+						{automaticScheduleState(source, automaticAvailable)}
 					</Chip>
 				</>
 			}
 			facts={
 				<>
-					<div>
-						<dt>Episodes</dt>
-						<dd>{source.videoCount.toLocaleString()}</dd>
-					</div>
-					{source.lastSuccessfulAt && (
-						<div>
-							<dt>Last verified</dt>
-							<dd>
-								<time dateTime={source.lastSuccessfulAt}>{new Date(source.lastSuccessfulAt).toLocaleString()}</time>
-							</dd>
-						</div>
-					)}
 					<LocalFolderOverview source={source} />
 					<AutomaticScheduleOverview source={source} available={automaticAvailable} />
 				</>
@@ -189,6 +195,76 @@ function YouTubeSourceHeader({
 	)
 }
 
+function YouTubeSourceMenu({
+	source,
+	canMatch,
+	canStore,
+	disabled,
+	compact,
+	onAction,
+}: {
+	source: YouTubeSource
+	canMatch: boolean
+	canStore: boolean
+	disabled: boolean
+	compact: boolean
+	onAction: (key: Key) => void
+}) {
+	const ToggleIcon = source.paused ? IconPlayerPlay : IconPlayerPause
+	const disabledActions = [...(canMatch ? [] : ['match']), ...(canStore ? [] : ['folder'])]
+	return (
+		<Dropdown placement={compact ? 'bottom-end' : 'bottom-start'} classNames={{ content: 'qwb-glass-menu' }}>
+			<DropdownTrigger>
+				<Button
+					size="sm"
+					variant="flat"
+					className={compact ? 'qwb-contextual-tool' : 'qwb-glass-control'}
+					aria-label={compact ? 'Actions' : undefined}
+					isIconOnly={compact}
+					startContent={!compact && <IconDots size={16} aria-hidden={true} />}
+					endContent={!compact && <IconChevronDown size={16} aria-hidden={true} />}
+					isDisabled={disabled}
+				>
+					{compact ? <IconDots size={20} aria-hidden={true} /> : 'Actions'}
+				</Button>
+			</DropdownTrigger>
+			<DropdownMenu aria-label="YouTube source actions" disabledKeys={disabledActions} onAction={onAction}>
+				<DropdownItem key="edit" startContent={<IconEdit size={16} aria-hidden={true} />}>
+					Edit source
+				</DropdownItem>
+				<DropdownItem key="downloadSettings" startContent={<IconSettings size={16} aria-hidden={true} />}>
+					Download settings
+				</DropdownItem>
+				<DropdownItem key="toggle" startContent={<ToggleIcon size={16} aria-hidden={true} />}>
+					{source.paused ? 'Enable' : 'Pause'}
+				</DropdownItem>
+				<DropdownItem
+					key="folder"
+					startContent={<IconFolder size={16} aria-hidden={true} />}
+					description={canStore ? undefined : 'YouTube media root is not configured'}
+				>
+					{source.localFolder ? 'Change local folder' : 'Choose local folder'}
+				</DropdownItem>
+				<DropdownItem
+					key="match"
+					startContent={<IconLink size={16} aria-hidden={true} />}
+					description={canMatch ? undefined : 'TVDB is not configured'}
+				>
+					{source.tvdbMatch ? 'Change TVDB match' : 'Match TVDB'}
+				</DropdownItem>
+				{source.tvdbMatch ? (
+					<DropdownItem key="clearMatch" startContent={<IconLinkOff size={16} aria-hidden={true} />}>
+						Remove TVDB match
+					</DropdownItem>
+				) : null}
+				<DropdownItem key="remove" color="danger" startContent={<IconTrash size={16} aria-hidden={true} />}>
+					Remove source
+				</DropdownItem>
+			</DropdownMenu>
+		</Dropdown>
+	)
+}
+
 function YouTubeSourceActions({
 	source,
 	job,
@@ -201,6 +277,7 @@ function YouTubeSourceActions({
 	onScan,
 	mediaInfoScanButton,
 	onAction,
+	placement,
 }: {
 	source: YouTubeSource
 	job?: YouTubeVerification
@@ -213,83 +290,51 @@ function YouTubeSourceActions({
 	onScan: () => void
 	mediaInfoScanButton?: ReactNode
 	onAction: (key: Key) => void
+	placement: 'hero' | 'contextual' | 'all'
 }) {
 	const verifying = verificationRunning(job)
 	const disabled = verifying || scanning || busy
-	const ToggleIcon = source.paused ? IconPlayerPlay : IconPlayerPause
-	const disabledActions = [...(canMatch ? [] : ['match']), ...(canStore ? [] : ['folder'])]
+	const compact = placement === 'contextual'
 	return (
 		<>
-			<Button
-				size="sm"
-				variant="flat"
-				className="qwb-media-accent max-sm:min-h-11"
-				startContent={<IconRefresh size={16} aria-hidden={true} />}
-				isDisabled={!canVerify || disabled}
-				onPress={onVerify}
-			>
-				Verify
-			</Button>
-			{canStore && source.localFolder && (
-				<Button
-					size="sm"
-					variant="flat"
-					className="max-sm:min-h-11"
-					startContent={<IconFolderSearch size={16} aria-hidden={true} />}
-					isDisabled={disabled}
-					onPress={onScan}
-				>
-					Scan folder
-				</Button>
-			)}
-			{mediaInfoScanButton}
-			<Dropdown placement="bottom-start" classNames={{ content: 'qwb-glass-menu' }}>
-				<DropdownTrigger>
+			{!compact && (
+				<>
 					<Button
 						size="sm"
 						variant="flat"
-						className="qwb-glass-control max-sm:min-h-11"
-						endContent={<IconChevronDown size={16} aria-hidden={true} />}
-						isDisabled={disabled}
+						className="qwb-detail-command"
+						startContent={<IconRefresh size={16} aria-hidden={true} />}
+						isDisabled={!canVerify || disabled}
+						onPress={onVerify}
 					>
-						Actions
+						Verify
 					</Button>
-				</DropdownTrigger>
-				<DropdownMenu aria-label="YouTube source actions" disabledKeys={disabledActions} onAction={onAction}>
-					<DropdownItem key="edit" startContent={<IconEdit size={16} aria-hidden={true} />}>
-						Edit source
-					</DropdownItem>
-					<DropdownItem key="downloadSettings" startContent={<IconSettings size={16} aria-hidden={true} />}>
-						Download settings
-					</DropdownItem>
-					<DropdownItem key="toggle" startContent={<ToggleIcon size={16} aria-hidden={true} />}>
-						{source.paused ? 'Enable' : 'Pause'}
-					</DropdownItem>
-					<DropdownItem
-						key="folder"
-						startContent={<IconFolder size={16} aria-hidden={true} />}
-						description={canStore ? undefined : 'YouTube media root is not configured'}
-					>
-						{source.localFolder ? 'Change local folder' : 'Choose local folder'}
-					</DropdownItem>
-					<DropdownItem
-						key="match"
-						startContent={<IconLink size={16} aria-hidden={true} />}
-						description={canMatch ? undefined : 'TVDB is not configured'}
-					>
-						{source.tvdbMatch ? 'Change TVDB match' : 'Match TVDB'}
-					</DropdownItem>
-					{source.tvdbMatch ? (
-						<DropdownItem key="clearMatch" startContent={<IconLinkOff size={16} aria-hidden={true} />}>
-							Remove TVDB match
-						</DropdownItem>
-					) : null}
-					<DropdownItem key="remove" color="danger" startContent={<IconTrash size={16} aria-hidden={true} />}>
-						Remove source
-					</DropdownItem>
-				</DropdownMenu>
-			</Dropdown>
-			{verifying && (
+					{canStore && source.localFolder && (
+						<Button
+							size="sm"
+							variant="flat"
+							className="qwb-detail-command"
+							startContent={<IconFolderSearch size={16} aria-hidden={true} />}
+							isDisabled={disabled}
+							onPress={onScan}
+						>
+							Scan folder
+						</Button>
+					)}
+					{mediaInfoScanButton}
+				</>
+			)}
+			{placement !== 'hero' && (
+				<YouTubeSourceMenu
+					source={source}
+					canMatch={canMatch}
+					canStore={canStore}
+					disabled={disabled}
+					compact={compact}
+					onAction={onAction}
+				/>
+			)}
+			{!compact && verifying && (
 				<Progress
 					label={job?.status === 'queued' ? 'Verification queued' : 'Verifying episodes'}
 					className="basis-full sm:max-w-60"
@@ -414,6 +459,7 @@ function SourceLoadState({ available, error, onRetry }: { available?: boolean; e
 }
 
 function SourceContent({ id }: { id: number }) {
+	const contextual = useHasContextualHeader()
 	const navigate = useNavigate()
 	const path = `sources/${id}`
 	const { status, statusError, retryStatus } = useYouTubeStatus()
@@ -429,10 +475,7 @@ function SourceContent({ id }: { id: number }) {
 	const job = verification.jobs.get(id)
 	const loadError = statusError ?? error
 	const automaticAvailable = status?.automaticDownloadAvailable === true
-	const automaticSource = data?.source
-	const watchAutomatic = Boolean(
-		automaticAvailable && automaticSource?.localFolder && !automaticSource.paused && automaticSource.intervalSeconds > 0
-	)
+	const watchAutomatic = canDownloadAutomatically(data?.source, automaticAvailable)
 	useAutomaticCheckRefresh(watchAutomatic && !dialog && !action.pending && !scan.running && !verificationRunning(job), reload)
 
 	if (!data) {
@@ -477,36 +520,44 @@ function SourceContent({ id }: { id: number }) {
 			clearMatch()
 		}
 	}
+	const actionProps = {
+		source,
+		job,
+		canVerify: status?.verificationAvailable === true,
+		canMatch: status?.tvdbAvailable === true,
+		canStore: status?.storageAvailable === true,
+		scanning: scan.running,
+		busy: action.pending,
+		onVerify: () => verification.verify(id),
+		onScan: () => scan.start(scanPath),
+		onAction: handleAction,
+	}
 
 	return (
-		<>
-			<YouTubeSourceHeader
-				source={source}
-				automaticAvailable={automaticAvailable}
-				actions={
-					<YouTubeSourceActions
-						source={source}
-						job={job}
-						canVerify={status?.verificationAvailable === true}
-						canMatch={status?.tvdbAvailable === true}
-						canStore={status?.storageAvailable === true}
-						scanning={scan.running}
-						busy={action.pending}
-						onVerify={() => verification.verify(id)}
-						onScan={() => scan.start(scanPath)}
-						mediaInfoScanButton={
-							mediaInfoAvailable && source.localFolder && hasLocalFiles ? (
-								<YouTubeMediaInfoScanButton
-									scope={youTubeSourceName(source)}
-									disabled={mediaInfoScan.running}
-									onScan={() => mediaInfoScan.start()}
-								/>
-							) : undefined
-						}
-						onAction={handleAction}
-					/>
-				}
-			/>
+		<MediaDetailLayout
+			inspector={
+				<YouTubeSourceHeader
+					source={source}
+					automaticAvailable={automaticAvailable}
+					contextual={contextual}
+					actions={
+						<YouTubeSourceActions
+							{...actionProps}
+							placement={contextual ? 'hero' : 'all'}
+							mediaInfoScanButton={
+								mediaInfoAvailable && source.localFolder && hasLocalFiles ? (
+									<YouTubeMediaInfoScanButton
+										scope={youTubeSourceName(source)}
+										disabled={mediaInfoScan.running}
+										onScan={() => mediaInfoScan.start()}
+									/>
+								) : undefined
+							}
+						/>
+					}
+				/>
+			}
+		>
 			<MediaError
 				message={
 					loadError ??
@@ -532,6 +583,7 @@ function SourceContent({ id }: { id: number }) {
 				onScanSeasonMediaInfo={mediaInfoScan.start}
 				watchAutomatic={watchAutomatic}
 				onFilesChanged={reload}
+				headerActions={contextual ? <YouTubeSourceActions {...actionProps} placement="contextual" /> : undefined}
 			/>
 			<YouTubeSourceModal
 				dialog={dialog}
@@ -540,7 +592,7 @@ function SourceContent({ id }: { id: number }) {
 				onSaved={handleSaved}
 				onRemoved={() => navigate(youTubeLibraryPath, { replace: true })}
 			/>
-		</>
+		</MediaDetailLayout>
 	)
 }
 

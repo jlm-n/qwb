@@ -10,9 +10,10 @@ interface TorrentDetailsProps {
 	torrentHash?: string
 	torrentComment?: string
 	torrents?: Iterable<CopyTorrentCandidate>
+	initialTab?: 'general' | 'content'
 }
 
-export const TorrentDetails = memo(({ torrentHash, torrentComment, torrents }: TorrentDetailsProps) => (
+export const TorrentDetails = memo(({ torrentHash, torrentComment, torrents, initialTab = 'general' }: TorrentDetailsProps) => (
 	<Tabs
 		aria-label="Torrent details"
 		classNames={{
@@ -23,7 +24,8 @@ export const TorrentDetails = memo(({ torrentHash, torrentComment, torrents }: T
 			panel: 'min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain p-0',
 		}}
 		radius="full"
-		placement="bottom"
+		placement="top"
+		defaultSelectedKey={initialTab}
 		destroyInactiveTabPanel={true}
 	>
 		<Tab key="general" title="General">

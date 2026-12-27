@@ -1,25 +1,36 @@
 import { useLibraryMediaAction } from '@/api/libraryMedia'
+import { ContextualHeader } from '@/components/layout/ContextualHeader'
 import { SearchInput } from '@/components/layout/SearchInput'
 import { useLibraryTablePreference } from '@/hooks/useLibraryTablePreference'
 import { indexedFileSize } from '@/lib/libraryFileSize'
 import { episodeOverviewPath } from '@/lib/mediaLinks'
+import type { LibraryFile } from '@/types/library-inventory'
 import type { MediaEpisode, MediaTitleDetail } from '@/types/library-media'
 import { Accordion, AccordionItem, Alert, Button, type Selection } from '@heroui/react'
-import { IconRefresh } from '@tabler/icons-react'
+import { IconCircleMinus, IconFileInfo, IconRefresh, IconTrash } from '@tabler/icons-react'
 import prettyBytes from 'pretty-bytes'
 import { type ReactNode, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { EpisodeFilesDrawer } from './EpisodeFilesDrawer.tsx'
-import { folderLocation } from './FolderDeleteDialog.tsx'
+import { FolderDeleteDialog, folderLocation } from './FolderDeleteDialog.tsx'
+import { MediaDetailToolbar, usePhoneEpisodeSort } from './MediaDetailsHeader.tsx'
 import { MediaFileTags } from './MediaFileTags.tsx'
+import { MediaInfoButton } from './MediaInfoButton.tsx'
 import { type MediaColumn, MediaTable, compileMediaSearch } from './MediaTable.tsx'
 import { RefreshProgress } from './RefreshStatus.tsx'
 import { ScopedMediaInfoProgress, type ScopedMediaInfoRefresh } from './ScopedMediaInfoRefresh.tsx'
 import { TableDisclosureButton } from './TableDisclosureButton.tsx'
 import { TrackerSearchButton } from './TrackerSearchButton.tsx'
 import { FileAssociationStatus } from './folderTreeCells.tsx'
+import { formatAirDate, localDateKey } from './mediaDates.ts'
 import { type EpisodeEvidenceTab, episodeCode, episodeColumns, episodeSearchFields, episodeTrackerColumn } from './mediaEvidence.tsx'
-import { type MediaAvailability, MediaAvailabilityFilter, isMediaAvailability, matchesAvailability } from './mediaStatus.tsx'
+import {
+	LocalFileStatus,
+	type MediaAvailability,
+	MediaAvailabilityFilter,
+	isMediaAvailability,
+	matchesAvailability,
+} from './mediaStatus.tsx'
 
 function episodeFileSize(episode: MediaEpisode) {
 	return indexedFileSize(episode.files)
@@ -44,7 +55,12 @@ function SeasonFileSize({ episodes }: { episodes: MediaEpisode[] }) {
 
 export type EpisodeLink = { id: string; navigationKey: string }
 
-function EpisodeFileList({ id, episode }: { id: string; episode: MediaEpisode }) {
+function EpisodeFileList({
+	id,
+	episode,
+	onDelete,
+	onSaved,
+}: { id: string; episode: MediaEpisode; onDelete: (file: LibraryFile) => void; onSaved?: () => void }) {
 	return (
 		<ul
 			id={id}
@@ -52,7 +68,7 @@ function EpisodeFileList({ id, episode }: { id: string; episode: MediaEpisode })
 			className="qwb-episode-files min-w-0 divide-y divide-divider px-3 text-small lg:ps-10"
 		>
 			{episode.files.map((file) => (
-				<li key={folderLocation(file)} className="flex min-w-0 items-start gap-3 py-2">
+				<li key={folderLocation(file)} className="qwb-episode-file-row">
 					<div className="min-w-0 flex-1">
 						<p className="font-medium [overflow-wrap:anywhere]" title={folderLocation(file)}>
 							{file.path.slice(file.path.lastIndexOf('/') + 1)}
@@ -65,6 +81,22 @@ function EpisodeFileList({ id, episode }: { id: string; episode: MediaEpisode })
 						incomplete={file.incompleteEvidence}
 					/>
 					<span className="shrink-0 whitespace-nowrap tabular-nums text-default-600">{prettyBytes(file.size)}</span>
+					<div className="qwb-episode-file-actions">
+						<MediaInfoButton
+							target={{ kind: 'file', root: file.root, path: file.path }}
+							fileName={file.path.slice(file.path.lastIndexOf('/') + 1)}
+							onSaved={onSaved}
+						/>
+						<Button
+							size="sm"
+							variant="bordered"
+							aria-label={`Delete indexed file ${folderLocation(file)}`}
+							startContent={<IconTrash size={16} aria-hidden={true} />}
+							onPress={() => onDelete(file)}
+						>
+							Delete file
+						</Button>
+					</div>
 				</li>
 			))}
 		</ul>
@@ -129,7 +161,9 @@ function showEpisodeColumns(
 								onToggle={() => files.toggle(episode)}
 							/>
 						) : (
-							<span className="w-6 shrink-0" aria-hidden={true} />
+							<span className="qwb-episode-no-file w-6 shrink-0" aria-hidden={true}>
+								<IconCircleMinus size={17} />
+							</span>
 						)}
 						{link && String(episode.id) === link.id ? (
 							<LinkedEpisodeLabel key={link.navigationKey}>{label}</LinkedEpisodeLabel>
@@ -159,6 +193,45 @@ function episodesBySeason(episodes: MediaEpisode[]) {
 	return seasons
 }
 
+function CompactSeasonEpisode({
+	episode,
+	show,
+	columns,
+	searchEnabled,
+}: { episode: MediaEpisode; show: MediaTitleDetail['title']; columns: MediaColumn<MediaEpisode>[]; searchEnabled: boolean }) {
+	const present = episode.files.length > 0
+	return (
+		<div className="qwb-episode-card-row">
+			<div className="min-w-0">
+				{columns[0].cell(episode)}
+				<p className="qwb-episode-card-caption">
+					{formatAirDate(episode.airDate)} · {present ? prettyBytes(episodeFileSize(episode)) : 'No local file'}
+				</p>
+				<div className="qwb-episode-card-tags">
+					{present ? (
+						columns[2].cell(episode)
+					) : (
+						<LocalFileStatus
+							status={episode.localStatus}
+							past={Boolean(episode.airDate && episode.airDate < localDateKey())}
+							stale={episode.localEvidenceStale}
+						/>
+					)}
+					{episode.torrents.length > 0 && columns[3].cell(episode)}
+				</div>
+			</div>
+			{searchEnabled && (
+				<TrackerSearchButton
+					target={{ kind: 'episode', showKey: show.key, episodeId: episode.id }}
+					label={`${show.title} ${episodeCode(episode)}`}
+					buttonLabel="Find"
+					className="qwb-season-find"
+				/>
+			)}
+		</div>
+	)
+}
+
 function SeasonMetadataRefresh({
 	showKey,
 	season,
@@ -179,7 +252,7 @@ function SeasonMetadataRefresh({
 			<Button
 				size="sm"
 				variant="flat"
-				className="qwb-glass-control"
+				className="qwb-detail-command qwb-season-aux"
 				aria-label={`Refresh metadata for ${label}`}
 				aria-busy={refresh.pending}
 				isDisabled={disabled}
@@ -187,7 +260,7 @@ function SeasonMetadataRefresh({
 				startContent={!refresh.pending && <IconRefresh size={16} aria-hidden={true} />}
 				onPress={run}
 			>
-				Refresh metadata
+				<span>Refresh metadata</span>
 			</Button>
 			{refresh.pending && <RefreshProgress label={`Refreshing metadata for ${label}`} />}
 			{refresh.error && <Alert color="danger" variant="flat" hideIcon={true} className="basis-full" description={refresh.error} />}
@@ -210,6 +283,69 @@ function useSpecialsDisclosure(targetSeason: number | undefined, link: EpisodeLi
 	return { selection, select, specialsOpen, visibleLink: linkedSpecial !== undefined && !specialsOpen ? undefined : link }
 }
 
+function SeasonContextualTools({
+	title,
+	actions,
+	availability,
+	setAvailability,
+	ordering,
+	hasEpisodes,
+}: {
+	title: string
+	actions?: ReactNode
+	availability: MediaAvailability
+	setAvailability: (value: MediaAvailability) => void
+	ordering: ReturnType<typeof usePhoneEpisodeSort>
+	hasEpisodes: boolean
+}) {
+	if (!actions) {
+		return null
+	}
+	const [sort, onSort] = ordering
+	return (
+		<ContextualHeader
+			title={title}
+			backTo="/library/tv"
+			backLabel="Back to TV Shows"
+			actions={
+				hasEpisodes ? (
+					<MediaDetailToolbar
+						filter={<MediaAvailabilityFilter value={availability} onChange={setAvailability} />}
+						filterActive={availability !== 'all'}
+						sort={sort}
+						onSort={onSort}
+						actions={actions}
+					/>
+				) : (
+					actions
+				)
+			}
+		/>
+	)
+}
+
+function EpisodeFileDeletion({ file, clear, onFilesDeleted }: { file?: LibraryFile; clear: () => void; onFilesDeleted?: () => void }) {
+	return (
+		file && (
+			<FolderDeleteDialog
+				target={{ kind: 'file', root: file.root, path: file.path }}
+				onClose={clear}
+				onDeleted={(deleted) => {
+					if (deleted > 0) {
+						onFilesDeleted?.()
+					}
+				}}
+			/>
+		)
+	)
+}
+
+function unavailableEpisodeLink(link: EpisodeLink | undefined, targetId: number | undefined) {
+	return link && targetId === undefined ? (
+		<output className="text-small text-default-600">This episode is unavailable in the current TVDB match.</output>
+	) : null
+}
+
 export function SeasonEpisodeTables({
 	detail,
 	canSearch,
@@ -218,6 +354,7 @@ export function SeasonEpisodeTables({
 	metadataRefresh,
 	onFilesDeleted,
 	onMediaInfoSaved,
+	headerActions,
 }: {
 	detail: MediaTitleDetail
 	canSearch: boolean
@@ -226,9 +363,11 @@ export function SeasonEpisodeTables({
 	metadataRefresh?: { disabled: boolean; onRefreshed: () => void }
 	onFilesDeleted?: () => void
 	onMediaInfoSaved?: () => void
+	headerActions?: ReactNode
 }) {
 	const filterId = `show-${detail.title.key}-episodes`
 	const [viewed, setViewed] = useState<{ episodeId: number; tab: EpisodeEvidenceTab }>()
+	const [fileToDelete, setFileToDelete] = useState<LibraryFile>()
 	const [expanded, setExpanded] = useState<ReadonlySet<number>>(() => new Set())
 	const fileListPrefix = useId()
 	const [search, setSearch] = useLibraryTablePreference(filterId, 'search', '', (value): value is string => typeof value === 'string')
@@ -238,21 +377,32 @@ export function SeasonEpisodeTables({
 		'all',
 		isMediaAvailability
 	)
+	const [phoneSort, setPhoneSort] = usePhoneEpisodeSort(filterId)
+	const contextualTools = (
+		<SeasonContextualTools
+			title={detail.title.title}
+			actions={headerActions}
+			availability={availability}
+			setAvailability={setAvailability}
+			ordering={[phoneSort, setPhoneSort]}
+			hasEpisodes={detail.episodes.length > 0}
+		/>
+	)
 	const { matches, error } = useMemo(() => compileMediaSearch(search), [search])
 	const targetEpisode = episodeLink && detail.episodes.find(({ id }) => String(id) === episodeLink.id)
 	const targetId = targetEpisode?.id
 	const { specialsOpen, selection, select, visibleLink } = useSpecialsDisclosure(targetEpisode?.season, episodeLink)
-	const unavailableEpisode =
-		episodeLink && targetId === undefined ? (
-			<output className="text-small text-default-600">This episode is unavailable in the current TVDB match.</output>
-		) : null
+	const unavailableEpisode = unavailableEpisodeLink(episodeLink, targetId)
 	if (detail.episodes.length === 0) {
 		return (
-			unavailableEpisode ?? (
-				<p className="text-small text-default-600">
-					{detail.title.metadata ? 'No episodes found.' : 'Match a TVDB series to list episodes.'}
-				</p>
-			)
+			<>
+				{contextualTools}
+				{unavailableEpisode ?? (
+					<p className="text-small text-default-600">
+						{detail.title.metadata ? 'No episodes found.' : 'Match a TVDB series to list episodes.'}
+					</p>
+				)}
+			</>
 		)
 	}
 
@@ -293,19 +443,21 @@ export function SeasonEpisodeTables({
 					<Button
 						size="sm"
 						variant="flat"
-						className="qwb-glass-control"
+						className="qwb-detail-command qwb-season-aux"
 						aria-label={`Scan MediaInfo for ${label}`}
 						isDisabled={mediaInfo.pending}
+						startContent={<IconFileInfo size={16} aria-hidden={true} />}
 						onPress={() => mediaInfo.start({ showKey, season }, `${title} · ${label}`)}
 					>
-						Scan MediaInfo
+						<span>Scan MediaInfo</span>
 					</Button>
 				)}
 				{searchEnabled && (
 					<TrackerSearchButton
 						target={{ kind: 'season', showKey, season }}
 						label={`${title} ${label}`}
-						className="qwb-glass-control"
+						className="qwb-season-find"
+						buttonLabel="Find pack"
 					/>
 				)}
 				{metadataRefresh && <SeasonMetadataRefresh showKey={showKey} season={season} label={label} {...metadataRefresh} />}
@@ -332,22 +484,34 @@ export function SeasonEpisodeTables({
 				columns={columns}
 				fillColumn="episode"
 				compactCards={true}
+				compactAtTablet={true}
 				rows={visible}
 				rowKey={(episode) => episode.id}
+				renderCompactRow={(episode) => (
+					<CompactSeasonEpisode episode={episode} show={detail.title} columns={columns} searchEnabled={searchEnabled} />
+				)}
 				renderRowDetails={(episode) =>
-					episode.files.length > 0 && expanded.has(episode.id) ? <EpisodeFileList id={listId(episode)} episode={episode} /> : null
+					episode.files.length > 0 && expanded.has(episode.id) ? (
+						<EpisodeFileList id={listId(episode)} episode={episode} onDelete={setFileToDelete} onSaved={onMediaInfoSaved} />
+					) : null
 				}
 				initialSort={{ column: 'episode', direction: 'ascending' }}
+				sharedSort={headerActions ? { descriptor: phoneSort, onSortChange: setPhoneSort } : undefined}
 				emptyContent={error ? null : 'No episodes match the current filters.'}
 			/>
 		)
 	}
 
 	return (
-		<section aria-label="Episodes" className="flex min-w-0 flex-col gap-5 [&_tr:has([data-linked-episode])]:bg-primary/10">
+		<section
+			aria-label="Episodes"
+			data-contextual={headerActions ? '' : undefined}
+			className="qwb-episode-seasons flex min-w-0 flex-col gap-5 [&_tr:has([data-linked-episode])]:bg-primary/10"
+		>
+			{contextualTools}
 			<div className="qwb-episode-filterbar">
 				<SearchInput label="Filter episodes" value={search} error={error} onChange={setSearch} />
-				<MediaAvailabilityFilter value={availability} onChange={setAvailability} />
+				{!headerActions && <MediaAvailabilityFilter value={availability} onChange={setAvailability} />}
 			</div>
 			{unavailableEpisode}
 			{regularSeasons.map(([number, episodes]) => {
@@ -412,6 +576,7 @@ export function SeasonEpisodeTables({
 					onMediaInfoSaved={onMediaInfoSaved}
 				/>
 			)}
+			<EpisodeFileDeletion file={fileToDelete} clear={() => setFileToDelete(undefined)} onFilesDeleted={onFilesDeleted} />
 		</section>
 	)
 }

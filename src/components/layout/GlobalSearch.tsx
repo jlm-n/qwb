@@ -2,13 +2,14 @@ import { searchQwb } from '@/api/globalSearch'
 import { QBittorrentStateIcon } from '@/components/icons/QBittorrentStateIcon'
 import { MediaPoster } from '@/components/library/MediaPoster'
 import { formatAirDate } from '@/components/library/mediaDates'
+import { torrentStatusLabel } from '@/components/torrentTable/torrentStatus'
 import { episodeOverviewPath } from '@/lib/mediaLinks'
 import { torrentDetailsPath } from '@/lib/torrentLinks'
 import type { GlobalSearchGroup, GlobalSearchResponse, GlobalSearchResult } from '@/types/global-search'
 import { Button, Input, Kbd, Spinner } from '@heroui/react'
-import { IconArrowLeft, IconArrowUpRight, IconExchange, IconMovie, IconSearch, IconX } from '@tabler/icons-react'
+import { IconArrowLeft, IconChevronRight, IconExchange, IconMovie, IconSearch, IconX } from '@tabler/icons-react'
 import prettyBytes from 'pretty-bytes'
-import { type KeyboardEvent, forwardRef, useCallback, useEffect, useId, useImperativeHandle, useRef, useState } from 'react'
+import { type KeyboardEvent, type RefObject, forwardRef, useCallback, useEffect, useId, useImperativeHandle, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useLocation, useNavigate } from 'react-router-dom'
 
@@ -59,7 +60,9 @@ function resultDetails(result: GlobalSearchResult) {
 		return [result.showTitle, code, result.airDate && formatAirDate(result.airDate)].filter(Boolean).join(' · ')
 	}
 	if (result.kind === 'torrent') {
-		return [result.size === null ? null : prettyBytes(result.size), result.hash.slice(0, 12)].filter(Boolean).join(' · ')
+		return [result.state && torrentStatusLabel(result.state), result.size === null ? null : prettyBytes(result.size)]
+			.filter(Boolean)
+			.join(' · ')
 	}
 	if ('watchlistId' in result) {
 		return [result.year, 'Watchlist'].filter(Boolean).join(' · ')
@@ -95,8 +98,10 @@ function useGlobalSearch(query: string | null) {
 }
 
 function ResultIcon({ result }: { result: GlobalSearchResult }) {
-	if (result.kind === 'movie' || result.kind === 'show') {
-		return <MediaPoster kind={result.kind} url={result.posterUrl} className="!h-9 !w-6" />
+	if (result.kind === 'movie' || result.kind === 'show' || (result.kind === 'episode' && result.posterUrl)) {
+		return (
+			<MediaPoster kind={result.kind === 'movie' ? 'movie' : 'show'} url={result.posterUrl} className="qwb-search-poster !h-9 !w-6" />
+		)
 	}
 	return (
 		<span
@@ -113,6 +118,7 @@ function SearchResults({
 	paths,
 	listId,
 	activeId,
+	keyboardActive,
 	pending,
 	onSelect,
 }: {
@@ -120,6 +126,7 @@ function SearchResults({
 	paths: string[]
 	listId: string
 	activeId: string | undefined
+	keyboardActive: boolean
 	pending: boolean
 	onSelect: (path: string) => void
 }) {
@@ -131,11 +138,17 @@ function SearchResults({
 				const start = offset
 				offset += results.length
 				return (
-					// biome-ignore lint/a11y/useSemanticElements: These are grouped listbox options.
-					<div key={kind} role="group" aria-label={groupNames[kind]} className="border-b border-divider p-1.5 last:border-0">
-						<div aria-hidden={true} className="flex justify-between gap-2 px-2 py-1 text-tiny font-semibold text-default-600">
+					<fieldset
+						key={kind}
+						aria-label={groupNames[kind]}
+						className="qwb-search-result-group min-w-0 border-b border-divider p-1.5 last:border-0"
+					>
+						<div
+							aria-hidden={true}
+							className="qwb-search-result-group-heading flex justify-between gap-2 px-2 py-1 text-tiny font-semibold text-default-600"
+						>
 							<span>{groupNames[kind]}</span>
-							<span>
+							<span className="qwb-search-result-count">
 								{total > results.length ? `${results.length} of ${total.toLocaleString()}` : total.toLocaleString()}
 							</span>
 						</div>
@@ -148,22 +161,23 @@ function SearchResults({
 									id={option}
 									{...resultOption}
 									aria-selected={option === activeId}
+									data-keyboard-active={keyboardActive && option === activeId ? '' : undefined}
 									variant="light"
 									radius="sm"
 									preventFocusOnPress={true}
-									className="h-auto w-full min-w-0 justify-start gap-2 px-2 py-1.5 text-left aria-selected:bg-primary-50"
+									className="qwb-search-option h-auto w-full min-w-0 justify-start gap-2 px-2 py-1.5 text-left aria-selected:bg-primary-50"
 									onPress={() => onSelect(path)}
 								>
 									<ResultIcon result={result} />
 									<span className="min-w-0 flex-1">
-										<span className="block truncate text-small font-medium">{result.title}</span>
+										<span className="block truncate text-small font-semibold">{result.title}</span>
 										<span className="block truncate text-tiny text-default-600">{resultDetails(result)}</span>
 									</span>
-									<IconArrowUpRight aria-hidden={true} className="size-4 shrink-0 text-default-500" />
+									<IconChevronRight aria-hidden={true} className="size-4 shrink-0 text-default-500" />
 								</Button>
 							)
 						})}
-					</div>
+					</fieldset>
 				)
 			})}
 		</div>
@@ -193,55 +207,121 @@ function SearchFeedback({
 	)
 }
 
+function SearchScopes({
+	mobile,
+	scope,
+	onChange,
+}: {
+	mobile: boolean
+	scope: SearchScope
+	onChange: (scope: SearchScope) => void
+}) {
+	return (
+		<fieldset
+			aria-label="Search scope"
+			className={`qwb-search-scope flex shrink-0 gap-1 ${mobile ? 'qwb-glass-control' : 'border-b border-divider p-2'}`}
+		>
+			{searchScopes.map(([key, label]) => (
+				<Button
+					key={key}
+					size="sm"
+					radius="full"
+					variant={scope === key ? 'flat' : 'light'}
+					color={scope === key ? 'primary' : 'default'}
+					aria-pressed={scope === key}
+					className="max-sm:min-h-11"
+					onPress={() => onChange(key)}
+				>
+					{label}
+				</Button>
+			))}
+		</fieldset>
+	)
+}
+
+function activeSearchResult(paths: string[], choice: number, listId: string) {
+	const active = Math.min(choice, Math.max(0, paths.length - 1))
+	return { active, activeId: paths.length > 0 ? `${listId}-${active}` : undefined }
+}
+
+function useMobileSearchViewport(panel: RefObject<HTMLDivElement>, active: boolean) {
+	useEffect(() => {
+		const viewport = window.visualViewport
+		const results = panel.current
+		if (!(active && viewport && results)) {
+			return
+		}
+		const fitToViewport = () => {
+			const bottom = viewport.offsetTop + viewport.height
+			const available = Math.max(0, bottom - results.getBoundingClientRect().top - 8)
+			results.style.setProperty('--qwb-search-available-height', `${available}px`)
+		}
+		fitToViewport()
+		viewport.addEventListener('resize', fitToViewport)
+		viewport.addEventListener('scroll', fitToViewport)
+		return () => {
+			viewport.removeEventListener('resize', fitToViewport)
+			viewport.removeEventListener('scroll', fitToViewport)
+			results.style.removeProperty('--qwb-search-available-height')
+		}
+	}, [active, panel])
+}
+
 export const GlobalSearch = forwardRef<GlobalSearchHandle, { mobile?: boolean; onOpenChange?: (open: boolean) => void }>(
 	function GlobalSearch({ mobile = false, onOpenChange }, ref) {
 		const navigate = useNavigate()
-		const { pathname, search } = useLocation()
+		const { key: locationKey, pathname, search } = useLocation()
 		const root = useRef<HTMLDivElement>(null)
 		const panel = useRef<HTMLDivElement>(null)
 		const input = useRef<HTMLInputElement>(null)
 		const returnFocus = useRef<HTMLElement | null>(null)
-		const previousPathname = useRef(pathname)
+		const previousLocation = useRef(locationKey)
 		const listId = useId()
 		const [value, setValue] = useState('')
 		const [open, setOpen] = useState(false)
 		const [choice, setChoice] = useState(0)
 		const [scope, setScope] = useState<SearchScope>('all')
+		const [keyboardActive, setKeyboardActive] = useState(false)
+		const showSearchPage = mobile && open
+		useMobileSearchViewport(panel, showSearchPage)
 		const query = value.trim()
 		const state = useGlobalSearch(open ? query : null)
 		const groups = (state?.data?.groups ?? []).filter(({ kind }) => inScope(kind === 'torrent' ? 'torrents' : 'library', scope))
 		const torrentSearch = pathname === '/' ? search : undefined
 		const paths = groups.flatMap(({ results }) => results.map((result) => resultPath(result, torrentSearch)))
-		const active = Math.min(choice, Math.max(0, paths.length - 1))
-		const activeId = paths.length > 0 ? `${listId}-${active}` : undefined
+		const { active, activeId } = activeSearchResult(paths, choice, listId)
 		const pending = Boolean(query && !state)
 
 		const show = useCallback(
 			(trigger?: HTMLElement | null) => {
 				returnFocus.current = trigger ?? null
 				if (mobile) {
-					flushSync(() => setOpen(true))
+					flushSync(() => {
+						setOpen(true)
+						onOpenChange?.(true)
+					})
 				} else {
 					setOpen(true)
 				}
 				input.current?.focus()
 				input.current?.select()
 			},
-			[mobile]
+			[mobile, onOpenChange]
 		)
 
 		useImperativeHandle(ref, () => ({ show }), [show])
 		useEffect(() => onOpenChange?.(open), [onOpenChange, open])
 
 		useEffect(() => {
-			if (previousPathname.current === pathname) {
+			if (previousLocation.current === locationKey) {
 				return
 			}
-			previousPathname.current = pathname
+			previousLocation.current = locationKey
 			setOpen(false)
 			setValue('')
 			setChoice(0)
-		}, [pathname])
+			setKeyboardActive(false)
+		}, [locationKey])
 
 		useEffect(() => {
 			function focusSearch(event: globalThis.KeyboardEvent) {
@@ -262,7 +342,7 @@ export const GlobalSearch = forwardRef<GlobalSearchHandle, { mobile?: boolean; o
 		}, [show])
 
 		useEffect(() => {
-			if (!open) {
+			if (!open || mobile) {
 				return
 			}
 			function closeOnOutsidePointer(event: PointerEvent) {
@@ -272,34 +352,13 @@ export const GlobalSearch = forwardRef<GlobalSearchHandle, { mobile?: boolean; o
 			}
 			document.addEventListener('pointerdown', closeOnOutsidePointer)
 			return () => document.removeEventListener('pointerdown', closeOnOutsidePointer)
-		}, [open])
+		}, [mobile, open])
 
 		useEffect(() => {
-			if (open && activeId) {
+			if (open && activeId && (!mobile || keyboardActive)) {
 				document.getElementById(activeId)?.scrollIntoView?.({ block: 'nearest' })
 			}
-		}, [activeId, open])
-
-		useEffect(() => {
-			const viewport = window.visualViewport
-			const results = panel.current
-			if (!(mobile && open && viewport && results)) {
-				return
-			}
-			const fitToViewport = () => {
-				const bottom = viewport.offsetTop + viewport.height
-				const available = Math.max(0, bottom - results.getBoundingClientRect().top - 8)
-				results.style.setProperty('--qwb-search-available-height', `${available}px`)
-			}
-			fitToViewport()
-			viewport.addEventListener('resize', fitToViewport)
-			viewport.addEventListener('scroll', fitToViewport)
-			return () => {
-				viewport.removeEventListener('resize', fitToViewport)
-				viewport.removeEventListener('scroll', fitToViewport)
-				results.style.removeProperty('--qwb-search-available-height')
-			}
-		}, [mobile, open])
+		}, [activeId, keyboardActive, mobile, open])
 
 		function goTo(path: string) {
 			returnFocus.current = null
@@ -311,14 +370,19 @@ export const GlobalSearch = forwardRef<GlobalSearchHandle, { mobile?: boolean; o
 		}
 
 		function dismiss() {
-			setOpen(false)
 			if (mobile) {
+				flushSync(() => {
+					setOpen(false)
+					onOpenChange?.(false)
+				})
 				input.current?.blur()
 				const target = returnFocus.current
 				returnFocus.current = null
 				if (target?.isConnected) {
-					target.focus()
+					target.focus({ preventScroll: true })
 				}
+			} else {
+				setOpen(false)
 			}
 		}
 
@@ -336,6 +400,7 @@ export const GlobalSearch = forwardRef<GlobalSearchHandle, { mobile?: boolean; o
 			if (direction) {
 				event.preventDefault()
 				setOpen(true)
+				setKeyboardActive(true)
 				const count = Math.max(1, paths.length)
 				setChoice(open ? (active + count + direction) % count : 0)
 				return
@@ -350,20 +415,22 @@ export const GlobalSearch = forwardRef<GlobalSearchHandle, { mobile?: boolean; o
 			<div
 				ref={root}
 				className="qwb-global-search min-w-0 flex-1 sm:relative"
+				data-search-page={showSearchPage ? '' : undefined}
 				hidden={mobile && !open}
 				onBlur={(event) => {
-					if (!event.currentTarget.contains(event.relatedTarget)) {
+					if (!(mobile || event.currentTarget.contains(event.relatedTarget))) {
 						setOpen(false)
 					}
 				}}
 			>
+				{mobile && <h1 className="qwb-page-title">Search</h1>}
 				<div className="flex items-center gap-2">
 					{mobile && (
 						<Button
 							type="button"
 							aria-label="Close global search"
 							isIconOnly={true}
-							className="qwb-glass-control shrink-0"
+							className="qwb-glass-control qwb-shell-icon shrink-0"
 							onPress={dismiss}
 						>
 							<IconArrowLeft size={18} aria-hidden={true} />
@@ -417,6 +484,7 @@ export const GlobalSearch = forwardRef<GlobalSearchHandle, { mobile?: boolean; o
 						onValueChange={(next) => {
 							setValue(next)
 							setChoice(0)
+							setKeyboardActive(false)
 							setOpen(true)
 						}}
 						onKeyDown={onKeyDown}
@@ -425,32 +493,23 @@ export const GlobalSearch = forwardRef<GlobalSearchHandle, { mobile?: boolean; o
 				{open && (
 					<div
 						ref={panel}
-						className="qwb-glass-menu qwb-global-search-results absolute inset-x-3 top-full z-50 mt-1 flex flex-col overflow-hidden sm:left-0 sm:right-auto sm:w-full sm:max-w-2xl"
+						className="qwb-glass-menu qwb-global-search-results absolute inset-x-3 top-full z-50 mt-1 flex flex-col overflow-hidden sm:left-auto sm:right-0 sm:w-[min(34rem,90vw)]"
 					>
-						<fieldset aria-label="Search scope" className="flex shrink-0 gap-1 border-b border-divider p-2">
-							{searchScopes.map(([key, label]) => (
-								<Button
-									key={key}
-									size="sm"
-									radius="full"
-									variant={scope === key ? 'flat' : 'light'}
-									color={scope === key ? 'primary' : 'default'}
-									aria-pressed={scope === key}
-									className="max-sm:min-h-11"
-									onPress={() => {
-										setScope(key)
-										setChoice(0)
-									}}
-								>
-									{label}
-								</Button>
-							))}
-						</fieldset>
+						<SearchScopes
+							mobile={mobile}
+							scope={scope}
+							onChange={(next) => {
+								setScope(next)
+								setChoice(0)
+								setKeyboardActive(false)
+							}}
+						/>
 						<SearchResults
 							groups={groups}
 							paths={paths}
 							listId={listId}
 							activeId={activeId}
+							keyboardActive={keyboardActive}
 							pending={pending}
 							onSelect={goTo}
 						/>

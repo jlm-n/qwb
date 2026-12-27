@@ -153,6 +153,7 @@ test('mobile search opens from the dock and changes scope without refetching or 
 	const trigger = screen.getByRole('button', { name: 'Search' })
 	expect(screen.queryByRole('combobox', { name: 'Search QWB' })).toBeNull()
 	fireEvent.click(trigger)
+	expect(screen.getByRole('heading', { name: 'Search', level: 1 })).toBeTruthy()
 	const input = screen.getByRole('combobox', { name: 'Search QWB' })
 	expect(document.activeElement).toBe(input)
 	fireEvent.change(input, { target: { value: 'Harbor' } })

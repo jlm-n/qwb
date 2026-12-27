@@ -36,6 +36,7 @@ const availabilityOptions: Record<CalendarAvailability, string> = {
 	missing: 'Missing files',
 	'not-queued': 'Missing and not queued',
 }
+const calendarMonth = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' })
 const calendarDateField = { inputWrapper: 'qwb-glass-control min-h-11', input: 'max-sm:text-base' }
 
 function isView(value: unknown): value is CalendarView {
@@ -206,38 +207,32 @@ export function LibraryCalendarPage() {
 	const todayUnavailable = !hasRange || (customRange && !todayInRange)
 
 	return (
-		<LibraryTablePage label="Media calendar" title="Calendar">
+		<LibraryTablePage
+			label="Media calendar"
+			title="Calendar"
+			titleAction={
+				<Button
+					size="sm"
+					className="qwb-collection-control"
+					variant="flat"
+					startContent={<IconCalendarEvent size={16} aria-hidden={true} />}
+					isDisabled={todayUnavailable}
+					onPress={() => goToDate(today)}
+				>
+					Today
+				</Button>
+			}
+		>
 			<ProviderFeedback state={episodes.data} provider="tvdb" />
 			<TrackerAvailability available={canSearch} />
 			<MediaError message={episodes.error ?? (hasRange ? undefined : 'Choose a start date and an end date on or after it.')} />
 			{movies.error && <MediaError message={`Movie watchlist: ${movies.error}`} />}
-			<div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
-				<SearchInput
-					label="Search calendar"
-					placeholder="Filter calendar"
-					value={search}
-					onChange={setSearch}
-					error={searchPattern.error}
-				/>
-				<div className="flex flex-wrap items-center gap-2">
-					<ButtonGroup size="sm" variant="light" className="qwb-glass-control" aria-label="Calendar view">
-						{views.map(({ key, label }) => (
-							<Button
-								key={key}
-								className="max-sm:min-h-11"
-								aria-pressed={key === view}
-								variant={key === view ? 'flat' : 'light'}
-								color={key === view ? 'primary' : 'default'}
-								onPress={() => setView(key)}
-							>
-								{label}
-							</Button>
-						))}
-					</ButtonGroup>
+			<div className="qwb-calendar-layout">
+				<div className="qwb-calendar-controls">
 					<Select
 						aria-label="Availability"
 						size="sm"
-						className="w-40 min-w-0 sm:w-48"
+						className="w-48 min-w-0 max-w-full"
 						classNames={{ trigger: 'qwb-glass-control max-sm:min-h-11', popoverContent: 'qwb-glass-menu' }}
 						selectedKeys={[availability]}
 						disallowEmptySelection={true}
@@ -251,65 +246,84 @@ export function LibraryCalendarPage() {
 							<SelectItem key={key}>{label}</SelectItem>
 						))}
 					</Select>
+					<details className="qwb-source-tools">
+						<summary>
+							<IconCalendarEvent size={17} aria-hidden={true} /> {calendarMonth.format(new Date(`${date}T00:00:00Z`))}
+						</summary>
+						<div className="grid min-w-0 gap-2 px-2 pb-2">
+							<Input
+								type="date"
+								label="Go to date"
+								size="sm"
+								classNames={calendarDateField}
+								value={date}
+								onValueChange={goToDate}
+							/>
+							<Input
+								type="date"
+								label="From"
+								size="sm"
+								classNames={calendarDateField}
+								value={from}
+								onValueChange={(value) => setDateRange('from', value)}
+							/>
+							<Input
+								type="date"
+								label="Through"
+								size="sm"
+								classNames={calendarDateField}
+								value={to}
+								onValueChange={(value) => setDateRange('to', value)}
+							/>
+							{customRange && (
+								<Button size="sm" variant="light" onPress={resetDates}>
+									Reset dates
+								</Button>
+							)}
+						</div>
+					</details>
+					<SearchInput
+						label="Search calendar"
+						placeholder="Filter calendar"
+						value={search}
+						onChange={setSearch}
+						error={searchPattern.error}
+					/>
+				</div>
+				<div className="qwb-calendar-content">
+					<ButtonGroup
+						size="sm"
+						variant="light"
+						className="qwb-glass-control qwb-calendar-presentation"
+						aria-label="Calendar view"
+					>
+						{views.map(({ key, label }) => (
+							<Button
+								key={key}
+								className="max-sm:min-h-11"
+								aria-pressed={key === view}
+								variant={key === view ? 'flat' : 'light'}
+								color={key === view ? 'primary' : 'default'}
+								onPress={() => setView(key)}
+							>
+								{label}
+							</Button>
+						))}
+					</ButtonGroup>
+					{view === 'week' && hasRange && <CalendarWeekControls date={date} range={range} onChange={goToDate} />}
+					{hasRange && (
+						<CalendarSchedule
+							view={view}
+							rows={rows}
+							today={today}
+							date={date}
+							loading={loading}
+							canSearch={canSearch}
+							jumpRevision={jumpRevision}
+						/>
+					)}
 				</div>
 			</div>
-			<div className="flex shrink-0 flex-wrap items-center gap-2">
-				<Button
-					size="sm"
-					className="qwb-glass-control min-h-11"
-					color="primary"
-					variant="flat"
-					startContent={<IconCalendarEvent size={16} aria-hidden={true} />}
-					isDisabled={todayUnavailable}
-					onPress={() => goToDate(today)}
-				>
-					Today
-				</Button>
-				{view === 'week' && hasRange && <CalendarWeekControls date={date} range={range} onChange={goToDate} />}
-				<Input
-					type="date"
-					label="Go to date"
-					size="sm"
-					className="w-auto min-w-36"
-					classNames={calendarDateField}
-					value={date}
-					onValueChange={goToDate}
-				/>
-				<div className="grid w-full min-w-0 grid-cols-2 gap-2 md:ml-auto md:w-auto">
-					<Input
-						type="date"
-						label="From"
-						size="sm"
-						classNames={calendarDateField}
-						value={from}
-						onValueChange={(value) => setDateRange('from', value)}
-					/>
-					<Input
-						type="date"
-						label="Through"
-						size="sm"
-						classNames={calendarDateField}
-						value={to}
-						onValueChange={(value) => setDateRange('to', value)}
-					/>
-				</div>
-				{customRange && (
-					<Button size="sm" variant="light" onPress={resetDates}>
-						Reset dates
-					</Button>
-				)}
-			</div>
-			{hasRange && (
-				<CalendarSchedule
-					view={view}
-					rows={rows}
-					today={today}
-					date={date}
-					loading={loading}
-					canSearch={canSearch}
-					jumpRevision={jumpRevision}
-				/>
-			)}
 		</LibraryTablePage>
 	)
 }

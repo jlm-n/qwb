@@ -29,7 +29,7 @@ import {
 	TableHeader,
 	TableRow,
 } from '@heroui/react'
-import { IconArrowDown, IconArrowUp, IconRefresh } from '@tabler/icons-react'
+import { IconArrowDown, IconArrowRight, IconArrowUp, IconRefresh } from '@tabler/icons-react'
 import prettyBytes from 'pretty-bytes'
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
@@ -214,53 +214,66 @@ function UnassociatedMetric({ inventory }: { inventory: MonitoringUnassociated |
 			)}
 			{known && inventory.stale && <p className="text-tiny text-warning-700">Some library data may be stale or missing.</p>}
 			{inventory && (
-				<Link as={RouterLink} size="sm" underline="hover" className="self-start" to="/library/files">
-					Open Files
+				<Link as={RouterLink} underline="none" className="qwb-metric-link" to="/library/files">
+					<IconArrowRight size={16} aria-hidden={true} /> View files
 				</Link>
 			)}
 		</Metric>
 	)
 }
 
-function ConnectionMetric({ connection }: { connection: MonitoringConnection }) {
+function ConnectionMetric({
+	connection,
+	current,
+}: {
+	connection: MonitoringConnection
+	current: MonitoringReport['current']
+}) {
 	const connectionLabel = connection.connected ? 'Connected' : connection.error ? 'Disconnected' : 'Awaiting sample'
 	return (
-		<Metric label="qBittorrent">
-			<Chip size="sm" variant="flat" color={connection.connected ? 'success' : connection.error ? 'danger' : 'default'}>
-				{connectionLabel}
-			</Chip>
-			{connection.lastSampleAt !== null && (
-				<p className={muted}>
-					{connection.connected ? 'Sampled ' : 'Last sample '}
-					<Timestamp at={connection.lastSampleAt} />
-				</p>
-			)}
+		<section className={`${card} col-span-2 grid gap-3`} aria-label="qBittorrent transfer speeds">
+			<div className="flex flex-wrap items-center justify-between gap-2">
+				<Chip
+					size="sm"
+					radius="sm"
+					variant="flat"
+					color={connection.connected ? 'success' : connection.error ? 'danger' : 'default'}
+				>
+					{connectionLabel}
+				</Chip>
+				{connection.lastSampleAt !== null && (
+					<p className={muted}>
+						{connection.connected ? 'Sampled ' : 'Last sample '}
+						<Timestamp at={connection.lastSampleAt} />
+					</p>
+				)}
+			</div>
+			<dl className="grid grid-cols-2 gap-3">
+				<div className="space-y-1">
+					<dt className={`${muted} flex items-center gap-1`}>
+						<IconArrowDown size={16} aria-hidden={true} /> Download
+					</dt>
+					<dd className="text-xl font-semibold tabular-nums">{speedText(current?.downloadSpeed)}</dd>
+				</div>
+				<div className="space-y-1">
+					<dt className={`${muted} flex items-center gap-1`}>
+						<IconArrowUp size={16} aria-hidden={true} /> Upload
+					</dt>
+					<dd className="text-xl font-semibold tabular-nums">{speedText(current?.uploadSpeed)}</dd>
+				</div>
+			</dl>
+			{!connection.connected && current && <p className={muted}>Last known speeds</p>}
+			{!current && <p className={muted}>Waiting for qBittorrent data.</p>}
 			{connection.error && <p className="break-words text-small text-danger-700">{connection.error}</p>}
-		</Metric>
+		</section>
 	)
 }
 
 function Summary({ report }: { report: MonitoringReport }) {
 	const { connection, current, unassociated } = report
 	return (
-		<div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-			<ConnectionMetric connection={connection} />
-			<Metric label="Transfer speeds">
-				<div className="flex flex-wrap gap-x-4 gap-y-1">
-					<span className="inline-flex items-center gap-1">
-						<IconArrowDown size={16} className="text-primary" aria-hidden="true" />
-						<span className="sr-only">Download</span>
-						<strong className="tabular-nums">{speedText(current?.downloadSpeed)}</strong>
-					</span>
-					<span className="inline-flex items-center gap-1">
-						<IconArrowUp size={16} className="text-success-700" aria-hidden="true" />
-						<span className="sr-only">Upload</span>
-						<strong className="tabular-nums">{speedText(current?.uploadSpeed)}</strong>
-					</span>
-				</div>
-				{!connection.connected && current && <p className={muted}>Last known speeds</p>}
-				{!current && <p className={muted}>Waiting for qBittorrent data.</p>}
-			</Metric>
+		<div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+			<ConnectionMetric connection={connection} current={current} />
 			<Metric label="Torrents">
 				<p className="text-xl font-semibold tabular-nums">{numberText(current?.totalTorrents)}</p>
 				{current && (
@@ -274,8 +287,8 @@ function Summary({ report }: { report: MonitoringReport }) {
 						{!connection.connected && ' · Last known'}
 					</p>
 				)}
-				<Link as={RouterLink} size="sm" underline="hover" className="self-start" to="/">
-					Open Torrents
+				<Link as={RouterLink} underline="none" className="qwb-metric-link" to="/">
+					<IconArrowRight size={16} aria-hidden={true} /> View torrents
 				</Link>
 			</Metric>
 			<UnassociatedMetric inventory={unassociated} />
@@ -729,7 +742,12 @@ function MonitoringHistory({
 					</h2>
 					<span className="text-tiny text-default-600">Last {historyWindows[dataPeriod]} · UTC</span>
 				</div>
-				<ButtonGroup aria-label="History period" size="sm" variant="flat">
+				<ButtonGroup
+					aria-label="History period"
+					size="sm"
+					variant="flat"
+					className="qwb-control-group max-sm:w-full max-sm:[&>button]:flex-1"
+				>
 					{(Object.keys(periods) as MonitoringPeriod[]).map((option) => (
 						<Button
 							key={option}
@@ -831,12 +849,18 @@ export function MonitoringPage() {
 	const [period, setPeriod] = useState<MonitoringPeriod>('hour')
 	const { report, error, retry } = useMonitoring(period)
 	return (
-		<section aria-labelledby="monitoring-title" className="mx-auto w-full max-w-7xl space-y-5 px-4 py-5 sm:px-6 sm:py-7">
+		<section aria-labelledby="monitoring-title" className="qwb-page-gutter mx-auto w-full max-w-7xl space-y-5">
 			<header className="flex flex-wrap items-center justify-between gap-3">
 				<h1 id="monitoring-title" className="qwb-page-title text-2xl font-semibold">
 					Monitoring
 				</h1>
-				<Button size="sm" variant="flat" onPress={retry} startContent={<IconRefresh size={16} aria-hidden="true" />}>
+				<Button
+					size="sm"
+					variant="bordered"
+					className="qwb-glass-control max-sm:min-h-11"
+					onPress={retry}
+					startContent={<IconRefresh size={16} aria-hidden="true" />}
+				>
 					Refresh
 				</Button>
 			</header>

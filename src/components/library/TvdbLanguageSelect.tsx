@@ -68,7 +68,7 @@ export function TvdbLanguageSelect({
 	return (
 		<div className="min-w-0">
 			<Select
-				label="Language"
+				label="TVDB language"
 				aria-label="TVDB metadata language"
 				aria-describedby={helpId}
 				aria-busy={loading || saving}
@@ -76,8 +76,12 @@ export function TvdbLanguageSelect({
 				labelPlacement="outside-left"
 				size="sm"
 				variant="bordered"
-				className="min-w-0 w-52"
-				classNames={{ label: 'shrink-0 text-tiny text-default-600', value: 'text-tiny', trigger: 'max-sm:min-h-11' }}
+				className="w-72 min-w-0 max-w-full"
+				classNames={{
+					label: 'shrink-0 text-small text-default-600',
+					value: 'text-small',
+					trigger: 'qwb-tvdb-language-trigger max-sm:min-h-11',
+				}}
 				selectedKeys={[language || 'original']}
 				disallowEmptySelection={true}
 				isDisabled={isDisabled}

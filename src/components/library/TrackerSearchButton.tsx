@@ -1,6 +1,7 @@
 import { requestLibraryMedia, useLibraryMedia, useLibraryMediaAction } from '@/api/libraryMedia'
 import { TrackerChip } from '@/components/trackerChips/TrackerChip'
 import { useLibraryTablePreference } from '@/hooks/useLibraryTablePreference'
+import { useMobileLayout } from '@/hooks/useMobileLayout'
 import { useTrackerDownloads } from '@/hooks/useTrackerDownloads'
 import { useTrackerResultPages } from '@/hooks/useTrackerResultPages'
 import { compileSearchPattern, normalizeTorrentSearchPrefill } from '@/lib/search'
@@ -43,10 +44,10 @@ import {
 	type Selection,
 	Spinner,
 } from '@heroui/react'
-import { IconCaretDownFilled, IconSearch } from '@tabler/icons-react'
+import { IconAdjustmentsHorizontal, IconArrowLeft, IconArrowUp, IconCaretDownFilled, IconPlus, IconSearch } from '@tabler/icons-react'
 import clsx from 'clsx'
 import prettyBytes from 'pretty-bytes'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { type RefObject, useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { type MediaColumn, MediaTable } from './MediaTable.tsx'
 import { type ReleaseTag, ReleaseTagChip } from './ReleaseTagChip.tsx'
@@ -272,6 +273,7 @@ function AddStoppedButton({
 				aria-busy={isLoading}
 				size="sm"
 				className="max-md:min-h-11 max-md:whitespace-normal"
+				startContent={<IconPlus size={16} aria-hidden={true} />}
 				color="primary"
 				isLoading={isLoading}
 				isDisabled={Boolean(outcome)}
@@ -304,6 +306,111 @@ function releaseActionColumn({ onPreviewCrossSeed, downloads }: ReleaseActions):
 				<AddStoppedButton release={release} downloads={downloads} />
 			),
 	}
+}
+
+function CompactRelease({
+	release,
+	filters,
+	action,
+	showSizeDifference,
+}: {
+	release: TrackerRelease
+	filters: ReleaseTagSelection
+	action: MediaColumn<TrackerRelease>
+	showSizeDifference: boolean
+}) {
+	const { name } = release
+	const group = trackerReleaseGroup(name)
+	return (
+		<div className="space-y-2 p-1">
+			<p className="font-semibold leading-snug [overflow-wrap:anywhere]">{name}</p>
+			<div className="flex flex-nowrap gap-1 overflow-x-auto py-0.5">
+				{releaseTags(name).map((tag) => (
+					<ReleaseTagButton key={tag.key} tag={tag} filters={filters} />
+				))}
+				{group && <ReleaseTagButton tag={{ filter: 'group', key: group.toLowerCase(), label: group }} filters={filters} />}
+			</div>
+			<div className="flex flex-wrap items-center justify-between gap-2">
+				<div className="flex min-w-0 flex-wrap items-center gap-2 text-tiny text-default-600">
+					{trackerColumn.cell(release)}
+					{release.size !== null && <span>{prettyBytes(release.size)}</span>}
+					{release.seeders !== null && (
+						<span className="inline-flex items-center gap-0.5" aria-label={`${release.seeders} seeders`}>
+							<IconArrowUp size={13} aria-hidden={true} /> {release.seeders}
+						</span>
+					)}
+					{showSizeDifference && sizeDifferenceColumn.cell(release)}
+				</div>
+				{action.cell(release)}
+			</div>
+		</div>
+	)
+}
+
+function MobileReleaseFilters({
+	filters,
+	opportunitiesOnly,
+	setOpportunitiesOnly,
+}: {
+	filters: ReturnType<typeof useTrackerReleaseFilters>
+	opportunitiesOnly: boolean
+	setOpportunitiesOnly: (next: boolean) => void
+}) {
+	const [open, setOpen] = useState(false)
+	const activeCount = Object.values(filters.selected).reduce((sum, items) => sum + items.length, Number(opportunitiesOnly))
+	return (
+		<>
+			<Button
+				size="sm"
+				variant="bordered"
+				className="min-h-11"
+				startContent={<IconAdjustmentsHorizontal size={17} aria-hidden={true} />}
+				onPress={() => setOpen(true)}
+			>
+				{activeCount > 0 ? `Filters (${activeCount})` : 'Filters'}
+			</Button>
+			{open && (
+				<Drawer
+					isOpen={open}
+					onClose={() => setOpen(false)}
+					placement="bottom"
+					scrollBehavior="inside"
+					classNames={{ base: 'qwb-sheet max-h-[85dvh]', closeButton: 'size-11' }}
+				>
+					<DrawerContent>
+						<DrawerHeader className="qwb-sheet-header pr-14">Filter releases</DrawerHeader>
+						<DrawerBody className="gap-4 px-4 py-3">
+							{filters.groups
+								.filter(({ options }) => options.length > 0)
+								.map(({ filter, label, options }) => (
+									<fieldset key={filter} className="min-w-0 space-y-2">
+										<legend className="font-semibold">{label}</legend>
+										<div className="flex flex-wrap gap-1.5">
+											{options.map(({ key, label }) => (
+												<ReleaseTagButton key={key} tag={{ filter, key, label }} filters={filters} />
+											))}
+										</div>
+									</fieldset>
+								))}
+							<Checkbox isSelected={opportunitiesOnly} onValueChange={setOpportunitiesOnly}>
+								Cross-seed opportunities
+							</Checkbox>
+						</DrawerBody>
+						<DrawerFooter className="items-center px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+							{filters.active && (
+								<Button variant="light" onPress={filters.clear}>
+									Clear tags
+								</Button>
+							)}
+							<Button color="primary" className="min-h-11 flex-1" onPress={() => setOpen(false)}>
+								Show results
+							</Button>
+						</DrawerFooter>
+					</DrawerContent>
+				</Drawer>
+			)}
+		</>
+	)
 }
 
 function emptyReleaseMessage({
@@ -351,6 +458,7 @@ function TrackerReleaseTable({
 	regex: ReturnType<typeof compileSearchPattern>
 } & ReleaseActions) {
 	const crossSeed = kind === 'cross-seed'
+	const mobile = useMobileLayout()
 	const showSizeDifference = crossSeed || kind === 'torrent'
 	const [opportunitiesOnly, setOpportunitiesOnly] = useLibraryTablePreference<boolean>(
 		tableId,
@@ -368,12 +476,8 @@ function TrackerReleaseTable({
 			filters.matches(release) &&
 			(!regex || releaseSearchFields(release).some(regex.matches))
 	)
-	const columns = [
-		...releaseColumns(filters),
-		...(showSizeDifference ? [sizeDifferenceColumn] : []),
-		trackerColumn,
-		releaseActionColumn({ onPreviewCrossSeed, downloads }),
-	]
+	const action = releaseActionColumn({ onPreviewCrossSeed, downloads })
+	const columns = [...releaseColumns(filters), ...(showSizeDifference ? [sizeDifferenceColumn] : []), trackerColumn, action]
 
 	return (
 		<>
@@ -389,18 +493,29 @@ function TrackerReleaseTable({
 				fillColumn="name"
 				label="Tracker releases"
 				columns={columns}
+				renderCompactRow={(release) => (
+					<CompactRelease release={release} filters={filters} action={action} showSizeDifference={showSizeDifference} />
+				)}
 				rows={rows}
 				rowKey={(row) => row.id}
 				pageResetKey={JSON.stringify([filters.selected, opportunitiesOnly, search.data?.traceId])}
 				searchLabel="Filter releases"
 				searchFields={releaseSearchFields}
 				controls={
-					<div className="flex min-w-0 flex-wrap items-center gap-2">
-						{filters.controls}
-						<Checkbox size="sm" isSelected={opportunitiesOnly} onValueChange={setOpportunitiesOnly}>
-							Cross-seed opportunities
-						</Checkbox>
-					</div>
+					mobile ? (
+						<MobileReleaseFilters
+							filters={filters}
+							opportunitiesOnly={opportunitiesOnly}
+							setOpportunitiesOnly={setOpportunitiesOnly}
+						/>
+					) : (
+						<div className="flex min-w-0 flex-wrap items-center gap-2">
+							{filters.controls}
+							<Checkbox size="sm" isSelected={opportunitiesOnly} onValueChange={setOpportunitiesOnly}>
+								Cross-seed opportunities
+							</Checkbox>
+						</div>
+					)
 				}
 				initialSort={
 					crossSeed ? { column: 'size-difference', direction: 'ascending' } : { column: 'completed', direction: 'descending' }
@@ -707,6 +822,7 @@ function TrackerResults({
 						type="submit"
 						color="primary"
 						className="max-md:col-start-2 max-md:min-h-11"
+						startContent={<IconSearch size={17} aria-hidden={true} />}
 						isDisabled={!canSearch}
 						isLoading={search.pending}
 					>
@@ -740,6 +856,57 @@ function TrackerResults({
 	)
 }
 
+function TrackerDrawerHeading({
+	mobile,
+	kind,
+	review,
+	label,
+	pending,
+	headingRef,
+	onClose,
+}: {
+	mobile: boolean
+	kind: TrackerTargetRef['kind']
+	review: boolean
+	label: string
+	pending: boolean
+	headingRef: RefObject<HTMLSpanElement>
+	onClose: () => void
+}) {
+	const title =
+		kind === 'cross-seed'
+			? review
+				? 'Review cross-seed'
+				: 'Find cross-seed candidates'
+			: mobile && kind === 'torrent'
+				? 'Find alternatives'
+				: 'Find torrents'
+	return (
+		<DrawerHeader className={clsx('qwb-sheet-header flex items-center gap-2', compactDrawerStyles.header, mobile && 'max-md:pr-3')}>
+			{mobile && (
+				<Button
+					aria-label="Close tracker search"
+					variant="bordered"
+					isIconOnly={true}
+					isDisabled={pending}
+					className="size-11 shrink-0"
+					onPress={onClose}
+				>
+					<IconArrowLeft size={20} aria-hidden={true} />
+				</Button>
+			)}
+			<div className="grid min-w-0 gap-1">
+				<span tabIndex={-1} ref={headingRef} className={clsx('outline-none', mobile && 'text-2xl font-bold tracking-tight')}>
+					{title}
+				</span>
+				<span className={clsx('break-all text-small font-normal text-default-600', compactDrawerStyles.label)}>
+					{kind === 'show' ? `${label} · Complete series` : label}
+				</span>
+			</div>
+		</DrawerHeader>
+	)
+}
+
 export function TrackerSearchDialog({ target, label, onClose }: SearchProps & { onClose: () => void }) {
 	const preview = useLibraryMediaAction<TorrentAddPreview>()
 	const add = useLibraryMediaAction<TorrentAddOutcome>()
@@ -747,6 +914,7 @@ export function TrackerSearchDialog({ target, label, onClose }: SearchProps & { 
 	const [selection, setSelection] = useState<TrackerRelease>()
 	const [addAttempted, setAddAttempted] = useState(false)
 	const headingRef = useRef<HTMLSpanElement>(null)
+	const mobile = useMobileLayout()
 	const crossSeed = target.kind === 'cross-seed'
 
 	function selectRelease(release: TrackerRelease) {
@@ -783,17 +951,18 @@ export function TrackerSearchDialog({ target, label, onClose }: SearchProps & { 
 			scrollBehavior="inside"
 			isDismissable={!add.pending}
 			isKeyboardDismissDisabled={add.pending}
-			hideCloseButton={add.pending}
+			hideCloseButton={add.pending || mobile}
 		>
 			<DrawerContent>
-				<DrawerHeader className={clsx('qwb-sheet-header flex flex-col gap-1', compactDrawerStyles.header)}>
-					<span tabIndex={-1} ref={headingRef} className="outline-none">
-						{crossSeed ? (selection ? 'Review cross-seed' : 'Find cross-seed candidates') : 'Find torrents'}
-					</span>
-					<span className={clsx('break-all text-small font-normal text-default-600', compactDrawerStyles.label)}>
-						{target.kind === 'show' ? `${label} · Complete series` : label}
-					</span>
-				</DrawerHeader>
+				<TrackerDrawerHeading
+					mobile={mobile}
+					kind={target.kind}
+					review={Boolean(selection)}
+					label={label}
+					pending={add.pending}
+					headingRef={headingRef}
+					onClose={onClose}
+				/>
 				<DrawerBody className={clsx('min-h-0', compactDrawerStyles.body)}>
 					{selection && <CrossSeedDetails release={selection} preview={preview} add={add} />}
 					<TrackerResults
@@ -908,7 +1077,7 @@ function AddFeedback({ outcome, previewId }: { outcome: TorrentAddOutcome; previ
 	)
 }
 
-export function TrackerSearchButton({ target, label, className }: SearchProps & { className?: string }) {
+export function TrackerSearchButton({ target, label, className, buttonLabel }: SearchProps & { className?: string; buttonLabel?: string }) {
 	const [selection, setSelection] = useState<SearchProps>()
 	const action = target.kind === 'cross-seed' ? 'Find candidates' : 'Find torrents'
 
@@ -922,7 +1091,7 @@ export function TrackerSearchButton({ target, label, className }: SearchProps & 
 				startContent={<IconSearch aria-hidden={true} size={16} />}
 				onPress={() => setSelection({ target, label })}
 			>
-				{action}
+				{buttonLabel ?? action}
 			</Button>
 			{selection && <TrackerSearchDialog {...selection} onClose={() => setSelection(undefined)} />}
 		</>

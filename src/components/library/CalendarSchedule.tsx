@@ -25,6 +25,14 @@ function daysOfWeek(date: string, groups: readonly CalendarDay[]): CalendarDay[]
 	})
 }
 
+function dayHeaderClass(agenda: boolean, active: boolean, eventCount: number) {
+	if (agenda) {
+		return 'pb-2.5 pt-1 text-foreground'
+	}
+	const surface = active ? 'bg-primary/10 text-primary' : 'bg-default-50 text-foreground'
+	return `px-3 py-2 ${eventCount > 0 ? 'border-b border-divider' : ''} ${surface}`
+}
+
 function ScheduleDay({
 	day,
 	today,
@@ -40,15 +48,18 @@ function ScheduleDay({
 	const Heading = agenda ? 'h2' : 'h3'
 
 	return (
-		<li data-calendar-day={date} className={`qwb-content-card min-w-0 overflow-hidden ${events.length === 0 ? 'max-sm:hidden' : ''}`}>
+		<li
+			data-calendar-day={date}
+			className={`${agenda ? 'qwb-calendar-agenda-day' : 'qwb-content-card overflow-hidden'} min-w-0 ${events.length === 0 ? 'max-sm:hidden' : ''}`}
+		>
 			<div
-				className={`flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 px-3 py-2 ${events.length > 0 ? 'border-b border-divider' : ''} ${active ? 'bg-primary/10 text-primary' : 'bg-default-50 text-foreground'}`}
+				className={`flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 ${dayHeaderClass(agenda, active, events.length)}`}
 			>
-				<Heading className="flex flex-wrap items-baseline gap-x-2 text-small font-semibold">
-					{agenda && isToday && <span>Today</span>}
+				<Heading className={`flex flex-wrap items-baseline gap-x-2 font-semibold ${agenda ? 'text-base' : 'text-small'}`}>
 					<time dateTime={date} aria-current={isToday ? 'date' : undefined}>
 						{dateText}
 					</time>
+					{agenda && isToday && <span>· Today</span>}
 				</Heading>
 				{events.length > 0 && (
 					<span className="text-tiny tabular-nums text-default-600">
@@ -57,7 +68,10 @@ function ScheduleDay({
 				)}
 			</div>
 			{events.length > 0 && (
-				<ul aria-label={`Releases on ${dateText}`} className="divide-y divide-divider">
+				<ul
+					aria-label={`Releases on ${dateText}`}
+					className={agenda ? 'qwb-release-list divide-y divide-divider' : 'divide-y divide-divider'}
+				>
 					{events.map((event) => (
 						<CalendarEvent key={calendarEventKey(event)} event={event} today={today} canSearch={canSearch} agenda={agenda} />
 					))}

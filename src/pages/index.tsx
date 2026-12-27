@@ -5,10 +5,9 @@ import type { Selection, SortDescriptor } from '@heroui/react'
 
 import { QBittorrentSyncError, useGetIncrementalMaindata } from '@/api/useGetMaindata'
 
-import { PanelResizeHandle } from '@/components/PanelResizeHandle'
 import { type TablePageSize, getSelectedTablePageSize, parseTablePageSize } from '@/components/layout/TablePagination'
 import { TorrentContextMenu } from '@/components/torrentContextMenu/TorrentContextMenu'
-import { TorrentDetails } from '@/components/torrentDetails/TorrentDetails'
+import { TorrentDetailsDialog, type TorrentDetailsTab, TorrentInspector } from '@/components/torrentDetails/torrentWorkspaceDetails'
 import {
 	MOBILE_TORRENT_ROW_HEIGHT,
 	TORRENT_VIRTUALIZATION_THRESHOLD,
@@ -19,7 +18,7 @@ import { TorrentTableBottom } from '@/components/torrentTable/bottom/TorrentTabl
 import type { TorrentTableGroup } from '@/components/torrentTable/groupCrossSeeds'
 import { sortAndFilterTorrents } from '@/components/torrentTable/sortAndFilterTorrents'
 import { TorrentTableTop } from '@/components/torrentTable/top/TorrentTableTop'
-import { useMobileTorrentControls } from '@/components/torrentTable/top/useMobileTorrentControls'
+import { useTorrentListControls } from '@/components/torrentTable/top/useTorrentListControls'
 import { TORRENT_TABLE_COLUMNS } from '@/components/torrentTable/torrentColumns'
 import type { TorrentStatusCounts } from '@/components/torrentTable/torrentStatus'
 import type { TrackerAlertCounts, TrackerAlertFilter } from '@/components/torrentTable/trackerAlerts'
@@ -30,16 +29,27 @@ import { useQBittorrentMaindata } from '@/hooks/useQBittorrentMaindata'
 import { useSettings } from '@/hooks/useSettings'
 import { clearTorrentDetailsParams } from '@/lib/torrentLinks'
 import { Alert, Button, useDisclosure } from '@heroui/react'
-import { type Key, type RefObject, startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Panel, PanelGroup } from 'react-resizable-panels'
+import { type Key, type RefObject, startTransition, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import '@/styles/torrent-workspace.css'
 
 type TorrentSelection = Exclude<Selection, 'all'> & { anchorKey?: string | null; currentKey?: string | null }
 
 const DEFAULT_SORT: SortDescriptor = { column: 'added_on', direction: 'descending' }
 const MOBILE_COLUMNS = TORRENT_TABLE_COLUMNS.filter(({ uid }) => uid === 'name').map((column) => ({ ...column, sortable: false as const }))
 const PAGE_NUMBER_PATTERN = /^[1-9]\d*$/
+const TABLET_TORRENT_LAYOUT = '(min-width: 640px) and (max-width: 1199px)'
 const singleTorrentItems = new WeakMap<QBittorrentTorrent, TorrentTableItem>()
+
+function subscribeToTabletLayout(notify: () => void) {
+	const media = window.matchMedia?.(TABLET_TORRENT_LAYOUT)
+	media?.addEventListener('change', notify)
+	return () => media?.removeEventListener('change', notify)
+}
+
+function isTabletLayout() {
+	return window.matchMedia?.(TABLET_TORRENT_LAYOUT).matches ?? false
+}
 
 function itemForSingleTorrent(torrent: QBittorrentTorrent): TorrentTableItem {
 	const existing = singleTorrentItems.get(torrent)
@@ -149,6 +159,7 @@ function useTorrentTablePreferences() {
 }
 
 function useTorrentTableLayout(visibleColumns: Selection, groupCopies: boolean, mobile: boolean) {
+	const tablet = useSyncExternalStore(subscribeToTabletLayout, isTabletLayout, () => false)
 	const headerColumns = useMemo(() => {
 		if (visibleColumns === 'all') {
 			return TORRENT_TABLE_COLUMNS
@@ -157,10 +168,11 @@ function useTorrentTableLayout(visibleColumns: Selection, groupCopies: boolean, 
 	}, [visibleColumns])
 	const groupTorrents = groupCopies && (mobile || headerColumns.some(({ uid }) => uid === 'name'))
 	const desktopRowHeight = groupTorrents ? 40 : 36
+	const rowHeight = tablet ? 48 : desktopRowHeight
 	return {
 		headerColumns: mobile ? MOBILE_COLUMNS : headerColumns,
 		groupTorrents,
-		rowHeight: mobile ? MOBILE_TORRENT_ROW_HEIGHT : desktopRowHeight,
+		rowHeight: mobile ? MOBILE_TORRENT_ROW_HEIGHT : rowHeight,
 	}
 }
 
@@ -193,18 +205,13 @@ function torrentConnectionMessage(status: number | undefined) {
 	}
 }
 
-function useTorrentDetailsLink(
-	torrents: ReadonlyMap<string, QBittorrentTorrent>,
-	showBottomPanel: boolean,
-	openTorrent: (hash: string) => void
-) {
+function useTorrentDetailsLink(torrents: ReadonlyMap<string, QBittorrentTorrent>, openTorrent: (hash: string, focus: boolean) => void) {
 	const [params, setParams] = useSearchParams()
 	const linkedHash = params.get('torrent')?.toLowerCase()
 	const linkedTorrent = linkedHash ? torrents.get(linkedHash) : undefined
 	const filterLinkedTorrent = Boolean(linkedHash && params.get('torrentView') !== 'details')
 	const focusedTorrent = filterLinkedTorrent ? linkedTorrent : undefined
 	const resolvedLink = useRef<string | null>(null)
-	const torrentDetailsTitle = useRef<HTMLHeadingElement>(null)
 
 	const clearTorrentLink = useCallback(() => {
 		if (linkedHash) {
@@ -215,23 +222,16 @@ function useTorrentDetailsLink(
 	}, [linkedHash, params, setParams])
 
 	useEffect(() => {
+		const key = `${linkedHash}:${filterLinkedTorrent}`
 		if (!linkedHash) {
 			resolvedLink.current = null
-		} else if (linkedTorrent && linkedHash !== resolvedLink.current) {
-			resolvedLink.current = linkedHash
-			openTorrent(linkedHash)
+		} else if (linkedTorrent && key !== resolvedLink.current) {
+			resolvedLink.current = key
+			openTorrent(linkedHash, !filterLinkedTorrent)
 		}
-	}, [linkedHash, linkedTorrent, openTorrent])
+	}, [linkedHash, linkedTorrent, filterLinkedTorrent, openTorrent])
 
-	const openedTorrent = showBottomPanel ? linkedTorrent : undefined
-	const openedHash = openedTorrent?.hash
-	useEffect(() => {
-		if (openedHash) {
-			torrentDetailsTitle.current?.focus({ preventScroll: true })
-		}
-	}, [openedHash])
-
-	return { linkedHash, linkedTorrent, focusedTorrent, filterLinkedTorrent, openedTorrent, clearTorrentLink, torrentDetailsTitle }
+	return { linkedHash, linkedTorrent, focusedTorrent, filterLinkedTorrent, clearTorrentLink }
 }
 
 export function IndexPage() {
@@ -260,20 +260,28 @@ export function IndexPage() {
 	const { rowsPerPage, setRowsPerPage, sortDescriptor, setSortDescriptor } = useTorrentTablePreferences()
 	const [serverState, setServerState] = useState<QBittorrentServerState>({})
 	const [autoRefreshEnabled, setAutoRefreshEnabled] = usePersistentState('autoRefresh', true)
-	const [showBottomPanel, setShowBottomPanel] = usePersistentState('showBottomPanel', false)
+	const [showInspector, setShowInspector] = usePersistentState('showTorrentInspector', true)
+	const [detailTab, setDetailTab] = useState<TorrentDetailsTab>()
 	const [pages, setPages] = useState(1)
+	const [filteredTorrentCount, setFilteredTorrentCount] = useState(0)
 	// const [selectionMode, setSelectionMode] = usePersistentState<SelectionMode>('selectionMode', 'multiple')
 	const torrentTableRef = useRef<HTMLTableElement>(null)
 	const virtualizedViewportRef = useRef<HTMLDivElement>(null)
 	const openLinkedTorrent = useCallback(
-		(hash: string) => {
+		(hash: string, focus: boolean) => {
 			setSelectedTorrents(new Set([hash]))
-			setShowBottomPanel(true)
+			if (focus || window.matchMedia?.('(max-width: 1023px)').matches) {
+				setDetailTab('general')
+			} else {
+				setShowInspector(true)
+			}
 		},
-		[setShowBottomPanel]
+		[setShowInspector]
 	)
-	const { linkedHash, linkedTorrent, focusedTorrent, filterLinkedTorrent, openedTorrent, clearTorrentLink, torrentDetailsTitle } =
-		useTorrentDetailsLink(TORRENTS, showBottomPanel, openLinkedTorrent)
+	const { linkedHash, linkedTorrent, focusedTorrent, filterLinkedTorrent, clearTorrentLink } = useTorrentDetailsLink(
+		TORRENTS,
+		openLinkedTorrent
+	)
 
 	const { headerColumns, groupTorrents, rowHeight } = useTorrentTableLayout(visibleColumns, groupCopies, mobile)
 	const autoRowsPerPage = useTorrentAutoPageSize(rowsPerPage, torrentTableRef, rowHeight)
@@ -293,6 +301,10 @@ export function IndexPage() {
 	const onSearchChange = useCallback(
 		(value?: string) => {
 			setSearchFilter(value ?? '')
+			if (filterLinkedTorrent) {
+				setSelectedTorrents(new Set())
+				setDetailTab(undefined)
+			}
 			scrollTorrentListToStart(virtualizedViewportRef.current)
 			updatePage(1, { clearTorrent: filterLinkedTorrent })
 		},
@@ -316,7 +328,11 @@ export function IndexPage() {
 				return
 			}
 			startTransition(() => {
-				const { pagedGroups, pagesCount: pages } = sortAndFilterTorrents(
+				const {
+					pagedGroups,
+					pagesCount: pages,
+					totalTorrentsCount,
+				} = sortAndFilterTorrents(
 					torrents,
 					searchFilter,
 					statusFilter,
@@ -337,6 +353,7 @@ export function IndexPage() {
 				if (pageParam !== null && pageParam !== String(page)) {
 					updatePage(page)
 				}
+				setFilteredTorrentCount(totalTorrentsCount)
 				setPages(lastPage)
 				setPagedGroups(pagedGroups)
 			})
@@ -502,15 +519,15 @@ export function IndexPage() {
 		setSelectedTorrents(selection === 'all' ? new Set(visibleTorrentKeys) : selection)
 	}
 
-	function showMobileTorrent(key: Key) {
+	function showTorrent(key: Key) {
 		const hash = String(key)
 		if (linkedHash && linkedHash !== hash) {
 			clearTorrentLink()
 		}
-		openLinkedTorrent(hash)
+		openLinkedTorrent(hash, true)
 	}
 
-	const { controls, selecting, onTorrentOpen } = useMobileTorrentControls(mobile, sortDescriptor, setSortDescriptor, showMobileTorrent)
+	const { controls, selecting, onTorrentOpen } = useTorrentListControls(sortDescriptor, setSortDescriptor, showTorrent)
 
 	const triggerRef = useRef<HTMLElement | null>(null)
 	const [contextMenuOffset, setContextMenuOffset] = useState(0)
@@ -527,58 +544,53 @@ export function IndexPage() {
 	}
 
 	return (
-		<>
-			<PanelGroup direction="vertical" className="h-full w-full">
-				<Panel id="main-panel" order={1} className={`flex flex-col ${showBottomPanel ? '' : 'h-full'}`} minSize={30}>
-					<TorrentTableTop
-						autoRefreshEnabled={autoRefreshEnabled}
-						isRefreshing={isLoading}
-						onAutoRefreshChange={setAutoRefreshEnabled}
-						onIncrementalTorrentRefresh={getIncrementalMaindataCallback}
-						onSearchFilterChange={onSearchChange}
-						onShowBottomPanelChange={(show) => {
-							if (!show) {
-								clearTorrentLink()
-							}
-							setShowBottomPanel(show)
-						}}
-						onStatusFilterChange={setStatusFilter}
-						onTrackerAlertFilterChange={onTrackerAlertFilterChange}
-						onTrackerFilterChange={setTrackerFilter}
-						searchFilter={focusedTorrent?.hash ?? searchFilter}
-						selectedTorrentHashes={selectedTorrentHashes}
-						showBottomPanel={showBottomPanel}
-						statusCounts={statusCounts}
-						statusFilter={statusFilter}
-						trackerAlertCounts={trackerAlertCounts}
-						trackerAlertFilter={trackerAlertFilter}
-						trackers={trackers}
-						trackerFilter={trackerFilter}
-						categories={categories}
-						categoryFilter={categoryFilter}
-						onCategoryFilterChange={setCategoryFilter}
-						tags={tags}
-						tagFilter={tagFilter}
-						onTagFilterChange={setTagFilter}
-						torrents={TORRENTS}
-						mobileControls={controls}
+		<section className="qwb-torrent-page">
+			<div id="main-panel" className="qwb-torrent-main">
+				<TorrentTableTop
+					autoRefreshEnabled={autoRefreshEnabled}
+					isRefreshing={isLoading}
+					onAutoRefreshChange={setAutoRefreshEnabled}
+					onIncrementalTorrentRefresh={getIncrementalMaindataCallback}
+					onSearchFilterChange={onSearchChange}
+					onShowInspectorChange={setShowInspector}
+					onStatusFilterChange={setStatusFilter}
+					onTrackerAlertFilterChange={onTrackerAlertFilterChange}
+					onTrackerFilterChange={setTrackerFilter}
+					searchFilter={focusedTorrent?.hash ?? searchFilter}
+					selectedTorrentHashes={selectedTorrentHashes}
+					showInspector={showInspector}
+					statusCounts={statusCounts}
+					statusFilter={statusFilter}
+					trackerAlertCounts={trackerAlertCounts}
+					trackerAlertFilter={trackerAlertFilter}
+					trackers={trackers}
+					trackerFilter={trackerFilter}
+					categories={categories}
+					categoryFilter={categoryFilter}
+					onCategoryFilterChange={setCategoryFilter}
+					tags={tags}
+					tagFilter={tagFilter}
+					onTagFilterChange={setTagFilter}
+					torrents={TORRENTS}
+					listControls={controls}
+				/>
+				{getIncrementalMaindataError && (
+					<TorrentConnectionAlert
+						description={torrentConnectionMessage(syncStatus)}
+						isLoading={isLoading}
+						retry={getIncrementalMaindataCallback}
 					/>
-					{getIncrementalMaindataError && (
-						<TorrentConnectionAlert
-							description={torrentConnectionMessage(syncStatus)}
-							isLoading={isLoading}
-							retry={getIncrementalMaindataCallback}
-						/>
-					)}
-					{linkedHash && loaded && !linkedTorrent && !getIncrementalMaindataError && (
-						<Alert
-							color="warning"
-							variant="flat"
-							hideIcon={true}
-							className="mx-3 mb-3 w-auto shrink-0"
-							description="This torrent isn’t in the connected client."
-						/>
-					)}
+				)}
+				{linkedHash && loaded && !linkedTorrent && !getIncrementalMaindataError && (
+					<Alert
+						color="warning"
+						variant="flat"
+						hideIcon={true}
+						className="mx-3 mb-3 w-auto shrink-0"
+						description="This torrent isn’t in the connected client."
+					/>
+				)}
+				<div className="qwb-torrent-workspace">
 					<TorrentTable
 						virtualized={virtualizeRows}
 						columns={headerColumns}
@@ -596,44 +608,35 @@ export function IndexPage() {
 						onTorrentOpen={onTorrentOpen}
 						onTorrentContextMenu={onContextMenuCallback}
 					/>
-					<TorrentTableBottom
-						onPageChange={goToPage}
-						onRowsPerPageChange={onRowsPerPageChange}
-						page={tablePage}
-						pages={tablePages}
-						rowsPerPage={rowsPerPage}
-						serverDownloadSessionTotal={serverState.dl_info_data ?? 0}
-						serverDownloadSpeed={serverState.dl_info_speed ?? 0}
-						serverUploadSessionTotal={serverState.up_info_data ?? 0}
-						serverUploadSpeed={serverState.up_info_speed ?? 0}
-					/>
-				</Panel>
-				{showBottomPanel && (
-					<>
-						<PanelResizeHandle />
-						<Panel id="details-panel" order={2} minSize={30} defaultSize={30} className="flex min-h-0 min-w-0 flex-col">
-							{openedTorrent && (
-								<h2
-									ref={torrentDetailsTitle}
-									className="shrink-0 truncate px-4 py-2 text-small font-semibold"
-									tabIndex={-1}
-									title={openedTorrent.name}
-								>
-									{openedTorrent.name}
-								</h2>
-							)}
-							<div className="min-h-0 flex-1">
-								<TorrentDetails
-									key={linkedHash ?? undefined}
-									torrentHash={detailsTorrent?.hash}
-									torrentComment={detailsTorrent?.comment}
-									torrents={torrents}
-								/>
-							</div>
-						</Panel>
-					</>
-				)}
-			</PanelGroup>
+					{showInspector && (
+						<TorrentInspector torrent={detailsTorrent} onClose={() => setShowInspector(false)} onDetails={setDetailTab} />
+					)}
+				</div>
+				<TorrentTableBottom
+					torrentCount={focusedTorrent ? 1 : filteredTorrentCount}
+					selectedCount={selecting || selectedTorrents.size > 1 ? selectedTorrents.size : 0}
+					onPageChange={goToPage}
+					onRowsPerPageChange={onRowsPerPageChange}
+					page={tablePage}
+					pages={tablePages}
+					rowsPerPage={rowsPerPage}
+					serverDownloadSessionTotal={serverState.dl_info_data ?? 0}
+					serverDownloadSpeed={serverState.dl_info_speed ?? 0}
+					serverUploadSessionTotal={serverState.up_info_data ?? 0}
+					serverUploadSpeed={serverState.up_info_speed ?? 0}
+				/>
+			</div>
+			<TorrentDetailsDialog
+				torrent={detailsTorrent}
+				tab={detailTab}
+				torrents={TORRENTS}
+				candidates={torrents}
+				tags={Object.keys(tags)}
+				onClose={() => {
+					setDetailTab(undefined)
+					clearTorrentLink()
+				}}
+			/>
 			<TorrentContextMenu
 				isOpen={isOpen}
 				onClose={closeContextMenu}
@@ -643,6 +646,6 @@ export function IndexPage() {
 				tags={Object.keys(tags)}
 				crossOffset={contextMenuOffset}
 			/>
-		</>
+		</section>
 	)
 }

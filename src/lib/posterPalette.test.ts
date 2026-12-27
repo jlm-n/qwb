@@ -19,6 +19,13 @@ test('uses the neutral theme when the poster only has a tiny color detail', () =
 	expect(dominantPosterHue(pixels([49, [24, 24, 24, 255]], [50, [249, 249, 249, 255]], [1, [255, 0, 0, 255]]))).toBeNull()
 })
 
+test('prefers the scene color when a saturated foreground dominates the lower part of a poster', () => {
+	const scene = pixels([40, [96, 124, 52, 255]], [60, [166, 56, 23, 255]])
+	expect(dominantPosterHue(scene)).toBe(15)
+	expect(dominantPosterHue(scene, 10)).toBe(90)
+	expect(dominantPosterHue(pixels([100, [92, 48, 177, 255]]), 10)).toBe(255)
+})
+
 test('coalesces anonymous image requests and allows retry after a load failure', async () => {
 	const images: FailedImage[] = []
 	class FailedImage {

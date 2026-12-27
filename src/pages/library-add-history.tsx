@@ -3,19 +3,28 @@ import { LibraryTablePage } from '@/components/library/LibraryLayout'
 import { type MediaColumn, MediaTable } from '@/components/library/MediaTable'
 import { CompactStatusIcon, MediaError } from '@/components/library/mediaStatus'
 import type { TorrentAddJob, TorrentAddJobAction, TorrentAddJobState, TorrentAddJobsResponse } from '@/types/library-acquisition'
-import { Button } from '@heroui/react'
-import { IconAlertTriangle, IconBan, IconCircleCheck, IconCircleX, IconClock, IconCopy, IconPlayerStop } from '@tabler/icons-react'
+import { Button, Chip } from '@heroui/react'
+import {
+	IconAlertTriangle,
+	IconBan,
+	IconChevronRight,
+	IconCircleCheck,
+	IconCircleX,
+	IconClock,
+	IconCopy,
+	IconPlayerStop,
+} from '@tabler/icons-react'
 import { type ComponentProps, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 
 const status = {
 	added: { icon: IconCircleCheck, label: 'Added', color: 'success' },
-	existing: { icon: IconCopy, label: 'Already in qBittorrent' },
+	existing: { icon: IconCopy, label: 'Already in qBittorrent', color: 'default' },
 	pending: { icon: IconClock, label: 'Pending', color: 'primary' },
 	stopped: { icon: IconPlayerStop, label: 'Stopped', color: 'warning' },
 	'needs-review': { icon: IconAlertTriangle, label: 'Needs review', color: 'warning' },
 	failed: { icon: IconCircleX, label: 'Failed', color: 'danger' },
-	cancelled: { icon: IconBan, label: 'Cancelled' },
+	cancelled: { icon: IconBan, label: 'Cancelled', color: 'default' },
 } satisfies Record<TorrentAddJobState, ComponentProps<typeof CompactStatusIcon>>
 
 const actionLabel: Record<TorrentAddJobAction, string> = {
@@ -109,30 +118,41 @@ export function LibraryAddHistoryPage() {
 		}
 	}
 
-	const historyColumns: MediaColumn<TorrentAddJob>[] = [
-		...columns,
-		{
-			key: 'actions',
-			label: 'Actions',
-			cell: (row) => (
-				<div className="flex flex-wrap gap-1 lg:flex-nowrap">
-					{row.actions.map((operation) => (
-						<Button
-							key={operation}
-							size="sm"
-							variant="flat"
-							isDisabled={action.pending}
-							isLoading={working === row.id && action.pending}
-							aria-label={`${actionLabel[operation]} for ${row.name}`}
-							onPress={() => recover(row, operation)}
-						>
-							{actionLabel[operation]}
-						</Button>
-					))}
-				</div>
-			),
-		},
-	]
+	const actionsColumn: MediaColumn<TorrentAddJob> = {
+		key: 'actions',
+		label: 'Actions',
+		cell: (row) => (
+			<div className="flex flex-wrap gap-1 lg:flex-nowrap">
+				{row.actions.map((operation) => (
+					<Button
+						key={operation}
+						size="sm"
+						variant="flat"
+						isDisabled={action.pending}
+						isLoading={working === row.id && action.pending}
+						aria-label={`${actionLabel[operation]} for ${row.name}`}
+						onPress={() => recover(row, operation)}
+					>
+						{actionLabel[operation]}
+					</Button>
+				))}
+			</div>
+		),
+	}
+	const historyColumns = [...columns, actionsColumn]
+
+	function filterJob(id?: string) {
+		setSearchParams((current) => {
+			const next = new URLSearchParams(current)
+			if (id) {
+				next.set('job', id)
+			} else {
+				next.delete('job')
+			}
+			return next
+		})
+	}
+
 	return (
 		<LibraryTablePage label="Add history" title="Add history">
 			<MediaError message={list.error ?? action.error} />
@@ -143,6 +163,46 @@ export function LibraryAddHistoryPage() {
 				tableId="add-history"
 				label="Torrent add history"
 				columns={historyColumns}
+				renderCompactRow={(row) => (
+					<div className="min-w-0">
+						<button
+							type="button"
+							className="flex min-h-12 w-full min-w-0 items-center gap-2 rounded-medium p-2 text-start focus-visible:outline focus-visible:outline-focus"
+							aria-label={`Open add details for ${row.name}`}
+							onClick={() => filterJob(row.id)}
+						>
+							<span className="min-w-0 flex-1">
+								<strong className="block [overflow-wrap:anywhere]">{row.name}</strong>
+								<span className="block text-tiny text-default-600">
+									{kindLabel[row.kind]}
+									{row.updatedAt && (
+										<>
+											{' '}
+											·{' '}
+											<time dateTime={row.updatedAt}>
+												{new Date(row.updatedAt).toLocaleTimeString(undefined, {
+													hour: 'numeric',
+													minute: '2-digit',
+												})}
+											</time>
+										</>
+									)}
+								</span>
+							</span>
+							<Chip size="sm" radius="sm" variant="flat" color={status[row.state].color}>
+								{status[row.state].label}
+							</Chip>
+							<IconChevronRight size={16} className="shrink-0 text-default-600" aria-hidden={true} />
+						</button>
+						{selectedJob && (
+							<div className="space-y-2 border-t border-divider px-2 py-2 text-small">
+								<p>{row.message}</p>
+								{row.savePath && <p className="break-all font-mono text-tiny text-default-600">{row.savePath}</p>}
+								{actionsColumn.cell(row)}
+							</div>
+						)}
+					</div>
+				)}
 				rows={rows ?? []}
 				rowKey={(row) => row.id}
 				searchLabel={selectedJob ? undefined : 'Search add history'}
@@ -151,17 +211,7 @@ export function LibraryAddHistoryPage() {
 				loading={list.loading}
 				controls={
 					selectedJob && (
-						<Button
-							size="sm"
-							variant="flat"
-							onPress={() =>
-								setSearchParams((current) => {
-									const next = new URLSearchParams(current)
-									next.delete('job')
-									return next
-								})
-							}
-						>
+						<Button size="sm" variant="flat" onPress={() => filterJob()}>
 							Show all adds
 						</Button>
 					)

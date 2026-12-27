@@ -112,7 +112,7 @@ export function PageNavigation({ groups }: { groups: readonly NavigationGroup[] 
 				aria-label="QWB navigation"
 				aria-expanded={mode !== null}
 				aria-controls={menuId}
-				className="qwb-glass-control h-10 min-w-0 gap-1 px-2 text-foreground"
+				className="qwb-glass-control qwb-logo-button h-10 min-w-0 gap-1 px-2 text-foreground"
 				type="button"
 				variant="light"
 				onPress={toggle}

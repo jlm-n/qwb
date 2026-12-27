@@ -111,6 +111,7 @@ export const TorrentContextMenu = memo(
 		onClose,
 		crossOffset,
 		triggerRef,
+		insideDialog = false,
 	}: {
 		torrentHashes?: string[]
 		torrents?: Map<string, QBittorrentTorrent>
@@ -119,6 +120,7 @@ export const TorrentContextMenu = memo(
 		onClose?: () => void
 		crossOffset?: number
 		triggerRef?: RefObject<HTMLElement>
+		insideDialog?: boolean
 	}) => {
 		const [startTorrent, isStartTorrentLoading] = useStartTorrents()
 		const [forceStartTorrent, isForceStartTorrentLoading] = useForceStartTorrents()
@@ -163,8 +165,8 @@ export const TorrentContextMenu = memo(
 					closeOnSelect={false}
 					onClose={onClose}
 					crossOffset={crossOffset}
-					// Layer above the page header (30) and below modal dialogs (50).
-					style={{ zIndex: 40 }}
+					// A menu opened from focused details must sit above its modal.
+					style={{ zIndex: insideDialog ? 60 : 40 }}
 					triggerRef={triggerRef}
 				>
 					<DropdownTrigger>

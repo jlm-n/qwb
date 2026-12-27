@@ -10,12 +10,12 @@ export const TorrentAddButton = memo(() => {
 		<>
 			<Button
 				color="primary"
-				variant="shadow"
+				className="qwb-torrent-add"
 				isDisabled={isOpen}
 				onPress={() => setIsOpen(true)}
-				endContent={<IconPlus width={16} />}
+				startContent={<IconPlus width={18} aria-hidden={true} />}
 			>
-				Add New
+				Add
 			</Button>
 			<TorrentAddModal isOpen={isOpen} onOpenChange={(isOpen) => setIsOpen(isOpen)} />
 		</>

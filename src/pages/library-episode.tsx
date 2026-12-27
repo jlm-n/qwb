@@ -2,7 +2,7 @@ import { useLibraryMedia } from '@/api/libraryMedia'
 import { EpisodeFiles } from '@/components/library/EpisodeFilesDrawer'
 import { FolderDeleteDialog } from '@/components/library/FolderDeleteDialog'
 import { useLibraryCapabilities, useLibraryRefreshes } from '@/components/library/LibraryLayout'
-import { MediaDetailHero } from '@/components/library/MediaDetailsHeader'
+import { MediaDetailHero, MediaDetailLayout } from '@/components/library/MediaDetailsHeader'
 import { MediaPoster } from '@/components/library/MediaPoster'
 import { ScopedMediaInfoProgress, useScopedMediaInfoRefresh } from '@/components/library/ScopedMediaInfoRefresh'
 import { TrackerSearchButton } from '@/components/library/TrackerSearchButton'
@@ -101,69 +101,72 @@ function EpisodeOverview({ detail, episode, onChanged }: { detail: MediaTitleDet
 	const calendarDate = episode.airDate ? `?${new URLSearchParams({ date: episode.airDate })}` : ''
 
 	return (
-		<div className="qwb-episode-layout">
-			<MediaDetailHero
-				artwork={poster}
-				poster={<MediaPoster kind="show" size="large" url={poster} alt={`${show.title} poster`} />}
-				breadcrumb={
-					<Link className="inline-flex items-center gap-1.5 text-small hover:underline" to={showPath}>
-						<IconArrowLeft size={16} aria-hidden={true} />
-						{show.title}
-					</Link>
-				}
-				title={episode.title}
-				summary={
-					<>
-						<span className="tabular-nums text-default-600">{code}</span>
-						<LocalFileStatus
-							status={episode.localStatus}
-							past={Boolean(episode.airDate && episode.airDate < localDateKey())}
-							stale={episode.localEvidenceStale}
-						/>
-						<MediaTorrentStatusChip status={episode.torrentStatus} stale={episode.torrentEvidenceStale} />
-					</>
-				}
-				facts={
-					<>
-						<div>
-							<dt>Air date</dt>
-							<dd>
-								{episode.airDate ? (
-									<time dateTime={episode.airDate}>{formatAirDate(episode.airDate)}</time>
-								) : (
-									formatAirDate(null)
-								)}
-							</dd>
-						</div>
-						<div>
-							<dt>Total file size</dt>
-							<dd>{prettyBytes(indexedFileSize(episode.files))}</dd>
-						</div>
-					</>
-				}
-				actionLabel="Episode actions"
-				actions={
-					<>
-						{canSearch && (
-							<TrackerSearchButton
-								target={{ kind: 'episode', showKey: show.key, episodeId: episode.id }}
-								label={`${show.title} ${code}`}
-								className="qwb-media-accent max-sm:min-h-11"
+		<MediaDetailLayout
+			inspector={
+				<MediaDetailHero
+					artwork={poster}
+					poster={<MediaPoster kind="show" size="large" url={poster} alt={`${show.title} poster`} />}
+					breadcrumb={
+						<Link className="inline-flex items-center gap-1.5 text-small hover:underline" to={showPath}>
+							<IconArrowLeft size={16} aria-hidden={true} />
+							{show.title}
+						</Link>
+					}
+					title={episode.title}
+					summary={
+						<>
+							<span className="qwb-detail-caption tabular-nums">{code}</span>
+							<LocalFileStatus
+								status={episode.localStatus}
+								past={Boolean(episode.airDate && episode.airDate < localDateKey())}
+								stale={episode.localEvidenceStale}
 							/>
-						)}
-						<EpisodeActions
-							showPath={showPath}
-							calendarPath={`/library/calendar${calendarDate}`}
-							scanning={mediaInfo.pending}
-							scan={
-								hasFiles
-									? () => mediaInfo.start({ showKey: show.key, episodeId: episode.id }, `${show.title} · ${code}`)
-									: undefined
-							}
-						/>
-					</>
-				}
-			/>
+							<MediaTorrentStatusChip status={episode.torrentStatus} stale={episode.torrentEvidenceStale} />
+						</>
+					}
+					facts={
+						<dl className="qwb-detail-facts">
+							<div>
+								<dt>Air date</dt>
+								<dd>
+									{episode.airDate ? (
+										<time dateTime={episode.airDate}>{formatAirDate(episode.airDate)}</time>
+									) : (
+										formatAirDate(null)
+									)}
+								</dd>
+							</div>
+							<div>
+								<dt>Total file size</dt>
+								<dd>{prettyBytes(indexedFileSize(episode.files))}</dd>
+							</div>
+						</dl>
+					}
+					actionLabel="Episode actions"
+					actions={
+						<>
+							{canSearch && (
+								<TrackerSearchButton
+									target={{ kind: 'episode', showKey: show.key, episodeId: episode.id }}
+									label={`${show.title} ${code}`}
+									className="qwb-media-accent max-sm:min-h-11"
+								/>
+							)}
+							<EpisodeActions
+								showPath={showPath}
+								calendarPath={`/library/calendar${calendarDate}`}
+								scanning={mediaInfo.pending}
+								scan={
+									hasFiles
+										? () => mediaInfo.start({ showKey: show.key, episodeId: episode.id }, `${show.title} · ${code}`)
+										: undefined
+								}
+							/>
+						</>
+					}
+				/>
+			}
+		>
 			<div className="qwb-episode-evidence-grid">
 				<ScopedMediaInfoProgress job={mediaInfo.job} />
 				<section className="qwb-detail-section qwb-episode-evidence" aria-labelledby="episode-files">
@@ -191,7 +194,7 @@ function EpisodeOverview({ detail, episode, onChanged }: { detail: MediaTitleDet
 					}}
 				/>
 			)}
-		</div>
+		</MediaDetailLayout>
 	)
 }
 

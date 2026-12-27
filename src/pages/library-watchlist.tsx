@@ -1,9 +1,10 @@
 import { useLibraryMedia, useLibraryMediaAction } from '@/api/libraryMedia'
 import { AddShowControl } from '@/components/library/AddShowControl'
+import { CollectionListRow } from '@/components/library/CollectionListRow'
 import { LibraryTablePage, useLibraryCapabilities, useLibraryRefreshes } from '@/components/library/LibraryLayout'
 import { LibraryPosterCard, LibraryPresentationSwitch, useLibraryPresentation } from '@/components/library/LibraryPresentation'
 import { MediaPoster } from '@/components/library/MediaPoster'
-import { type MediaColumn, MediaTable } from '@/components/library/MediaTable'
+import { type MediaColumn, MediaTable, useCollectionListLayout } from '@/components/library/MediaTable'
 import { TrackerSearchButton } from '@/components/library/TrackerSearchButton'
 import { formatAirDate, localDateKey } from '@/components/library/mediaDates'
 import { episodeCode } from '@/components/library/mediaEvidence'
@@ -23,7 +24,15 @@ import { compileSearchPattern } from '@/lib/search'
 import type { MovieWatchlistResponse, ShowWatchlistResponse, WatchlistMovie, WatchlistShow } from '@/types/library-acquisition'
 import type { MediaCandidate } from '@/types/library-media'
 import { Button, ButtonGroup, Chip, Form, Input, Link, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader } from '@heroui/react'
-import { IconCalendarEvent, IconCircleCheck, IconClock, IconExternalLink, IconHelpCircle, IconPlus } from '@tabler/icons-react'
+import {
+	IconBookmarkOff,
+	IconCalendarEvent,
+	IconCircleCheck,
+	IconClock,
+	IconExternalLink,
+	IconHelpCircle,
+	IconPlus,
+} from '@tabler/icons-react'
 import { useState } from 'react'
 import { Link as RouterLink, useSearchParams } from 'react-router-dom'
 
@@ -203,6 +212,7 @@ function WatchlistTitle({ movie }: { movie: WatchlistMovie }) {
 }
 
 function MovieWatchlist({ selectedMovie }: { selectedMovie: number | null }) {
+	const compact = useCollectionListLayout()
 	const [presentation, setPresentation] = useLibraryPresentation('watchlist')
 	const [revision, setRevision] = useState(0)
 	const [addOpen, setAddOpen] = useState(false)
@@ -271,17 +281,22 @@ function MovieWatchlist({ selectedMovie }: { selectedMovie: number | null }) {
 				return (
 					<div className={actionButtons}>
 						{movie.localStatus !== 'present' && canSearch && (
-							<TrackerSearchButton target={{ kind: 'movie', tmdbId: id }} label={label} />
+							<TrackerSearchButton
+								target={{ kind: 'movie', tmdbId: id }}
+								label={label}
+								buttonLabel={compact ? 'Find' : undefined}
+							/>
 						)}
 						<Button
 							size="sm"
 							variant="light"
+							isIconOnly={compact}
 							aria-label={`Remove ${label} from watchlist`}
 							isLoading={removal.pending && removingId === id}
 							isDisabled={removal.pending}
 							onPress={() => removeMovie(id)}
 						>
-							Remove
+							{compact ? <IconBookmarkOff aria-hidden={true} size={16} /> : 'Remove'}
 						</Button>
 					</div>
 				)
@@ -297,6 +312,40 @@ function MovieWatchlist({ selectedMovie }: { selectedMovie: number | null }) {
 			<MediaTable
 				fillViewport={true}
 				fillColumn="title"
+				compactCards={true}
+				renderCompactRow={(movie) => (
+					<CollectionListRow
+						title={movie.metadata.title}
+						to={movie.libraryTitleKey ? `/library/movies/${encodeURIComponent(movie.libraryTitleKey)}` : undefined}
+						href={movie.libraryTitleKey ? undefined : movieUrl(movie.metadata.id)}
+						artwork={<MediaPoster kind="movie" url={movie.metadata.posterUrl} />}
+						description={[
+							movie.releaseDate ? formatAirDate(movie.releaseDate) : movie.metadata.year,
+							movie.releaseType,
+							movie.releaseRegion,
+						]
+							.filter(Boolean)
+							.join(' · ')}
+						status={
+							<>
+								<LocalFileStatus
+									status={movie.localStatus}
+									past={movie.releaseDate !== null && movie.releaseDate <= today}
+									stale={movie.localEvidenceStale}
+								/>
+								{movie.releaseDate && movie.releaseDate > today && (
+									<Chip color="primary" size="sm" variant="flat">
+										Upcoming
+									</Chip>
+								)}
+								{movie.torrentStatus !== 'none' && (
+									<MediaTorrentStatusChip status={movie.torrentStatus} stale={movie.torrentEvidenceStale} />
+								)}
+							</>
+						}
+						actions={columns.find((column) => column.key === 'actions')?.cell(movie)}
+					/>
+				)}
 				tableId="watchlist"
 				label="Movie watchlist"
 				columns={columns}
@@ -335,7 +384,7 @@ function MovieWatchlist({ selectedMovie }: { selectedMovie: number | null }) {
 						: undefined
 				}
 				controls={
-					<div className="flex flex-wrap items-center gap-2">
+					<div className="qwb-collection-filters flex flex-wrap items-center gap-2">
 						{selectedMovie === null && <MediaAvailabilityFilter value={availability} onChange={setAvailability} />}
 						<Button
 							color="primary"
@@ -372,6 +421,7 @@ function MovieWatchlist({ selectedMovie }: { selectedMovie: number | null }) {
 }
 
 function ShowWatchlist() {
+	const compact = useCollectionListLayout()
 	const [presentation, setPresentation] = useLibraryPresentation('watchlist-shows')
 	const [revision, setRevision] = useState(0)
 	const [removingId, setRemovingId] = useState<number>()
@@ -455,16 +505,23 @@ function ShowWatchlist() {
 			label: 'Actions',
 			cell: (show) => (
 				<div className={actionButtons}>
-					{canSearch && <TrackerSearchButton target={{ kind: 'show', showKey: show.key }} label={show.title} />}
+					{canSearch && (
+						<TrackerSearchButton
+							target={{ kind: 'show', showKey: show.key }}
+							label={show.title}
+							buttonLabel={compact ? 'Find' : undefined}
+						/>
+					)}
 					<Button
 						size="sm"
 						variant="light"
+						isIconOnly={compact}
 						aria-label={`Remove ${show.title} from watchlist`}
 						isLoading={removal.pending && removingId === show.metadata.id}
 						isDisabled={removal.pending}
 						onPress={() => removeShow(show.metadata.id)}
 					>
-						Remove
+						{compact ? <IconBookmarkOff aria-hidden={true} size={16} /> : 'Remove'}
 					</Button>
 				</div>
 			),
@@ -480,6 +537,30 @@ function ShowWatchlist() {
 				fillViewport={true}
 				fillColumn="title"
 				tableId="watchlist-shows"
+				compactCards={true}
+				renderCompactRow={(show) => (
+					<CollectionListRow
+						title={show.title}
+						to={`/library/tv/${encodeURIComponent(show.key)}`}
+						artwork={<MediaPoster kind="show" url={show.metadata.posterUrl} />}
+						description={
+							show.nextEpisode
+								? `Next: ${formatAirDate(show.nextEpisode.airDate)} · ${episodeCode(show.nextEpisode)}`
+								: show.metadata.year?.toString()
+						}
+						status={
+							<>
+								{Boolean(show.missingEpisodeCount) && (
+									<Chip color="warning" size="sm" variant="flat">
+										{show.missingEpisodeCount?.toLocaleString()} missing
+									</Chip>
+								)}
+								<MediaTorrentStatusChip status={show.torrentStatus} stale={show.torrentEvidenceStale} />
+							</>
+						}
+						actions={columns.find((column) => column.key === 'actions')?.cell(show)}
+					/>
+				)}
 				label="TV show watchlist"
 				columns={columns}
 				rows={(data?.shows ?? []).filter((show) => matchesAvailability(show, availability))}
@@ -519,7 +600,7 @@ function ShowWatchlist() {
 						: undefined
 				}
 				controls={
-					<div className="flex flex-wrap items-center gap-2">
+					<div className="qwb-collection-filters flex flex-wrap items-center gap-2">
 						<MediaAvailabilityFilter value={availability} onChange={setAvailability} />
 						<AddShowControl enabled={canAdd} onAdded={refresh} />
 						<LibraryPresentationSwitch value={presentation} onChange={setPresentation} />

@@ -15,8 +15,20 @@ function hueSector(red: number, green: number, blue: number, max: number, chroma
 	return 4 + (red - green) / chroma
 }
 
-export function dominantPosterHue(pixels: Uint8ClampedArray): number | null {
+function posterSceneWeight(pixel: number, width: number | undefined, height: number) {
+	if (width === undefined || width < 2 || height < 2) {
+		return 1
+	}
+	// The upper and outer areas contribute more to the backdrop than a saturated foreground subject.
+	const top = 1 - Math.floor(pixel / width) / (height - 1)
+	const edge = Math.abs((pixel % width) / (width - 1) - 0.5)
+	return 1 + 9 * top ** 3 + 4 * edge ** 2
+}
+
+export function dominantPosterHue(pixels: Uint8ClampedArray, width?: number): number | null {
 	const weights = new Float32Array(hueCount)
+	const count = pixels.length / 4
+	const height = width ? Math.ceil(count / width) : 1
 	let coloredPixels = 0
 
 	for (let offset = 0; offset + 3 < pixels.length; offset += 4) {
@@ -38,11 +50,12 @@ export function dominantPosterHue(pixels: Uint8ClampedArray): number | null {
 		}
 
 		const hue = (hueSector(red, green, blue, max, chroma) * 60 + 360) % 360
-		weights[Math.round(hue / hueStep) % hueCount] += chroma * (0.25 + Math.min(lightness, 1 - lightness))
+		const sceneWeight = posterSceneWeight(offset / 4, width, height)
+		weights[Math.round(hue / hueStep) % hueCount] += chroma * (0.25 + Math.min(lightness, 1 - lightness)) * sceneWeight
 		coloredPixels++
 	}
 
-	if (coloredPixels === 0 || coloredPixels < (pixels.length / 4) * 0.04) {
+	if (coloredPixels === 0 || coloredPixels < count * 0.04) {
 		return null
 	}
 
@@ -88,7 +101,7 @@ function readPosterHue(url: string): Promise<number | null | undefined> {
 					return finish()
 				}
 				context.drawImage(image, 0, 0, sampleSize, sampleSize)
-				finish(dominantPosterHue(context.getImageData(0, 0, sampleSize, sampleSize).data))
+				finish(dominantPosterHue(context.getImageData(0, 0, sampleSize, sampleSize).data, sampleSize))
 			} catch {
 				finish()
 			}

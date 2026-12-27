@@ -2,7 +2,36 @@ import type { QBittorrentTorrentState } from '@/types/QBittorrentTorrentState'
 
 import { QBittorrentStateIcon } from '@/components/icons/QBittorrentStateIcon'
 import { Badge } from '@heroui/react'
+import { IconAlertCircle, IconArrowUp, IconDownload, IconRefresh, IconSquare } from '@tabler/icons-react'
 import { memo } from 'react'
+
+function TorrentStateGlyph({ state }: { state: QBittorrentTorrentState }) {
+	switch (state) {
+		case 'downloading':
+		case 'forcedDL':
+		case 'stalledDL':
+		case 'metaDL':
+			return <IconDownload size={18} className="text-primary" />
+		case 'uploading':
+		case 'forcedUP':
+		case 'stalledUP':
+			return <IconArrowUp size={18} className="text-success" />
+		case 'checkingDL':
+		case 'checkingUP':
+		case 'checkingResumeData':
+			return <IconRefresh size={18} className="text-warning" />
+		case 'error':
+		case 'missingFiles':
+			return <IconAlertCircle size={18} className="text-danger" />
+		case 'pausedDL':
+		case 'pausedUP':
+		case 'stoppedDL':
+		case 'stoppedUP':
+			return <IconSquare size={16} className="text-default-600" />
+		default:
+			return <QBittorrentStateIcon state={state} />
+	}
+}
 
 interface TorrentStatusCellProps {
 	state: QBittorrentTorrentState
@@ -35,10 +64,10 @@ export const TorrentStatusCell = memo(function TorrentStatusCell({
 			<div aria-hidden="true" className="relative flex">
 				{hasError || hasTrackerWarning ? (
 					<Badge color={hasError ? 'danger' : 'warning'} content="" size="sm">
-						<QBittorrentStateIcon state={state} />
+						<TorrentStateGlyph state={state} />
 					</Badge>
 				) : (
-					<QBittorrentStateIcon state={state} />
+					<TorrentStateGlyph state={state} />
 				)}
 			</div>
 		</div>

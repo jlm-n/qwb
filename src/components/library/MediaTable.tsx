@@ -21,8 +21,9 @@ import {
 	TableRow,
 } from '@heroui/react'
 import type { CSSProperties, MouseEvent, ReactNode, RefObject } from 'react'
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { VirtualMediaTable } from './VirtualMediaTable.tsx'
+import '@/styles/library-collection.css'
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 const splitWords = /\s+/
@@ -50,6 +51,34 @@ const compactTableSlots = {
 	emptyWrapper: 'max-lg:block max-lg:w-full max-lg:py-4',
 }
 const compactColumnSpan = { half: 'max-lg:col-span-2', 'three-quarters': 'max-lg:col-span-3', full: 'max-lg:col-span-full' }
+function collectionViewport(query: string) {
+	return {
+		matches: () => window.matchMedia?.(query).matches ?? false,
+		subscribe(listener: () => void) {
+			const viewport = window.matchMedia?.(query)
+			viewport?.addEventListener('change', listener)
+			return () => viewport?.removeEventListener('change', listener)
+		},
+	}
+}
+
+const collectionList = collectionViewport('(max-width: 1023px)')
+const detailList = collectionViewport('(max-width: 1199px)')
+
+export function useCollectionListLayout(includeLargeTablets = false) {
+	const viewport = includeLargeTablets ? detailList : collectionList
+	return useSyncExternalStore(viewport.subscribe, viewport.matches, () => false)
+}
+
+function collectionColumns<Row>(columns: MediaColumn<Row>[], cell?: (row: Row) => ReactNode): MediaColumn<Row>[] {
+	const heading = columns.find(({ rowHeader }) => rowHeader) ?? columns[0]
+	return heading && cell ? [{ ...heading, cell, compact: { span: 'full' } }] : columns
+}
+
+function useCollectionRows<Row>(columns: MediaColumn<Row>[], renderCompactRow: ((row: Row) => ReactNode) | undefined, tablet: boolean) {
+	const compact = useCollectionListLayout(tablet) && Boolean(renderCompactRow)
+	return { compact, shownColumns: compact ? collectionColumns(columns, renderCompactRow) : columns }
+}
 
 function compareValues(a: string | number | null, b: string | number | null, order: 1 | -1) {
 	if (a === null) {
@@ -107,6 +136,10 @@ function tableLayout(fillViewport: boolean, paginate: boolean, viewportHeight: n
 	}
 }
 
+function showVirtualRows(rowsPerPage: number | string, count: number, hasDetails: boolean) {
+	return !hasDetails && rowsPerPage === 'all' && count > virtualRowThreshold
+}
+
 function compactTableClasses(slots: ReturnType<typeof tableLayout>['slots'], selectable: boolean) {
 	const checkbox = 'max-lg:relative max-lg:[&>td:first-child]:absolute max-lg:[&>td:first-child]:start-2 max-lg:[&>td:first-child]:top-2'
 	return {
@@ -116,6 +149,10 @@ function compactTableClasses(slots: ReturnType<typeof tableLayout>['slots'], sel
 		td: `${slots.td} ${compactTableSlots.td}`,
 		wrapper: `${slots.wrapper} max-lg:border-0 max-lg:bg-transparent max-lg:p-0`,
 	}
+}
+
+function displayTableClasses(slots: ReturnType<typeof tableLayout>['slots'], compact: boolean, selectable: boolean) {
+	return compact ? compactTableClasses(slots, selectable) : slots
 }
 
 function columnSizing(column: string, fillColumn: string | undefined, compactCards: boolean) {
@@ -141,6 +178,17 @@ function renderMediaCell<Row>(column: MediaColumn<Row>, row: Row, fillColumn: st
 
 function isSearch(value: unknown): value is string {
 	return typeof value === 'string'
+}
+
+function useMediaSearch<Row>(tableId: string | undefined, fields: ((row: Row) => string[]) | undefined) {
+	const [search, setSearch] = useLibraryTablePreference(tableId, 'search', '', isSearch)
+	const query = fields ? search : ''
+	const pattern = useMemo(() => compileMediaSearch(query), [query])
+	const filterRowsBySearch = useCallback(
+		(rows: Row[]) => (fields ? filterMediaRows(rows, pattern.matches, fields) : [...rows]),
+		[fields, pattern.matches]
+	)
+	return { search, setSearch, pattern, filterRowsBySearch }
 }
 
 function isSort<Row>(value: unknown, columns: MediaColumn<Row>[]): value is SortDescriptor {
@@ -255,17 +303,21 @@ function useMediaTablePaging<Row>(
 	}
 }
 
-function renderToolbar(search: ReactNode, controls: ReactNode, mobileSort: ReactNode) {
+function renderToolbar(search: ReactNode, controls: ReactNode, mobileSort: ReactNode, collection: boolean) {
 	if (!(search || controls || mobileSort)) {
 		return null
 	}
 	return (
-		<div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+		<div className={`flex shrink-0 flex-wrap items-center justify-between gap-2 ${collection ? 'qwb-collection-toolbar' : ''}`}>
 			{search}
 			{controls}
 			{mobileSort}
 		</div>
 	)
+}
+
+function resolveTableControls<Row>(controls: MediaTableProps<Row>['controls'], filter: (rows: Row[]) => Row[]) {
+	return typeof controls === 'function' ? controls(filter) : controls
 }
 
 const sortDirections = ['ascending', 'descending'] as const
@@ -300,7 +352,11 @@ function CompactTableSort<Row>({
 	return (
 		<Dropdown placement="bottom-end" classNames={{ content: 'qwb-glass-menu' }}>
 			<DropdownTrigger>
-				<Button aria-label={sortLabel} className={alwaysVisible ? 'shrink-0' : 'shrink-0 lg:hidden'} variant="flat">
+				<Button
+					aria-label={sortLabel}
+					className={`qwb-glass-control shrink-0 max-sm:min-h-11 ${alwaysVisible ? '' : 'lg:hidden'}`}
+					variant="flat"
+				>
 					Sort
 				</Button>
 			</DropdownTrigger>
@@ -356,12 +412,15 @@ function tableSelection<Row>(selection: RowSelection<Row> | undefined, items: Ro
 }
 
 type MediaTableProps<Row> = {
+	sharedSort?: { descriptor: SortDescriptor; onSortChange: (descriptor: SortDescriptor) => void }
 	label: string
 	columns: MediaColumn<Row>[]
 	rows: Row[]
 	rowKey: (row: Row) => Key
 	measureRow?: (row: Row) => boolean
 	renderRowDetails?: (row: Row) => ReactNode
+	renderCompactRow?: (row: Row) => ReactNode
+	compactAtTablet?: boolean
 	fillViewport?: boolean
 	allowAllRows?: boolean
 	fillColumn?: string
@@ -375,6 +434,7 @@ type MediaTableProps<Row> = {
 	summary?: ReactNode
 	rowSelection?: RowSelection<Row>
 	onRowContextMenu?: (row: Row, event: MouseEvent<HTMLElement>) => void
+	belowRows?: ReactNode
 } & (
 	| {
 			tableId: string
@@ -527,6 +587,8 @@ export function MediaTable<Row>({
 	rowKey,
 	measureRow,
 	renderRowDetails,
+	renderCompactRow,
+	compactAtTablet = false,
 	fillViewport = false,
 	fillColumn,
 	compactCards = false,
@@ -535,6 +597,7 @@ export function MediaTable<Row>({
 	renderCard,
 	tableId,
 	initialSort,
+	sharedSort,
 	remote,
 	paginate = true,
 	allowAllRows = false,
@@ -545,21 +608,17 @@ export function MediaTable<Row>({
 	summary,
 	rowSelection,
 	onRowContextMenu,
+	belowRows,
 }: MediaTableProps<Row>) {
-	const [search, setSearch] = useLibraryTablePreference(tableId, 'search', '', isSearch)
+	const { compact: compactCollection, shownColumns } = useCollectionRows(columns, renderCompactRow, compactAtTablet)
+	const { search, setSearch, pattern: searchPattern, filterRowsBySearch } = useMediaSearch(tableId, searchFields)
 	const [sort, setSort] = useLibraryTablePreference(tableId, 'sort', initialSort, (value): value is SortDescriptor =>
 		isSort(value, columns)
 	)
-	const hasSearch = Boolean(searchFields)
-	const searchPattern = useMemo(() => compileMediaSearch(hasSearch ? search : ''), [hasSearch, search])
-	const { matches, error } = searchPattern
-	const filterRowsBySearch = useCallback(
-		(candidates: Row[]) => (searchFields ? filterMediaRows(candidates, matches, searchFields) : [...candidates]),
-		[matches, searchFields]
-	)
+	const localSort = sharedSort?.descriptor ?? sort
 	const filtered = useMemo(
-		() => (remote ? rows : sortMediaRows(filterRowsBySearch(rows), columns, sort)),
-		[rows, filterRowsBySearch, columns, sort, remote]
+		() => (remote ? rows : sortMediaRows(filterRowsBySearch(rows), columns, localSort)),
+		[rows, filterRowsBySearch, columns, localSort, remote]
 	)
 	const { items, pagination, cardRef, scrollRef, viewportHeight, resetPage } = useMediaTablePaging(
 		filtered,
@@ -571,15 +630,16 @@ export function MediaTable<Row>({
 		allowAllRows
 	)
 	const layout = tableLayout(fillViewport, paginate, viewportHeight)
-	const virtualized = !renderRowDetails && pagination.rowsPerPage === 'all' && items.length > virtualRowThreshold
-	const tableClasses = compactCards ? compactTableClasses(layout.slots, Boolean(rowSelection)) : layout.slots
+	const virtualized = showVirtualRows(pagination.rowsPerPage, items.length, Boolean(renderRowDetails))
+	const tableClasses = displayTableClasses(layout.slots, compactCards, Boolean(rowSelection))
 	const { virtualScrollRef, resetScroll } = useTableScroll(scrollRef, pageResetKey)
-	const sortDescriptor = remote?.sort ?? sort
+	const sortDescriptor = remote?.sort ?? localSort
 	const selectionProps = tableSelection(rowSelection, items, rowKey)
+	const saveLocalSort = sharedSort?.onSortChange ?? setSort
 	const saveSort =
 		remote?.onSortChange ??
 		((descriptor: SortDescriptor) => {
-			setSort(descriptor)
+			saveLocalSort(descriptor)
 			resetPage()
 		})
 	function changeSort(descriptor: SortDescriptor) {
@@ -591,7 +651,7 @@ export function MediaTable<Row>({
 			label={searchLabel}
 			placeholder={searchLabel.replace(searchLabelPrefix, 'Filter')}
 			value={search}
-			error={error}
+			error={searchPattern.error}
 			compact={compactCards}
 			onChange={(value) => {
 				resetScroll()
@@ -603,10 +663,10 @@ export function MediaTable<Row>({
 	const empty = tableEmptyState(searchPattern, rows.length, emptyContent)
 
 	return (
-		<div data-library-table="" {...layout.area}>
+		<div data-library-table="" data-native-collection-list={compactCollection || undefined} {...layout.area}>
 			{renderToolbar(
 				searchInput,
-				typeof controls === 'function' ? controls(filterRowsBySearch) : controls,
+				resolveTableControls(controls, filterRowsBySearch),
 				(compactCards || renderCard) && (
 					<CompactTableSort
 						label={label}
@@ -615,7 +675,8 @@ export function MediaTable<Row>({
 						onSort={changeSort}
 						alwaysVisible={Boolean(renderCard)}
 					/>
-				)
+				),
+				Boolean(renderCompactRow)
 			)}
 			{renderCard ? (
 				<MediaCardGrid
@@ -631,10 +692,11 @@ export function MediaTable<Row>({
 				<VirtualMediaTable
 					label={label}
 					items={items}
-					columns={columns}
+					columns={shownColumns}
 					rowKey={rowKey}
 					fillColumn={fillColumn}
 					compactOnMobile={compactCards}
+					collection={compactCollection}
 					sort={sortDescriptor}
 					onSort={changeSort}
 					selection={selectionProps}
@@ -645,7 +707,7 @@ export function MediaTable<Row>({
 				<NativeMediaTable
 					label={label}
 					items={items}
-					columns={columns}
+					columns={shownColumns}
 					rowKey={rowKey}
 					measureRow={measureRow}
 					renderRowDetails={renderRowDetails}
@@ -661,6 +723,7 @@ export function MediaTable<Row>({
 					selection={selectionProps}
 				/>
 			)}
+			{belowRows}
 			{paginate && (
 				<TablePagination
 					ariaLabel={`${label} pages`}
