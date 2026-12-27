@@ -87,6 +87,7 @@ function CalendarEventSearch({ event, className }: { event: Event; className?: s
 }
 
 export function CalendarEvent({ event, today, canSearch, agenda }: { event: Event; today: string; canSearch: boolean; agenda: boolean }) {
+	const poster = event.kind === 'movie' ? event.movie.metadata.posterUrl : event.episode.showPosterUrl
 	return (
 		<li className={agenda ? 'flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2.5' : 'min-w-0 space-y-2 px-3 py-2.5'}>
 			<div
@@ -94,7 +95,7 @@ export function CalendarEvent({ event, today, canSearch, agenda }: { event: Even
 					agenda ? 'flex min-w-0 basis-full items-start gap-2 text-small sm:flex-1' : 'flex min-w-0 items-start gap-2 text-small'
 				}
 			>
-				{event.kind === 'movie' && <MediaPoster kind="movie" url={event.movie.metadata.posterUrl} className="!h-10 !w-7" />}
+				<MediaPoster kind={event.kind === 'movie' ? 'movie' : 'show'} url={poster} className="!h-10 !w-7" />
 				<div className="min-w-0">
 					<CalendarEventTitle event={event} />
 					<CalendarEventRelease event={event} />

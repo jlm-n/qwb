@@ -43,7 +43,7 @@ export function CopyTorrentMappings({ targets, sources, mapping, onMappingChange
 				isHeaderSticky={true}
 				isKeyboardNavigationDisabled={true}
 				classNames={{
-					wrapper: 'max-h-72 rounded-medium border border-divider p-0 shadow-none',
+					wrapper: 'qwb-table-surface max-h-72 border border-divider p-0 shadow-none',
 					table: 'table-fixed text-left text-small',
 					tbody: 'divide-y divide-divider',
 					td: 'px-3 py-2 align-top font-normal',
@@ -75,6 +75,8 @@ export function CopyTorrentMappings({ targets, sources, mapping, onMappingChange
 											defaultItems={sources}
 											disabledKeys={unavailableKeys}
 											itemHeight={48}
+											inputProps={{ classNames: { inputWrapper: 'qwb-glass-control' } }}
+											popoverProps={{ classNames: { content: 'qwb-glass-menu' } }}
 											onSelectionChange={(key) => {
 												if (key !== null) {
 													onMappingChange(target.index, Number(key))

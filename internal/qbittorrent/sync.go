@@ -6,6 +6,7 @@ import (
 	"maps"
 	"slices"
 	"sync"
+	"time"
 )
 
 // PollResult summarizes the state after one successful upstream poll.
@@ -21,8 +22,10 @@ type Syncer struct {
 	pollGate chan struct{}
 	nextRID  int64 // Protected by pollGate.
 
-	stateMu sync.RWMutex
-	state   Snapshot
+	stateMu      sync.RWMutex
+	state        Snapshot
+	lastSampleAt time.Time
+	connected    bool
 }
 
 func NewSyncer(client *Client) *Syncer {
@@ -49,6 +52,9 @@ func (syncer *Syncer) poll(ctx context.Context) (PollResult, MainData, error) {
 	data, err := syncer.client.MainData(ctx, syncer.nextRID)
 	if err != nil {
 		syncer.nextRID = 0
+		syncer.stateMu.Lock()
+		syncer.connected = false
+		syncer.stateMu.Unlock()
 		return PollResult{}, MainData{}, err
 	}
 	syncer.nextRID = data.RID
@@ -56,6 +62,8 @@ func (syncer *Syncer) poll(ctx context.Context) (PollResult, MainData, error) {
 	syncer.stateMu.Lock()
 	defer syncer.stateMu.Unlock()
 	applyMainData(&syncer.state, data)
+	syncer.lastSampleAt = time.Now().UTC()
+	syncer.connected = true
 	return PollResult{
 		RID:          syncer.state.RID,
 		FullUpdate:   data.FullUpdate,

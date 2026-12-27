@@ -1,21 +1,26 @@
 import { memo } from 'react'
 
-export const TorrentTimestampCell = memo(({ timestamp }: { timestamp: number }) => {
-	if (timestamp < 0) {
-		return null
+const shortDate = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+const dateTime = new Intl.DateTimeFormat(undefined, {
+	year: 'numeric',
+	month: 'numeric',
+	day: 'numeric',
+	hour: '2-digit',
+	minute: '2-digit',
+})
+
+export const TorrentTimestampCell = memo(function TorrentTimestampCell({
+	timestamp,
+	compact = false,
+}: { timestamp: number; compact?: boolean }) {
+	const date = new Date(timestamp * 1000)
+	if (timestamp <= 0 || !Number.isFinite(date.getTime())) {
+		return <span aria-label="Unknown date">—</span>
 	}
 
-	const date = new Date(timestamp * 1000).toLocaleDateString(navigator.language, {
-		year: 'numeric',
-		month: 'numeric',
-		day: 'numeric',
-		hour: '2-digit',
-		minute: '2-digit',
-	})
-
 	return (
-		<div className="flex flex-col">
-			<p className="text-bold text-small">{date}</p>
-		</div>
+		<time dateTime={date.toISOString()} title={compact ? dateTime.format(date) : undefined}>
+			{(compact ? shortDate : dateTime).format(date)}
+		</time>
 	)
 })

@@ -54,9 +54,9 @@ export function MediaMatchDialog({
 	}, [path, requested])
 
 	return (
-		<Modal isOpen={true} onClose={onClose} scrollBehavior="inside">
+		<Modal isOpen={true} onClose={onClose} scrollBehavior="inside" classNames={{ base: 'qwb-sheet' }}>
 			<ModalContent>
-				<ModalHeader>Choose a {provider} match</ModalHeader>
+				<ModalHeader className="qwb-sheet-header">Choose a {provider} match</ModalHeader>
 				<ModalBody>
 					<p className="break-all text-small text-default-600">
 						{title.observedFolders && title.observedFolders.length > 1

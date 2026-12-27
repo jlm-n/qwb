@@ -41,8 +41,19 @@ import {
 import { useLibraryTablePreference } from '@/hooks/useLibraryTablePreference'
 import type { LibraryFile } from '@/types/library-inventory'
 import type { MediaKind, MediaTitle, MediaTitleDetail, MediaTitlesResponse, ShowFilesystemRefreshResult } from '@/types/library-media'
-import { Button, ButtonGroup, Dropdown, DropdownItem, DropdownMenu, DropdownTrigger, type Selection, Spinner } from '@heroui/react'
 import {
+	Button,
+	ButtonGroup,
+	Dropdown,
+	DropdownItem,
+	DropdownMenu,
+	DropdownSection,
+	DropdownTrigger,
+	type Selection,
+	Spinner,
+} from '@heroui/react'
+import {
+	IconArrowLeft,
 	IconBroadcast,
 	IconCalendarTime,
 	IconChevronDown,
@@ -438,19 +449,22 @@ function MovieFiles({ detail, canSearch, onFilesChanged }: { detail: MediaTitleD
 	]
 	return (
 		<>
-			<MediaTable
-				tableId={`movie-${detail.title.key}-files`}
-				label="Movie files"
-				fillColumn="file"
-				compactCards={true}
-				columns={columns}
-				rows={detail.files}
-				rowKey={(file) => `${file.root}/${file.path}`}
-				searchLabel="Filter movie files"
-				searchFields={(file) => [file.path, file.association, ...file.torrents.map((torrent) => torrent.name)]}
-				initialSort={{ column: 'file', direction: 'ascending' }}
-				emptyContent="No local movie files found."
-			/>
+			<section className="qwb-detail-section" aria-labelledby="movie-files">
+				<h2 id="movie-files">Files</h2>
+				<MediaTable
+					tableId={`movie-${detail.title.key}-files`}
+					label="Movie files"
+					fillColumn="file"
+					compactCards={true}
+					columns={columns}
+					rows={detail.files}
+					rowKey={(file) => `${file.root}/${file.path}`}
+					searchLabel="Filter movie files"
+					searchFields={(file) => [file.path, file.association, ...file.torrents.map((torrent) => torrent.name)]}
+					initialSort={{ column: 'file', direction: 'ascending' }}
+					emptyContent="No local movie files found."
+				/>
+			</section>
 			{fileToDelete && (
 				<FolderDeleteDialog
 					target={{ kind: 'file', root: fileToDelete.root, path: fileToDelete.path }}
@@ -763,6 +777,30 @@ type TitleAction = {
 function TitleActionsMenu({ actions, menuLabel }: { actions: TitleAction[]; menuLabel: string }) {
 	const disabledKeys = actions.filter((action) => action.pending || action.disabled).map((action) => action.key)
 	const pending = actions.some((action) => action.pending)
+	const regular = actions.filter((action) => !action.danger)
+	const destructive = actions.filter((action) => action.danger)
+	const sections = [
+		{ key: 'regular', actions: regular, showDivider: destructive.length > 0 },
+		{ key: 'destructive', actions: destructive, showDivider: false },
+	].filter((section) => section.actions.length > 0)
+
+	function menuItem({ icon: Icon, ...action }: TitleAction) {
+		return (
+			<DropdownItem
+				key={action.key}
+				className="min-h-11"
+				color={action.danger ? 'danger' : 'default'}
+				description={action.pending ? 'In progress' : undefined}
+				startContent={<Icon aria-hidden={true} stroke={1.75} className="size-4 shrink-0 opacity-80" />}
+				href={action.href}
+				target={action.href ? '_blank' : undefined}
+				rel={action.href ? 'noreferrer' : undefined}
+				onPress={action.onPress}
+			>
+				{action.label}
+			</DropdownItem>
+		)
+	}
 
 	return (
 		<Dropdown placement="bottom-start" classNames={{ content: 'qwb-glass-menu' }}>
@@ -778,19 +816,10 @@ function TitleActionsMenu({ actions, menuLabel }: { actions: TitleAction[]; menu
 				</Button>
 			</DropdownTrigger>
 			<DropdownMenu aria-label={menuLabel} disabledKeys={disabledKeys}>
-				{actions.map(({ icon: Icon, ...action }) => (
-					<DropdownItem
-						key={action.key}
-						className="min-h-11"
-						color={action.danger ? 'danger' : 'default'}
-						startContent={<Icon aria-hidden={true} stroke={1.75} className="size-4 shrink-0 opacity-80" />}
-						href={action.href}
-						target={action.href ? '_blank' : undefined}
-						rel={action.href ? 'noreferrer' : undefined}
-						onPress={action.onPress}
-					>
-						{action.label}
-					</DropdownItem>
+				{sections.map(({ key, actions, showDivider }) => (
+					<DropdownSection key={key} showDivider={showDivider}>
+						{actions.map(menuItem)}
+					</DropdownSection>
 				))}
 			</DropdownMenu>
 		</Dropdown>
@@ -901,19 +930,21 @@ function MediaTitleActions(props: MediaTitleActionProps) {
 			<TitleActionsMenu actions={actions} menuLabel={`${kindLabel} actions`} />
 			{tvdbLanguage && (
 				<>
-					<TvdbLanguageSelect {...tvdbLanguage} disabled={metadata.pending} />
-					<Button
-						size="sm"
-						variant="flat"
-						className="max-sm:min-h-11"
-						aria-busy={metadata.pending}
-						isDisabled={tvdbLanguage.saving}
-						isLoading={metadata.pending}
-						startContent={!metadata.pending && <IconRefresh size={16} aria-hidden={true} />}
-						onPress={metadata.run}
-					>
-						Refresh metadata
-					</Button>
+					<div className="qwb-detail-secondary-actions">
+						<TvdbLanguageSelect {...tvdbLanguage} disabled={metadata.pending} />
+						<Button
+							size="sm"
+							variant="flat"
+							className="qwb-glass-control max-sm:min-h-11"
+							aria-busy={metadata.pending}
+							isDisabled={tvdbLanguage.saving}
+							isLoading={metadata.pending}
+							startContent={!metadata.pending && <IconRefresh size={16} aria-hidden={true} />}
+							onPress={metadata.run}
+						>
+							Refresh metadata
+						</Button>
+					</div>
 					<TvdbLanguageFeedback {...tvdbLanguage} />
 				</>
 			)}
@@ -944,7 +975,8 @@ function TitleOverview({
 			metadataRevision={metadataRevision}
 			folder={displayFolder(title)}
 			breadcrumb={
-				<Link className="text-small text-primary hover:underline" to={libraryPath[title.kind]}>
+				<Link className="inline-flex items-center gap-1.5 text-small text-primary hover:underline" to={libraryPath[title.kind]}>
+					<IconArrowLeft size={16} aria-hidden={true} />
 					Back to {libraryLabel[title.kind]}
 				</Link>
 			}
@@ -1063,7 +1095,7 @@ export function LibraryMediaTitlePage() {
 	)
 	const episodeId = new URLSearchParams(location.search).get('episode')
 	return (
-		<section className="flex w-full flex-col gap-3 p-3 sm:p-5" aria-label="Media title details">
+		<section className="qwb-detail-page" aria-label="Media title details">
 			<MediaError message={error} />
 			{loading && <Spinner aria-label="Loading title" className="self-center py-4" />}
 			{data && (

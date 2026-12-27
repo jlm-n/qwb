@@ -82,9 +82,9 @@ function MediaInfoDialog({
 	}
 
 	return (
-		<Modal isOpen={true} onClose={onClose} size="4xl" scrollBehavior="inside">
+		<Modal isOpen={true} onClose={onClose} size="4xl" scrollBehavior="inside" classNames={{ base: 'qwb-sheet' }}>
 			<ModalContent>
-				<ModalHeader className="flex flex-col gap-1">
+				<ModalHeader className="qwb-sheet-header flex flex-col gap-1">
 					<span>MediaInfo</span>
 					<span className="break-all text-small font-normal text-default-600">{result?.name ?? fileName}</span>
 				</ModalHeader>

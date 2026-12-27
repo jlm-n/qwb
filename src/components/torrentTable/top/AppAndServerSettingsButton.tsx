@@ -30,10 +30,10 @@ export const AppAndServerSettingsButton = memo(
 					onClose={close}
 					size="2xl"
 					radius="lg"
-					classNames={{ base: 'md:m-3 sm:rounded-none md:rounded-lg' }}
+					classNames={{ base: 'qwb-sheet md:m-3 sm:rounded-none md:rounded-lg' }}
 				>
 					<DrawerContent>
-						<DrawerHeader>
+						<DrawerHeader className="qwb-sheet-header">
 							<Tabs size="lg" selectedKey={currentTab} onSelectionChange={setCurrentTab}>
 								<Tab title="App Settings" key="appSettings" />
 								{!appSettingsOnly && <Tab title="QBittorrent Settings" key="qbittorrentSettings" />}

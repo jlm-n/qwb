@@ -13,6 +13,8 @@ const seventhTorrentRow = /Torrent 07/
 const twelfthTorrentRow = /Torrent 12/
 const eightHundredthTorrentRow = /Torrent 800/
 const fixtureReleaseRow = /Fixture Release/
+const recentSeasonPackRow = /Recent season pack/
+const olderReleaseRow = /Older release/
 
 afterEach(() => {
 	cleanup()
@@ -300,6 +302,54 @@ function renderTorrentPage(url: string, pageSize?: string, withSettings = false)
 		</MemoryRouter>
 	)
 }
+
+it('shows compact phone rows and sorts and selects them through the mobile controls', async () => {
+	vi.stubGlobal('matchMedia', (query: string) => ({
+		matches: query === '(max-width: 639px)',
+		addEventListener: vi.fn(),
+		removeEventListener: vi.fn(),
+	}))
+	const added = Date.UTC(2026, 8, 24, 12) / 1000
+	vi.stubGlobal(
+		'fetch',
+		vi.fn(async () =>
+			Response.json({
+				rid: 1,
+				full_update: true,
+				torrents: {
+					recent: {
+						...torrent('Recent season pack', added + 86400),
+						progress: 0.75,
+						state: 'downloading',
+						tracker: 'https://aither.cc/announce',
+					},
+					older: { ...torrent('Older release', added), progress: 0.27, state: 'stoppedDL' },
+				},
+			})
+		)
+	)
+	renderTorrentPage('/', '5')
+	const table = within(screen.getByRole('grid', { name: 'Torrent list' }))
+	const recent = await table.findByRole('row', { name: recentSeasonPackRow })
+	const older = table.getByRole('row', { name: olderReleaseRow })
+	expect(renderedRowHeight(recent)).toBe('80px')
+	expect(within(recent).getByRole('progressbar', { name: 'Download progress' }).getAttribute('value')).toBe('75')
+	expect(within(recent).getByText('75%')).toBeTruthy()
+	expect(within(recent).getByText('ATH')).toBeTruthy()
+	expect(within(recent).getByText('Downloading · 4.1 kB')).toBeTruthy()
+	expect(recent.querySelector('time')?.dateTime).toBe('2026-09-25T12:00:00.000Z')
+
+	fireEvent.keyDown(screen.getByRole('button', { name: 'Sort torrents, Newest added' }), { key: 'ArrowDown' })
+	fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Least complete' }))
+	await waitFor(() => {
+		expect(table.getAllByRole('row', { selected: false }).map((row) => row.dataset.torrentHash)).toEqual(['older', 'recent'])
+		expect(localStorage.getItem('torrentSort')).toBe(JSON.stringify({ column: 'progress', direction: 'ascending' }))
+	})
+	fireEvent.click(screen.getByRole('button', { name: 'Select' }))
+	press(older)
+	press(recent)
+	expect(table.getAllByRole('row', { selected: true })).toEqual([older, recent])
+})
 
 function pagedSnapshot(length = 12) {
 	return Response.json({

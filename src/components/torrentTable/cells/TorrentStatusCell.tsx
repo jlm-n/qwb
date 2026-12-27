@@ -6,6 +6,7 @@ import { memo } from 'react'
 
 interface TorrentStatusCellProps {
 	state: QBittorrentTorrentState
+	hasVisibleLabel?: boolean
 	hasTrackerWarning?: boolean
 	hasTrackerError?: boolean
 	hasOtherAnnounceError?: boolean
@@ -13,13 +14,14 @@ interface TorrentStatusCellProps {
 
 export const TorrentStatusCell = memo(function TorrentStatusCell({
 	state,
+	hasVisibleLabel,
 	hasTrackerWarning,
 	hasTrackerError,
 	hasOtherAnnounceError,
 }: TorrentStatusCellProps) {
 	const hasError = hasTrackerError || hasOtherAnnounceError
 	const label = [
-		state,
+		!hasVisibleLabel && state,
 		hasTrackerError && 'Tracker error',
 		hasOtherAnnounceError && 'Announce error',
 		hasTrackerWarning && 'Tracker warning',
@@ -28,8 +30,8 @@ export const TorrentStatusCell = memo(function TorrentStatusCell({
 		.join(' · ')
 
 	return (
-		<div className="flex justify-center" title={label}>
-			<span className="sr-only">{label}</span>
+		<div className="flex justify-center" title={label || undefined}>
+			{label && <span className="sr-only">{label}</span>}
 			<div aria-hidden="true" className="relative flex">
 				{hasError || hasTrackerWarning ? (
 					<Badge color={hasError ? 'danger' : 'warning'} content="" size="sm">

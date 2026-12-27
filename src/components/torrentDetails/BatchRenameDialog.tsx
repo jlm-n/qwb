@@ -97,7 +97,7 @@ function RenamePreview({ changes, emptyMessage }: { changes: readonly FileRename
 			isHeaderSticky={true}
 			isKeyboardNavigationDisabled={true}
 			classNames={{
-				wrapper: 'max-h-64 rounded-medium border border-divider p-0 shadow-none',
+				wrapper: 'qwb-table-surface max-h-64 border border-divider p-0 shadow-none',
 				table: 'table-fixed text-left text-small',
 				tbody: 'divide-y divide-divider',
 				td: 'break-all px-3 py-2 align-top',
@@ -162,6 +162,7 @@ function CopyTorrentPanel({
 					size="sm"
 					variant="bordered"
 					className="sm:w-44"
+					classNames={{ trigger: 'qwb-glass-control', popoverContent: 'qwb-glass-menu' }}
 					disallowEmptySelection={true}
 					selectedKeys={[copy.method]}
 					onChange={(event) => copy.selectMethod(event.target.value as TorrentFileMatchMethod)}
@@ -287,6 +288,7 @@ export function BatchRenameDialog({ torrentHash, torrents, files, indexes, reloa
 			isDismissable={!busy}
 			isKeyboardDismissDisabled={busy}
 			hideCloseButton={busy}
+			classNames={{ base: 'qwb-sheet', header: 'qwb-sheet-header' }}
 		>
 			<ModalContent>
 				<ModalHeader>Batch rename files</ModalHeader>
@@ -302,7 +304,7 @@ export function BatchRenameDialog({ torrentHash, torrents, files, indexes, reloa
 							setMode(key as RenameMode)
 						}}
 						isDisabled={busy || finished}
-						classNames={{ panel: 'px-0 pb-0' }}
+						classNames={{ tabList: 'qwb-control-group max-w-full overflow-x-auto', cursor: 'hidden', panel: 'px-0 pb-0' }}
 					>
 						<Tab key="regex" title="Regex replace">
 							<div className="grid gap-3 sm:grid-cols-2">
@@ -311,7 +313,7 @@ export function BatchRenameDialog({ torrentHash, torrents, files, indexes, reloa
 									value={pattern}
 									onValueChange={setPattern}
 									isDisabled={busy || finished}
-									classNames={{ input: 'font-mono' }}
+									classNames={{ input: 'font-mono', inputWrapper: 'qwb-glass-control' }}
 									description="Use /pattern/gi to replace every match and ignore case."
 								/>
 								<Input
@@ -319,7 +321,7 @@ export function BatchRenameDialog({ torrentHash, torrents, files, indexes, reloa
 									value={replacement}
 									onValueChange={setReplacement}
 									isDisabled={busy || finished}
-									classNames={{ input: 'font-mono' }}
+									classNames={{ input: 'font-mono', inputWrapper: 'qwb-glass-control' }}
 									description={'Use $1 or $<name> to insert captured text.'}
 								/>
 							</div>
@@ -334,11 +336,11 @@ export function BatchRenameDialog({ torrentHash, torrents, files, indexes, reloa
 					{state && <RenameFeedback state={state} />}
 				</ModalBody>
 				<ModalFooter>
-					<Button variant="flat" isDisabled={busy} onPress={close}>
+					<Button variant="flat" className="qwb-glass-control" isDisabled={busy} onPress={close}>
 						Close
 					</Button>
 					{!finished && (
-						<Button color="primary" isDisabled={busy || plan.steps.length === 0} isLoading={busy} onPress={apply}>
+						<Button color="primary" radius="full" isDisabled={busy || plan.steps.length === 0} isLoading={busy} onPress={apply}>
 							{confirmLabel}
 						</Button>
 					)}

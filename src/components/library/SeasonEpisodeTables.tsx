@@ -2,11 +2,13 @@ import { useLibraryMediaAction } from '@/api/libraryMedia'
 import { SearchInput } from '@/components/layout/SearchInput'
 import { useLibraryTablePreference } from '@/hooks/useLibraryTablePreference'
 import { indexedFileSize } from '@/lib/libraryFileSize'
+import { episodeOverviewPath } from '@/lib/mediaLinks'
 import type { MediaEpisode, MediaTitleDetail } from '@/types/library-media'
 import { Accordion, AccordionItem, Alert, Button, type Selection } from '@heroui/react'
 import { IconRefresh } from '@tabler/icons-react'
 import prettyBytes from 'pretty-bytes'
 import { type ReactNode, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { EpisodeFilesDrawer } from './EpisodeFilesDrawer.tsx'
 import { folderLocation } from './FolderDeleteDialog.tsx'
 import { MediaFileTags } from './MediaFileTags.tsx'
@@ -44,7 +46,11 @@ export type EpisodeLink = { id: string; navigationKey: string }
 
 function EpisodeFileList({ id, episode }: { id: string; episode: MediaEpisode }) {
 	return (
-		<ul id={id} aria-label={`Files for ${episodeCode(episode)}`} className="min-w-0 divide-y divide-divider px-3 text-small lg:ps-10">
+		<ul
+			id={id}
+			aria-label={`Files for ${episodeCode(episode)}`}
+			className="qwb-episode-files min-w-0 divide-y divide-divider px-3 text-small lg:ps-10"
+		>
 			{episode.files.map((file) => (
 				<li key={folderLocation(file)} className="flex min-w-0 items-start gap-3 py-2">
 					<div className="min-w-0 flex-1">
@@ -103,7 +109,15 @@ function showEpisodeColumns(
 			...nameColumn,
 			compact: { span: 'full' },
 			cell: (episode) => {
-				const label = nameColumn.cell(episode)
+				const label = (
+					<Link
+						className="qwb-episode-link min-w-0"
+						aria-label={`${episodeCode(episode)} ${episode.title}`}
+						to={episodeOverviewPath(show.key, episode.id)}
+					>
+						{nameColumn.cell(episode)}
+					</Link>
+				)
 				const expanded = files.expanded.has(episode.id)
 				return (
 					<div className="flex min-w-0 items-center gap-1">
@@ -165,6 +179,7 @@ function SeasonMetadataRefresh({
 			<Button
 				size="sm"
 				variant="flat"
+				className="qwb-glass-control"
 				aria-label={`Refresh metadata for ${label}`}
 				aria-busy={refresh.pending}
 				isDisabled={disabled}
@@ -273,11 +288,12 @@ export function SeasonEpisodeTables({
 
 	function seasonActions(season: number, label: string) {
 		return (
-			<div className="flex flex-wrap items-center gap-2">
+			<div className="qwb-season-actions">
 				{mediaInfo && (
 					<Button
 						size="sm"
 						variant="flat"
+						className="qwb-glass-control"
 						aria-label={`Scan MediaInfo for ${label}`}
 						isDisabled={mediaInfo.pending}
 						onPress={() => mediaInfo.start({ showKey, season }, `${title} · ${label}`)}
@@ -285,7 +301,13 @@ export function SeasonEpisodeTables({
 						Scan MediaInfo
 					</Button>
 				)}
-				{searchEnabled && <TrackerSearchButton target={{ kind: 'season', showKey, season }} label={`${title} ${label}`} />}
+				{searchEnabled && (
+					<TrackerSearchButton
+						target={{ kind: 'season', showKey, season }}
+						label={`${title} ${label}`}
+						className="qwb-glass-control"
+					/>
+				)}
 				{metadataRefresh && <SeasonMetadataRefresh showKey={showKey} season={season} label={label} {...metadataRefresh} />}
 			</div>
 		)
@@ -323,7 +345,7 @@ export function SeasonEpisodeTables({
 
 	return (
 		<section aria-label="Episodes" className="flex min-w-0 flex-col gap-5 [&_tr:has([data-linked-episode])]:bg-primary/10">
-			<div className="flex flex-wrap items-center justify-between gap-2">
+			<div className="qwb-episode-filterbar">
 				<SearchInput label="Filter episodes" value={search} error={error} onChange={setSearch} />
 				<MediaAvailabilityFilter value={availability} onChange={setAvailability} />
 			</div>
@@ -331,8 +353,8 @@ export function SeasonEpisodeTables({
 			{regularSeasons.map(([number, episodes]) => {
 				const label = `Season ${number}`
 				return (
-					<section className="flex min-w-0 flex-col gap-2" key={number}>
-						<div className="flex flex-wrap items-center justify-between gap-2">
+					<section className="qwb-detail-section" key={number}>
+						<div className="qwb-season-heading">
 							<div className="flex items-baseline gap-3">
 								<h2 className="text-lg font-semibold">{label}</h2>
 								<SeasonFileSize episodes={episodes} />

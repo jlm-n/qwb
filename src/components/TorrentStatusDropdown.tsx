@@ -85,7 +85,7 @@ export const TorrentStatusDropdown = memo(
 		statusFilter: Selection
 		setStatusFilter: (statusFilter: Selection) => void
 	}) => (
-		<Dropdown>
+		<Dropdown classNames={{ content: 'qwb-glass-menu' }}>
 			<DropdownTrigger>
 				<Button endContent={<IconCaretDownFilled width={16} />}>Status</Button>
 			</DropdownTrigger>

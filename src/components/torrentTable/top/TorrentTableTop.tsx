@@ -5,6 +5,7 @@ import type { TorrentStatusCounts } from '@/components/torrentTable/torrentStatu
 import type { TrackerAlertCounts, TrackerAlertFilter } from '@/components/torrentTable/trackerAlerts'
 import type { QBittorrentTorrent } from '@/types/QBittorrentTorrent'
 import { ButtonGroup, type Selection } from '@heroui/react'
+import type { ReactNode } from 'react'
 import { CategoriesDropdown } from './CategoriesDropdown.tsx'
 import { ShowBottomPanelButton } from './ShowBottomPanelButton.tsx'
 import { TagsDropdown } from './TagsDropdown.tsx'
@@ -39,6 +40,7 @@ export function TorrentTableTop({
 	categories,
 	tags,
 	torrents,
+	mobileControls,
 }: {
 	autoRefreshEnabled: boolean
 	isRefreshing: boolean
@@ -65,6 +67,7 @@ export function TorrentTableTop({
 	categories: Record<string, { total: number }>
 	tags: Record<string, { total: number }>
 	torrents: Map<string, QBittorrentTorrent>
+	mobileControls?: ReactNode
 }) {
 	return (
 		<div className="flex min-w-0 shrink-0 flex-wrap items-center gap-2 p-3">
@@ -73,7 +76,7 @@ export function TorrentTableTop({
 			</div>
 			<div className="flex min-w-0 max-w-full items-start gap-2">
 				<TorrentContextMenu torrentHashes={selectedTorrentHashes} torrents={torrents} tags={Object.keys(tags)} />
-				<ButtonGroup className="min-w-0 flex-wrap gap-y-1.5 max-sm:gap-1.5 max-sm:[&>button]:rounded-medium">
+				<ButtonGroup className="qwb-control-group min-w-0 flex-wrap gap-y-1.5 max-sm:gap-1.5">
 					<TorrentStatusDropdown counts={statusCounts} statusFilter={statusFilter} setStatusFilter={onStatusFilterChange} />
 					<TrackersDropdown trackers={trackers} trackerFilter={trackerFilter} onTrackerFilterChange={onTrackerFilterChange} />
 					<TrackerAlertsDropdown
@@ -90,7 +93,8 @@ export function TorrentTableTop({
 				</ButtonGroup>
 			</div>
 			<div className="ml-auto flex max-w-full flex-wrap items-center gap-2">
-				<ButtonGroup>
+				{mobileControls}
+				<ButtonGroup className="qwb-control-group">
 					<ShowBottomPanelButton showBottomPanel={showBottomPanel} onShowBottomPanelChange={onShowBottomPanelChange} />
 					<TorrentRefreshButtons
 						isRefreshing={isRefreshing}

@@ -23,7 +23,7 @@ export function TrackerAlertsDropdown({
 	const label = `Tracker alerts: ${errors}, ${warnings}`
 
 	return (
-		<Dropdown>
+		<Dropdown classNames={{ content: 'qwb-glass-menu' }}>
 			<DropdownTrigger>
 				<Button
 					aria-label={label}

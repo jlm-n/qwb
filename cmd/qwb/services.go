@@ -169,6 +169,7 @@ func openNative(ctx context.Context, cfg config.Config, sample bool) (*nativeSer
 		}
 		s.live = client.Live(ctx, options)
 		s.options.Torrents = s.live.Handler()
+		s.options.Activity = s.live.ActivityHandler()
 	}
 	if s.library != nil {
 		var source library.TrackerSource

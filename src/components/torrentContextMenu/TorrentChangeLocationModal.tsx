@@ -38,7 +38,12 @@ export const TorrentChangeLocationModal = memo(
 		}, [currentName, torrentHashes, getTorrentFiles])
 
 		return (
-			<Modal isOpen={isOpen} onOpenChange={(isOpen) => !isOpen && onClose()}>
+			<Modal
+				isOpen={isOpen}
+				onOpenChange={(isOpen) => !isOpen && onClose()}
+				scrollBehavior="inside"
+				classNames={{ base: 'qwb-sheet', header: 'qwb-sheet-header' }}
+			>
 				<ModalContent>
 					{(onClose) => (
 						<>
@@ -50,6 +55,7 @@ export const TorrentChangeLocationModal = memo(
 									isRequired={true}
 									label="New location"
 									value={location}
+									classNames={{ inputWrapper: 'qwb-glass-control' }}
 									endContent={
 										<Button
 											isLoading={getTorrentFilesLoading}
@@ -68,11 +74,12 @@ export const TorrentChangeLocationModal = memo(
 								/>
 							</ModalBody>
 							<ModalFooter>
-								<Button color="danger" variant="light" onPress={onClose}>
+								<Button variant="flat" className="qwb-glass-control" onPress={onClose}>
 									Close
 								</Button>
 								<Button
 									color="primary"
+									radius="full"
 									isDisabled={!location || location === currentLocation}
 									isLoading={isChangeLocationLoading}
 									onPress={async () => {

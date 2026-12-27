@@ -20,13 +20,21 @@ export function LibraryPresentationSwitch({
 	onChange,
 }: { value: LibraryPresentation; onChange: (value: LibraryPresentation) => void }) {
 	return (
-		<ButtonGroup aria-label="Presentation" size="sm" variant="flat">
-			<Button aria-pressed={value === 'table'} color={value === 'table' ? 'primary' : 'default'} onPress={() => onChange('table')}>
+		<ButtonGroup aria-label="Presentation" size="sm" variant="light" className="qwb-glass-control">
+			<Button
+				aria-pressed={value === 'table'}
+				className="max-sm:min-h-11"
+				color={value === 'table' ? 'primary' : 'default'}
+				variant={value === 'table' ? 'flat' : 'light'}
+				onPress={() => onChange('table')}
+			>
 				Table
 			</Button>
 			<Button
 				aria-pressed={value === 'posters'}
+				className="max-sm:min-h-11"
 				color={value === 'posters' ? 'primary' : 'default'}
+				variant={value === 'posters' ? 'flat' : 'light'}
 				onPress={() => onChange('posters')}
 			>
 				Posters
@@ -66,7 +74,7 @@ export function LibraryPosterCard({
 		'block text-foreground hover:text-primary focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-primary'
 
 	return (
-		<Card as="article" radius="lg" shadow="none" className="h-full min-w-0 overflow-hidden border border-divider bg-content1">
+		<Card as="article" shadow="none" className="qwb-content-card h-full min-w-0 overflow-hidden">
 			{to ? (
 				<Link to={to} className={linkClass}>
 					{heading}

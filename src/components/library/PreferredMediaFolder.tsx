@@ -310,9 +310,10 @@ export function PreferredMediaFolder({
 			hideCloseButton={true}
 			scrollBehavior="inside"
 			size={shouldRelocate ? '3xl' : 'md'}
+			classNames={{ base: 'qwb-sheet' }}
 		>
 			<ModalContent>
-				<ModalHeader>Download folder</ModalHeader>
+				<ModalHeader className="qwb-sheet-header">Download folder</ModalHeader>
 				<ModalBody className="text-small">
 					<Form id={formId} className="items-stretch gap-3" onSubmit={submit}>
 						<SavePathInput

@@ -138,13 +138,13 @@ export const TorrentAddModal = memo(({ isOpen, onOpenChange }: Pick<ModalProps, 
 			onOpenChange={onOpenChange}
 			isDismissable={!confirmation.pending}
 			isKeyboardDismissDisabled={confirmation.pending}
-			classNames={{ base: 'md:m-3 sm:rounded-none md:rounded-lg' }}
+			classNames={{ base: 'qwb-sheet md:m-3 sm:rounded-none md:rounded-lg' }}
 		>
 			<DrawerContent>
 				{(onClose) => (
 					<>
 						<Form onSubmit={handleSubmit} className="h-full">
-							<DrawerHeader className="flex flex-col gap-1">Add a new torrent</DrawerHeader>
+							<DrawerHeader className="qwb-sheet-header flex flex-col gap-1">Add a new torrent</DrawerHeader>
 							<DrawerBody className="w-full">
 								<div className={reviewed ? 'hidden' : 'contents'}>
 									<Tabs selectedKey={tab} onSelectionChange={(key) => setTab(String(key))}>

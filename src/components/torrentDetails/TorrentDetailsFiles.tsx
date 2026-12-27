@@ -17,7 +17,6 @@ import {
 	Breadcrumbs,
 	Button,
 	Input,
-	Link,
 	Popover,
 	PopoverContent,
 	PopoverTrigger,
@@ -66,16 +65,17 @@ const TorrentPriorityCell = memo(
 		return (
 			<Popover>
 				<PopoverTrigger>
-					<Link className="cursor-pointer" color="foreground" size="sm">
+					<Button size="sm" variant="light" className="h-7 min-w-0 px-1 text-small font-normal text-foreground">
 						{PRIORITY_TO_STRING[priority] ?? priority}
-					</Link>
+					</Button>
 				</PopoverTrigger>
-				<PopoverContent className="p-3 w-full flex flex-row gap-3 items-center">
+				<PopoverContent className="qwb-glass-menu flex w-full max-w-[calc(100vw-1.5rem)] flex-row items-center gap-3 p-3">
 					<Select
 						className="w-40"
 						label="New priority"
 						size="sm"
 						variant="bordered"
+						classNames={{ trigger: 'qwb-glass-control', popoverContent: 'qwb-glass-menu' }}
 						selectedKeys={selectedKeys}
 						onSelectionChange={setSelectedKeys}
 					>
@@ -87,7 +87,7 @@ const TorrentPriorityCell = memo(
 						title="Save new priority"
 						isDisabled={!torrentHash}
 						isIconOnly={true}
-						radius="sm"
+						className="qwb-glass-control shrink-0"
 						isLoading={isLoading}
 						onPress={onPressCallback}
 					>
@@ -272,6 +272,7 @@ function TorrentFileList({
 					<Button
 						size="sm"
 						variant="flat"
+						className="qwb-glass-control"
 						isDisabled={targetFiles.length === 0 || renameFileLoading || renameFolderLoading}
 						onPress={() =>
 							setBatch({
@@ -364,12 +365,13 @@ function TorrentFileList({
 			>
 				{/* HeroUI expects a first child for the trigger, and triggerRef points to the clicked file name. */}
 				<span hidden={true} />
-				<PopoverContent className="p-3 w-full flex flex-row gap-3 items-center">
+				<PopoverContent className="qwb-glass-menu flex w-full max-w-[calc(100vw-1.5rem)] flex-row items-center gap-3 p-3">
 					<Input
 						ref={(node) => setInputElement(node)}
 						label="New name"
 						size="sm"
 						variant="bordered"
+						classNames={{ inputWrapper: 'qwb-glass-control' }}
 						value={newName}
 						endContent={
 							<Button
@@ -390,7 +392,7 @@ function TorrentFileList({
 						isLoading={renameFolderLoading || renameFileLoading}
 						title="Save changes"
 						isIconOnly={true}
-						radius="sm"
+						className="qwb-glass-control shrink-0"
 						onPress={onSaveButtonPressed}
 					>
 						<IconDeviceFloppy />

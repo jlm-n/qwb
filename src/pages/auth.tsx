@@ -13,7 +13,7 @@ const passkeyIcon = <IconFingerprint size={18} aria-hidden={true} />
 function AuthCard({ title, children }: { title: string; children: ReactNode }) {
 	return (
 		<main className="grid min-h-0 flex-1 place-items-center overflow-auto p-4 sm:p-8">
-			<section className="flex w-full max-w-sm flex-col gap-5 rounded-large border border-divider bg-content1 p-6 sm:p-8">
+			<section className="qwb-content-card flex w-full max-w-sm flex-col gap-5 p-6 sm:p-8">
 				<div className="flex items-center gap-3">
 					<Image
 						alt=""
@@ -25,7 +25,7 @@ function AuthCard({ title, children }: { title: string; children: ReactNode }) {
 						disableAnimation={true}
 						disableSkeleton={true}
 					/>
-					<h1 className="text-xl font-semibold">{title}</h1>
+					<h1 className="qwb-page-title text-xl font-semibold">{title}</h1>
 				</div>
 				{children}
 			</section>
@@ -337,7 +337,7 @@ export function AccountPage() {
 	return (
 		<section className="mx-auto flex w-full max-w-2xl flex-col gap-4 p-4 sm:p-6">
 			<div>
-				<h1 className="text-xl font-semibold">Account</h1>
+				<h1 className="qwb-page-title text-xl font-semibold">Account</h1>
 				<p className="text-small text-default-600">{session.user.username ?? session.user.name}</p>
 			</div>
 			{session.user.localDevelopment ? (

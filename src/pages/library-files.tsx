@@ -44,7 +44,7 @@ import {
 	type Selection,
 	type SortDescriptor,
 } from '@heroui/react'
-import { IconChevronDown, IconFileInfo, IconTrash, IconX } from '@tabler/icons-react'
+import { IconChevronDown, IconFileInfo, IconFolder, IconFolderOpen, IconTrash, IconX } from '@tabler/icons-react'
 import prettyBytes from 'pretty-bytes'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useDebounce } from 'use-debounce'
@@ -111,9 +111,11 @@ function FolderName({
 }) {
 	const name = folder.path.slice(folder.path.lastIndexOf('/') + 1) || `Root files (${FOLDERS[folder.root]})`
 	const location = folderLocation(folder)
+	const FolderIcon = expanded ? IconFolderOpen : IconFolder
 	return (
 		<div className="flex w-0 min-w-full items-start gap-1" style={{ paddingInlineStart: depth * folderTreeIndent }}>
 			<TableDisclosureButton expanded={expanded} label={`${expanded ? 'Collapse' : 'Expand'} ${location}`} onToggle={onToggle} />
+			<FolderIcon size={16} className="mt-0.5 shrink-0 text-default-500" aria-hidden={true} />
 			<div className="min-w-0 flex-1">
 				<div className="font-medium [overflow-wrap:anywhere]">{name}</div>
 				{folder.stale && <span className="text-tiny text-warning-700">Includes stale file records</span>}
@@ -341,7 +343,7 @@ function ScanProgress({ scanning, status }: { scanning: boolean; status?: Librar
 	const counts = libraryScanCounts(progress)
 	const detail = libraryScanDetail(progress, counts)
 	return (
-		<div className="rounded-medium border border-divider bg-content1 p-3">
+		<div className="qwb-content-card p-3">
 			<div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-small">
 				<span className="font-medium" aria-live="polite">
 					{label}
@@ -433,6 +435,7 @@ function FolderFilter<Value extends string>({
 			variant="flat"
 			color={value === 'all' ? 'default' : 'primary'}
 			className="min-w-0 sm:w-40"
+			classNames={{ trigger: 'qwb-glass-control max-sm:min-h-11', popoverContent: 'qwb-glass-menu' }}
 			selectedKeys={[value]}
 			disallowEmptySelection={true}
 			onChange={({ target }) => {
@@ -486,7 +489,7 @@ function FileInventoryFilters({
 					<Button
 						size="sm"
 						variant="light"
-						className="justify-self-start"
+						className="justify-self-start max-sm:min-h-11"
 						onPress={() => {
 							onAssociationChange('all')
 							onRootChange('all')
@@ -556,11 +559,12 @@ function FileBatchActions({
 
 	return (
 		<div className="flex w-full flex-wrap items-center gap-2">
-			<Dropdown placement="bottom-start">
+			<Dropdown placement="bottom-start" classNames={{ content: 'qwb-glass-menu' }}>
 				<DropdownTrigger>
 					<Button
 						size="sm"
 						variant="flat"
+						className="qwb-glass-control max-sm:min-h-11"
 						isDisabled={selectedRows.size === 0}
 						endContent={<IconChevronDown aria-hidden={true} size={16} />}
 					>

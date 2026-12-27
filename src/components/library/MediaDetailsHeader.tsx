@@ -2,7 +2,7 @@ import { useLibraryMedia } from '@/api/libraryMedia'
 import { TrackerChip } from '@/components/trackerChips/TrackerChip'
 import { indexedFileSize } from '@/lib/libraryFileSize'
 import type { MediaTitleDetail, MediaTrackerLink, TvShowHeader } from '@/types/library-media'
-import { Link } from '@heroui/react'
+import { Chip, Link } from '@heroui/react'
 import prettyBytes from 'pretty-bytes'
 import type { ReactNode } from 'react'
 import { MediaArtworkHeader } from './MediaArtworkHeader.tsx'
@@ -10,6 +10,7 @@ import { MediaPoster } from './MediaPoster.tsx'
 import { LocalFileStatus, MediaTorrentStatusChip } from './mediaStatus.tsx'
 
 const HEADER_POLL_MS = 15 * 60 * 1000
+const airingLabels = { continuing: 'Running', ended: 'Completed', upcoming: 'Upcoming', unknown: null } as const
 
 function showYears(year: number | null, header: TvShowHeader | undefined) {
 	const startYear = header?.startYear ?? year
@@ -21,6 +22,27 @@ function showYears(year: number | null, header: TvShowHeader | undefined) {
 		return `${startYear}–${endYear}`
 	}
 	return header?.status === 'continuing' ? `${startYear}–Present` : String(startYear)
+}
+
+function MediaTrackerLinks({ title, links }: { title: string; links: MediaTrackerLink[] }) {
+	if (links.length === 0) {
+		return null
+	}
+	return (
+		<nav aria-label="Tracker links" className="flex min-w-0 flex-wrap items-center gap-1">
+			{links.map(({ tracker, url }) => (
+				<Link
+					key={tracker}
+					href={url}
+					isExternal={true}
+					aria-label={`View ${title} on ${tracker}`}
+					className="rounded-full hover:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+				>
+					<TrackerChip tracker={tracker} />
+				</Link>
+			))}
+		</nav>
+	)
 }
 
 export function MediaDetailsHeader({
@@ -42,59 +64,81 @@ export function MediaDetailsHeader({
 	const poster = title.metadata?.posterUrl ?? data?.posterUrl
 	const years = isShow ? showYears(title.year, data) : title.year?.toString()
 	const trackerLinks = title.trackerLinks ?? discoveredTrackerLinks ?? []
+	const showStatus = data?.status ?? title.showStatus ?? 'unknown'
+	const airing = isShow ? airingLabels[showStatus] : null
 
 	return (
-		<MediaArtworkHeader
-			poster={poster}
-			className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 p-3 sm:grid-cols-[auto_max-content_minmax(0,1fr)] sm:grid-rows-[auto_auto_auto_1fr] sm:gap-x-5 sm:gap-y-0 sm:p-5"
-		>
-			<div className="sm:col-start-1 sm:row-start-1 sm:row-span-4">
-				<MediaPoster kind={title.kind} size="large" url={poster} alt={`${title.title} poster`} className="max-sm:w-[4.5rem]" />
-			</div>
-			<div className="min-w-0 self-center sm:contents">
-				<div className="min-w-0 sm:col-span-2 sm:col-start-2 sm:row-start-1">
-					{breadcrumb}
-					<h1 className="mt-1 text-xl font-semibold leading-tight text-foreground [overflow-wrap:anywhere] sm:text-3xl">
-						{title.title}
-					</h1>
-				</div>
-				<div className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-small tabular-nums sm:contents">
-					<div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 sm:col-span-2 sm:col-start-2 sm:row-start-2 sm:mt-1">
-						{years && <p className="text-default-600">{years}</p>}
-						<div className="flex min-w-0 flex-wrap gap-1">
-							<LocalFileStatus status={title.localStatus} stale={title.localEvidenceStale} />
-							<MediaTorrentStatusChip status={title.torrentStatus} stale={title.torrentEvidenceStale} />
-						</div>
-						{trackerLinks.length > 0 && (
-							<nav aria-label="Tracker links" className="flex min-w-0 flex-wrap items-center gap-1">
-								{trackerLinks.map(({ tracker, url }) => (
-									<Link
-										key={tracker}
-										href={url}
-										isExternal={true}
-										aria-label={`View ${title.title} on ${tracker}`}
-										className="rounded-full hover:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-									>
-										<TrackerChip tracker={tracker} />
-									</Link>
-								))}
-							</nav>
-						)}
+		<MediaDetailHero
+			artwork={poster}
+			poster={<MediaPoster kind={title.kind} size="large" url={poster} alt={`${title.title} poster`} />}
+			breadcrumb={breadcrumb}
+			title={title.title}
+			summary={
+				<>
+					{years && <span className="text-default-600">{years}</span>}
+					{airing && (
+						<Chip size="sm" variant="flat" color={showStatus === 'continuing' ? 'success' : 'default'}>
+							{airing}
+							{!data && title.showStatusStale ? ' (last known)' : ''}
+						</Chip>
+					)}
+					<LocalFileStatus status={title.localStatus} stale={title.localEvidenceStale} />
+					<MediaTorrentStatusChip status={title.torrentStatus} stale={title.torrentEvidenceStale} />
+					<MediaTrackerLinks title={title.title} links={trackerLinks} />
+				</>
+			}
+			facts={
+				<>
+					<div>
+						<dt>Total file size</dt>
+						<dd>{prettyBytes(indexedFileSize(files))}</dd>
 					</div>
-					<dl className="sm:col-start-2 sm:row-start-3 sm:mt-3">
-						<dt className="text-default-600 max-sm:sr-only">Total file size</dt>
-						<dd className="font-medium">{prettyBytes(indexedFileSize(files))}</dd>
-					</dl>
-				</div>
+					<div className="qwb-detail-folder">
+						<dt>Folder</dt>
+						<dd>{folder}</dd>
+					</div>
+				</>
+			}
+			actionLabel={isShow ? 'TV show actions' : 'Movie actions'}
+			actions={actions}
+		/>
+	)
+}
+
+export function MediaDetailHero({
+	artwork,
+	poster,
+	breadcrumb,
+	title,
+	summary,
+	facts,
+	relatedLinks,
+	actionLabel,
+	actions,
+}: {
+	artwork?: string | null
+	poster: ReactNode
+	breadcrumb: ReactNode
+	title: string
+	summary: ReactNode
+	facts: ReactNode
+	relatedLinks?: ReactNode
+	actionLabel: string
+	actions: ReactNode
+}) {
+	return (
+		<MediaArtworkHeader poster={artwork} className="qwb-detail-hero">
+			<div className="qwb-detail-breadcrumb">{breadcrumb}</div>
+			<div className="qwb-detail-poster">{poster}</div>
+			<div className="qwb-detail-heading">
+				<h1>{title}</h1>
+				<div className="qwb-detail-summary">{summary}</div>
 			</div>
-			<dl className="col-span-full min-w-0 text-small sm:col-span-1 sm:col-start-3 sm:row-start-3 sm:ml-1 sm:mt-3">
-				<dt className="text-default-600">Folder</dt>
-				<dd className="font-medium [overflow-wrap:anywhere]">{folder}</dd>
-			</dl>
-			<section
-				className="col-span-full flex min-w-0 flex-wrap items-center gap-2 max-sm:border-t max-sm:border-divider max-sm:pt-3 sm:col-span-2 sm:col-start-2 sm:row-start-4 sm:mt-3"
-				aria-label={isShow ? 'TV show actions' : 'Movie actions'}
-			>
+			<div className="qwb-detail-info">
+				<dl className="qwb-detail-facts">{facts}</dl>
+				{relatedLinks && <div className="qwb-detail-links">{relatedLinks}</div>}
+			</div>
+			<section className="qwb-detail-actions" aria-label={actionLabel}>
 				{actions}
 			</section>
 		</MediaArtworkHeader>

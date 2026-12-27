@@ -1,4 +1,4 @@
-import { MediaArtworkHeader } from '@/components/library/MediaArtworkHeader'
+import { MediaDetailHero } from '@/components/library/MediaDetailsHeader'
 import { MediaPoster } from '@/components/library/MediaPoster'
 import { MediaError } from '@/components/library/mediaStatus'
 import { YouTubeDownloadSettingsDialog } from '@/components/youtube/YouTubeDownloadSettingsDialog'
@@ -22,6 +22,7 @@ import { type YouTubeVerification, useYouTubeVerification, verificationRunning }
 import { YouTubeMediaInfoScanButton, useYouTubeMediaInfoScan } from '@/components/youtube/youtube-media-info-scan'
 import { Button, Chip, Dropdown, DropdownItem, DropdownMenu, DropdownTrigger, Link, Progress, Spinner } from '@heroui/react'
 import {
+	IconArrowLeft,
 	IconBrandYoutube,
 	IconChevronDown,
 	IconEdit,
@@ -45,7 +46,8 @@ type SourceDialog = (typeof sourceDialogs)[number]
 
 function BackToYouTube() {
 	return (
-		<RouterLink className="text-small text-primary hover:underline" to={youTubeLibraryPath}>
+		<RouterLink className="inline-flex items-center gap-1.5 text-small text-primary hover:underline" to={youTubeLibraryPath}>
+			<IconArrowLeft size={16} aria-hidden={true} />
 			Back to YouTube
 		</RouterLink>
 	)
@@ -130,50 +132,46 @@ function YouTubeSourceHeader({
 	const title = youTubeSourceName(source)
 	const match = source.tvdbMatch
 	return (
-		<MediaArtworkHeader
-			poster={match?.posterUrl || source.thumbnailUrl}
-			className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 p-3 sm:gap-x-5 sm:gap-y-2 sm:p-5"
-		>
-			<div className="sm:row-span-2">
-				{match?.posterUrl ? (
-					<MediaPoster
-						kind="show"
-						size="large"
-						url={match.posterUrl}
-						alt={`${match.title} poster`}
-						className="max-sm:w-[4.5rem]"
-					/>
+		<MediaDetailHero
+			artwork={match?.posterUrl || source.thumbnailUrl}
+			poster={
+				match?.posterUrl ? (
+					<MediaPoster kind="show" size="large" url={match.posterUrl} alt={`${match.title} poster`} />
 				) : (
 					<YouTubeThumbnail url={source.thumbnailUrl} kind={source.kind} size="large" />
-				)}
-			</div>
-			<div className="min-w-0">
-				<BackToYouTube />
-				<h1 className="mt-1 text-xl font-semibold leading-tight text-foreground [overflow-wrap:anywhere] sm:text-3xl">{title}</h1>
-				<div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-small text-default-600">
-					<span>{source.kind === 'channel' ? 'Channel' : 'Playlist'}</span>
+				)
+			}
+			breadcrumb={<BackToYouTube />}
+			title={title}
+			summary={
+				<>
+					<span className="text-default-600">{source.kind === 'channel' ? 'Channel' : 'Playlist'}</span>
+					{match?.year != null && <span className="text-default-600">{match.year}</span>}
 					<Chip size="sm" variant="flat" color={source.paused ? 'warning' : 'success'}>
 						{source.paused ? 'Paused' : 'Enabled'}
 					</Chip>
-					{match?.year != null && <span>{match.year}</span>}
-				</div>
-				<dl className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-small">
+				</>
+			}
+			facts={
+				<>
 					<div>
-						<dt className="text-default-600">Episodes</dt>
-						<dd className="font-medium tabular-nums">{source.videoCount.toLocaleString()}</dd>
+						<dt>Episodes</dt>
+						<dd>{source.videoCount.toLocaleString()}</dd>
 					</div>
 					{source.lastSuccessfulAt && (
 						<div>
-							<dt className="text-default-600">Last verified</dt>
-							<dd className="font-medium">
+							<dt>Last verified</dt>
+							<dd>
 								<time dateTime={source.lastSuccessfulAt}>{new Date(source.lastSuccessfulAt).toLocaleString()}</time>
 							</dd>
 						</div>
 					)}
 					<LocalFolderOverview source={source} />
 					<AutomaticScheduleOverview source={source} available={automaticAvailable} />
-				</dl>
-				<div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+				</>
+			}
+			relatedLinks={
+				<>
 					<Link href={source.url} isExternal={true} size="sm" className="gap-1">
 						<IconBrandYoutube size={16} aria-hidden={true} />
 						YouTube
@@ -183,12 +181,11 @@ function YouTubeSourceHeader({
 							TVDB
 						</Link>
 					)}
-				</div>
-			</div>
-			<section className="col-span-full flex flex-wrap items-center gap-2 sm:col-start-2" aria-label="YouTube source actions">
-				{actions}
-			</section>
-		</MediaArtworkHeader>
+				</>
+			}
+			actions={actions}
+			actionLabel="YouTube source actions"
+		/>
 	)
 }
 
@@ -551,7 +548,7 @@ export function LibraryYouTubeSourcePage() {
 	const { id } = useParams()
 	const sourceId = Number(id)
 	return (
-		<section className="flex w-full min-w-0 flex-col gap-3 p-3 sm:p-5" aria-label="YouTube source details">
+		<section className="qwb-detail-page" aria-label="YouTube source details">
 			{id && numericSourceID.test(id) && Number.isSafeInteger(sourceId) ? (
 				<SourceContent key={sourceId} id={sourceId} />
 			) : (

@@ -3,6 +3,7 @@ import { type CSSProperties, type ReactNode, useEffect, useState } from 'react'
 
 export function MediaArtworkHeader({ poster, className, children }: { poster?: string | null; className: string; children: ReactNode }) {
 	const [palette, setPalette] = useState<{ poster: string; hue: number }>()
+	const [failedPoster, setFailedPoster] = useState<string>()
 
 	useEffect(() => {
 		if (!poster) {
@@ -20,15 +21,27 @@ export function MediaArtworkHeader({ poster, className, children }: { poster?: s
 	}, [poster])
 
 	const artwork = palette?.poster === poster ? palette : undefined
+	const canShowBackdrop = poster && poster !== failedPoster
 	return (
 		<header
 			className={`qwb-media-header ${className}`}
 			data-media-artwork={artwork ? '' : undefined}
-			style={artwork ? ({ '--qwb-media-hue': artwork.hue } as CSSProperties) : undefined}
+			style={
+				artwork
+					? ({ '--qwb-media-hue': artwork.hue } as CSSProperties)
+					: ({ '--qwb-media-wash': 'hsl(var(--heroui-content1))' } as CSSProperties)
+			}
 		>
-			{artwork && (
+			{canShowBackdrop && (
 				<div className="qwb-media-backdrop" aria-hidden={true}>
-					<img src={artwork.poster} alt="" decoding="async" referrerPolicy="no-referrer" />
+					<img
+						key={poster}
+						src={poster}
+						alt=""
+						decoding="async"
+						referrerPolicy="no-referrer"
+						onError={() => setFailedPoster(poster)}
+					/>
 				</div>
 			)}
 			{children}

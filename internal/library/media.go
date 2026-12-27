@@ -341,18 +341,25 @@ func (s *Service) calendar(r *http.Request) (any, error) {
 	}
 	type calendarEpisode struct {
 		mediaEpisode
-		ShowKey   string `json:"showKey"`
-		ShowTitle string `json:"showTitle"`
+		ShowKey       string  `json:"showKey"`
+		ShowTitle     string  `json:"showTitle"`
+		ShowPosterURL *string `json:"showPosterUrl,omitempty"`
 	}
 	result := make([]calendarEpisode, 0)
 	providers, day := s.providers(), today()
 	for key, group := range catalog.groups {
 		detail := catalog.detail(key, group, day, providers)
+		var poster *string
+		if detail.Title.Metadata != nil {
+			poster = detail.Title.Metadata.PosterURL
+		}
 		for _, episode := range detail.Episodes {
 			if episode.Season < 1 || episode.AirDate == nil || *episode.AirDate < from || (to != "" && *episode.AirDate > to) {
 				continue
 			}
-			result = append(result, calendarEpisode{episode, key, detail.Title.Title})
+			result = append(result, calendarEpisode{
+				mediaEpisode: episode, ShowKey: key, ShowTitle: detail.Title.Title, ShowPosterURL: poster,
+			})
 		}
 	}
 	slices.SortFunc(result, func(a, b calendarEpisode) int {

@@ -436,12 +436,12 @@ function TrackerPicker({
 }) {
 	const label = selected.length === trackers.length ? 'All trackers' : `Trackers (${selected.length} selected)`
 	return (
-		<Dropdown>
+		<Dropdown classNames={{ content: 'qwb-glass-menu' }}>
 			<DropdownTrigger>
 				<Button
 					type="button"
 					variant="flat"
-					className="max-md:min-h-11 max-md:min-w-0 max-md:justify-between"
+					className="qwb-glass-control max-md:min-h-11 max-md:min-w-0 max-md:justify-between"
 					endContent={<IconCaretDownFilled width={16} aria-hidden="true" />}
 				>
 					{label}
@@ -777,7 +777,7 @@ export function TrackerSearchDialog({ target, label, onClose }: SearchProps & { 
 			onClose={onClose}
 			placement="bottom"
 			classNames={{
-				base: clsx('w-full max-h-[85dvh]', !selection && 'h-[85dvh]', compactDrawerStyles.base),
+				base: clsx('qwb-sheet w-full max-h-[85dvh]', !selection && 'h-[85dvh]', compactDrawerStyles.base),
 				closeButton: compactDrawerStyles.closeButton,
 			}}
 			scrollBehavior="inside"
@@ -786,7 +786,7 @@ export function TrackerSearchDialog({ target, label, onClose }: SearchProps & { 
 			hideCloseButton={add.pending}
 		>
 			<DrawerContent>
-				<DrawerHeader className={clsx('flex flex-col gap-1', compactDrawerStyles.header)}>
+				<DrawerHeader className={clsx('qwb-sheet-header flex flex-col gap-1', compactDrawerStyles.header)}>
 					<span tabIndex={-1} ref={headingRef} className="outline-none">
 						{crossSeed ? (selection ? 'Review cross-seed' : 'Find cross-seed candidates') : 'Find torrents'}
 					</span>

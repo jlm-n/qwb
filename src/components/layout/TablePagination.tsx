@@ -51,11 +51,12 @@ export function TablePagination({
 				<Pagination
 					aria-label={ariaLabel}
 					className="col-span-2 row-start-2 justify-self-center sm:col-span-1 sm:col-start-2 sm:row-start-1"
-					classNames={
-						compactOnMobile
+					classNames={{
+						wrapper: 'qwb-glass-control',
+						...(compactOnMobile
 							? { item: compactPageWidth, prev: compactPageWidth, next: compactPageWidth, cursor: compactPageWidth }
-							: undefined
-					}
+							: {}),
+					}}
 					isCompact={true}
 					showControls={true}
 					showShadow={true}
@@ -70,11 +71,13 @@ export function TablePagination({
 					aria-label="Rows per page"
 					classNames={{
 						base: 'text-default-400 text-small w-fit min-w-32',
+						trigger: 'qwb-glass-control',
+						popoverContent: 'qwb-glass-menu',
 						value: 'flex gap-1',
 					}}
 					disallowEmptySelection={true}
 					selectedKeys={[rowsPerPage]}
-					variant="underlined"
+					variant="flat"
 					renderValue={(items: SelectedItems) => (
 						<>
 							<strong>{items.map((item) => item.textValue).join(',')}</strong>

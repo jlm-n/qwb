@@ -43,7 +43,7 @@ func seedLibrary(t *testing.T, path string) {
 	for _, entry := range []struct {
 		key, stable, match string
 	}{
-		{observationKey("show", "", "Local Show", intPointer(2023)), "tvdb_15", `{"metadata":{"id":15,"title":"Local Show","year":2023,"aliases":["Example show"],"tmdbId":123},"episodes":[{"id":11,"season":1,"number":1,"title":"The start","airDate":"2024-01-01"},{"id":12,"season":1,"number":2,"title":"The middle","airDate":"2024-02-01"},{"id":13,"season":1,"number":3,"title":"Coming later","airDate":"2025-02-01"},{"id":14,"season":0,"number":1,"title":"Special","airDate":"2025-03-01"}],"checkedAt":1735776000000}`},
+		{observationKey("show", "", "Local Show", intPointer(2023)), "tvdb_15", `{"metadata":{"id":15,"title":"Local Show","year":2023,"aliases":["Example show"],"tmdbId":123,"posterUrl":"https://artwork.example/show.jpg"},"episodes":[{"id":11,"season":1,"number":1,"title":"The start","airDate":"2024-01-01"},{"id":12,"season":1,"number":2,"title":"The middle","airDate":"2024-02-01"},{"id":13,"season":1,"number":3,"title":"Coming later","airDate":"2025-02-01"},{"id":14,"season":0,"number":1,"title":"Special","airDate":"2025-03-01"}],"checkedAt":1735776000000}`},
 		{observationKey("movie", "Local.Film.2023", "Local Film", intPointer(2023)), "tmdb_22", `{"metadata":{"id":22,"title":"Local Film","year":2023,"aliases":[]},"episodes":[],"checkedAt":1735776000000}`},
 	} {
 		if _, err := db.Exec("INSERT INTO media_matches VALUES(?,?)", entry.key, entry.match); err != nil {
@@ -102,9 +102,14 @@ func TestInventoryAndCatalogFromExistingGenerations(t *testing.T) {
 	if len(detail.Episodes) != 4 || detail.Episodes[0].LocalStatus != "present" || len(detail.Episodes[0].Torrents) != 1 {
 		t.Fatalf("Unexpected episode assignment: %#v", detail.Episodes)
 	}
-	var calendar struct{ Episodes []mediaEpisode }
+	var calendar struct {
+		Episodes []struct {
+			mediaEpisode
+			ShowPosterURL string `json:"showPosterUrl"`
+		}
+	}
 	callLibrary(t, handler, http.MethodGet, "/media/calendar?from=2025-01-01&to=2025-12-31", "", http.StatusOK, &calendar)
-	if len(calendar.Episodes) != 1 || calendar.Episodes[0].ID != 13 {
+	if len(calendar.Episodes) != 1 || calendar.Episodes[0].ID != 13 || calendar.Episodes[0].ShowPosterURL != "https://artwork.example/show.jpg" {
 		t.Fatalf("Unexpected calendar: %#v", calendar)
 	}
 	entries, err := service.SearchEntries(context.Background())

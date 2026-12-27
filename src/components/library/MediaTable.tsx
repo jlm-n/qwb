@@ -88,7 +88,7 @@ function useTableScroll(scrollRef: RefObject<HTMLElement>, pageResetKey: string 
 
 function tableLayout(fillViewport: boolean, paginate: boolean, viewportHeight: number | undefined) {
 	const areaClass = 'flex min-w-0 flex-col gap-3'
-	const wrapperClass = 'min-w-0 overflow-auto rounded-medium border border-divider shadow-none px-3 py-2'
+	const wrapperClass = 'qwb-table-surface min-w-0 overflow-auto border border-divider shadow-none px-3 py-2'
 	// Keep HeroUI's row backgrounds behind text nodes as well as wrapped controls.
 	const td = 'isolate before:-z-10'
 	if (!paginate) {
@@ -298,7 +298,7 @@ function CompactTableSort<Row>({
 	}
 	const sortLabel = `Sort ${label.toLocaleLowerCase()}`
 	return (
-		<Dropdown placement="bottom-end">
+		<Dropdown placement="bottom-end" classNames={{ content: 'qwb-glass-menu' }}>
 			<DropdownTrigger>
 				<Button aria-label={sortLabel} className={alwaysVisible ? 'shrink-0' : 'shrink-0 lg:hidden'} variant="flat">
 					Sort

@@ -1,0 +1,113 @@
+.qwb-mobile-navigation {
+	display: none;
+}
+
+@media (max-width: 639px) {
+	.qwb-mobile-navigation {
+		position: relative;
+		z-index: 20;
+		display: grid;
+		flex: 0 0 auto;
+		width: 100%;
+		max-width: 34rem;
+		margin-inline: auto;
+		gap: 0.3rem;
+		padding: 0.3rem 0.75rem 0.4rem;
+	}
+
+	.qwb-mobile-navigation[data-compact="true"] {
+		grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem;
+	}
+
+	.qwb-mobile-tabs {
+		display: grid;
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+		gap: 0.125rem;
+		padding: 0.2rem;
+	}
+
+	.qwb-mobile-tabs[hidden] {
+		display: none;
+	}
+
+	.qwb-mobile-tabs > :is(a, button) {
+		display: flex;
+		min-width: 0;
+		min-height: 2.75rem;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: 0.075rem;
+		border-radius: 999px;
+		color: hsl(var(--heroui-default-600));
+		font-size: 0.6875rem;
+		font-weight: 600;
+		line-height: 1.15;
+	}
+
+	.qwb-mobile-tabs > :is(a[aria-current="page"], button[aria-expanded="true"]),
+	.qwb-mobile-compact-search[aria-expanded="true"] {
+		background: hsl(var(--heroui-primary) / 14%);
+		color: hsl(var(--heroui-primary));
+	}
+
+	.qwb-mobile-navigation :is(a, button):focus-visible {
+		outline: 2px solid hsl(var(--heroui-focus));
+		outline-offset: 2px;
+	}
+
+	.qwb-mobile-navigation-icon {
+		display: grid;
+		min-height: 2.75rem;
+		place-items: center;
+		color: hsl(var(--heroui-primary));
+	}
+
+	.qwb-mobile-section-toggle {
+		grid-column: 1;
+	}
+
+	.qwb-mobile-compact-search {
+		grid-column: 3;
+	}
+
+	.qwb-mobile-transfer {
+		display: flex;
+		min-width: 0;
+		min-height: 2.75rem;
+		align-items: center;
+		gap: 0.45rem;
+		padding: 0.25rem 0.65rem;
+		color: hsl(var(--heroui-foreground));
+	}
+
+	.qwb-mobile-transfer-track {
+		width: min(3rem, 12vw);
+		height: 0.1875rem;
+		flex-shrink: 0;
+		overflow: hidden;
+		border-radius: 999px;
+		background: hsl(var(--heroui-default-200));
+	}
+
+	.qwb-mobile-transfer-track > span {
+		display: block;
+		height: 100%;
+		border-radius: inherit;
+		background: hsl(var(--heroui-primary));
+	}
+
+	.qwb-mobile-navigation[data-compact="true"] .qwb-mobile-transfer {
+		grid-column: 2;
+		gap: 0.3rem;
+		padding-inline: 0.5rem;
+	}
+
+	.qwb-mobile-navigation[data-compact="true"] .qwb-mobile-transfer-track {
+		width: min(2rem, 7vw);
+	}
+
+	.qwb-mobile-navigation[data-compact="true"] .qwb-mobile-transfer-chevron {
+		display: none;
+	}
+}

@@ -172,9 +172,10 @@ export function FolderDeleteDialog({
 			isKeyboardDismissDisabled={deleting}
 			hideCloseButton={deleting}
 			scrollBehavior="inside"
+			classNames={{ base: 'qwb-sheet' }}
 		>
 			<ModalContent>
-				<ModalHeader>{singleFile ? 'Delete indexed file' : 'Delete indexed files'}</ModalHeader>
+				<ModalHeader className="qwb-sheet-header">{singleFile ? 'Delete indexed file' : 'Delete indexed files'}</ModalHeader>
 				<ModalBody>
 					{target && !(singleFile && preview) && <p className="break-all font-mono text-small">{folderLocation(target)}</p>}
 					{result ? (

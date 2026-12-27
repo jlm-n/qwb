@@ -1,6 +1,6 @@
-import type { Selection } from '@heroui/react'
 import { useAddTorrentTags } from '@/api/useAddTorrentTags'
 import { useRemoveTorrentTags } from '@/api/useRemoveTorrentTags'
+import type { Selection } from '@heroui/react'
 import { Button, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Select, SelectItem } from '@heroui/react'
 
 import { memo, useCallback, useEffect, useMemo, useState } from 'react'
@@ -44,15 +44,21 @@ export const TorrentChangeTagsModal = memo(
 		}, [selectedTags, currentTagsArray, addTorrentTags, torrentHashes, removeTorrentTags])
 
 		return (
-			<Modal isOpen={isOpen} onOpenChange={(isOpen) => !isOpen && onClose()}>
+			<Modal
+				isOpen={isOpen}
+				onOpenChange={(isOpen) => !isOpen && onClose()}
+				scrollBehavior="inside"
+				classNames={{ base: 'qwb-sheet', header: 'qwb-sheet-header' }}
+			>
 				<ModalContent>
 					{(onClose) => (
 						<>
-							<ModalHeader className="flex flex-col gap-1">Set Torrent tags</ModalHeader>
+							<ModalHeader className="flex flex-col gap-1">Set torrent tags</ModalHeader>
 							<ModalBody>
 								<Select
 									label="Tags"
-									placeholder="Select an animal"
+									placeholder="Select tags"
+									classNames={{ trigger: 'qwb-glass-control', popoverContent: 'qwb-glass-menu' }}
 									selectionMode="multiple"
 									selectedKeys={selectedTags}
 									onSelectionChange={setSelectedTags}
@@ -63,11 +69,12 @@ export const TorrentChangeTagsModal = memo(
 								</Select>
 							</ModalBody>
 							<ModalFooter>
-								<Button color="danger" variant="light" onPress={onClose}>
+								<Button variant="flat" className="qwb-glass-control" onPress={onClose}>
 									Close
 								</Button>
 								<Button
 									color="primary"
+									radius="full"
 									isDisabled={JSON.stringify(currentTags) === JSON.stringify(selectedTags)}
 									isLoading={isAddTorrenTagsLoading || isRemoveTorrentTagsLoading}
 									onPress={async () => {

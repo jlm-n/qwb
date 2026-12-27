@@ -20,7 +20,12 @@ export const TorrentRemoveConfirmationModal = memo(
 		const [deleteTorrent, isDeleteTorrentLoading, error] = useDeleteTorrents()
 
 		return (
-			<Modal isOpen={isOpen} onOpenChange={(isOpen) => !isOpen && onClose()}>
+			<Modal
+				isOpen={isOpen}
+				onOpenChange={(isOpen) => !isOpen && onClose()}
+				scrollBehavior="inside"
+				classNames={{ base: 'qwb-sheet', header: 'qwb-sheet-header' }}
+			>
 				<ModalContent>
 					{(onClose) => (
 						<>
@@ -38,11 +43,12 @@ export const TorrentRemoveConfirmationModal = memo(
 								{error && <Alert color="danger" variant="flat" hideIcon={true} description={error.message} />}
 							</ModalBody>
 							<ModalFooter>
-								<Button color="danger" variant="light" onPress={onClose}>
+								<Button variant="flat" className="qwb-glass-control" onPress={onClose}>
 									Close
 								</Button>
 								<Button
-									color="primary"
+									color="danger"
+									radius="full"
 									isLoading={isDeleteTorrentLoading}
 									onPress={async () => {
 										if (await deleteTorrent(torrentHashes, withFiles)) {

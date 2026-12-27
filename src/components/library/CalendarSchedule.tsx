@@ -40,10 +40,7 @@ function ScheduleDay({
 	const Heading = agenda ? 'h2' : 'h3'
 
 	return (
-		<li
-			data-calendar-day={date}
-			className={`min-w-0 overflow-hidden rounded-medium border border-divider bg-content1 ${events.length === 0 ? 'max-sm:hidden' : ''}`}
-		>
+		<li data-calendar-day={date} className={`qwb-content-card min-w-0 overflow-hidden ${events.length === 0 ? 'max-sm:hidden' : ''}`}>
 			<div
 				className={`flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 px-3 py-2 ${events.length > 0 ? 'border-b border-divider' : ''} ${active ? 'bg-primary/10 text-primary' : 'bg-default-50 text-foreground'}`}
 			>

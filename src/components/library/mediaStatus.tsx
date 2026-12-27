@@ -163,6 +163,7 @@ export function MediaAvailabilityFilter({ value, onChange }: { value: MediaAvail
 			size="sm"
 			variant="bordered"
 			className="min-w-0 w-60"
+			classNames={{ trigger: 'qwb-glass-control max-sm:min-h-11', popoverContent: 'qwb-glass-menu' }}
 			selectedKeys={[value]}
 			disallowEmptySelection={true}
 			onChange={({ target }) => {

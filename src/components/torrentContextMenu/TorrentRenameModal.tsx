@@ -19,21 +19,33 @@ export const TorrentRenameModal = memo(
 		const [name, setName] = useState<string>(currentName)
 
 		return (
-			<Modal isOpen={isOpen} onOpenChange={(isOpen) => !isOpen && onClose()}>
+			<Modal
+				isOpen={isOpen}
+				onOpenChange={(isOpen) => !isOpen && onClose()}
+				scrollBehavior="inside"
+				classNames={{ base: 'qwb-sheet', header: 'qwb-sheet-header' }}
+			>
 				<ModalContent>
 					{(onClose) => (
 						<>
 							<ModalHeader className="flex flex-col gap-1">Rename torrent</ModalHeader>
 							<ModalBody>
 								<Input isReadOnly={true} className="opacity-50" label="Current name" value={currentName} />
-								<Input isRequired={true} defaultValue={currentName} label="New name" onChange={(e) => setName(e.target.value)} />
+								<Input
+									isRequired={true}
+									defaultValue={currentName}
+									label="New name"
+									classNames={{ inputWrapper: 'qwb-glass-control' }}
+									onChange={(e) => setName(e.target.value)}
+								/>
 							</ModalBody>
 							<ModalFooter>
-								<Button color="danger" variant="light" onPress={onClose}>
+								<Button variant="flat" className="qwb-glass-control" onPress={onClose}>
 									Close
 								</Button>
 								<Button
 									color="primary"
+									radius="full"
 									isDisabled={!name || name === currentName}
 									isLoading={isLoading}
 									onPress={async () => {

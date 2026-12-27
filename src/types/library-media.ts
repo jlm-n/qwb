@@ -137,6 +137,7 @@ export interface ShowRelocationProgress {
 export interface MediaCalendarEpisode extends MediaEpisode {
 	showKey: string
 	showTitle: string
+	showPosterUrl?: string | null
 }
 
 export interface MediaCatalogState {

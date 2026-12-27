@@ -280,6 +280,7 @@ export function YouTubeDownloadSettingsDialog({ source, onClose }: { source?: Yo
 			isDismissable={!save.pending}
 			hideCloseButton={save.pending}
 			isKeyboardDismissDisabled={save.pending}
+			classNames={{ base: 'qwb-sheet', header: 'qwb-sheet-header' }}
 		>
 			<ModalContent>
 				<ModalHeader>{source ? 'YouTube source download settings' : 'Global YouTube download settings'}</ModalHeader>
@@ -313,7 +314,13 @@ export function YouTubeDownloadSettingsButton() {
 	const [open, setOpen] = useState(false)
 	return (
 		<>
-			<Button size="sm" variant="flat" startContent={<IconSettings aria-hidden={true} size={16} />} onPress={() => setOpen(true)}>
+			<Button
+				size="sm"
+				variant="flat"
+				className="qwb-glass-control max-sm:min-h-11"
+				startContent={<IconSettings aria-hidden={true} size={16} />}
+				onPress={() => setOpen(true)}
+			>
 				Download settings
 			</Button>
 			{open && <YouTubeDownloadSettingsDialog onClose={() => setOpen(false)} />}

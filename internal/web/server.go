@@ -37,6 +37,7 @@ type Options struct {
 	Discover       http.Handler
 	Search         http.Handler
 	Monitoring     http.Handler
+	Activity       http.Handler
 	MCP            http.Handler
 	MCPEnabled     bool
 	MCPNetworks    []netip.Prefix
@@ -96,6 +97,7 @@ func Handler(frontend fs.FS, options Options) (http.Handler, error) {
 			"/api/discover/v1":   options.Discover,
 			"/api/discover/v1/":  options.Discover,
 			"/api/monitoring/v1": options.Monitoring,
+			"/api/activity/v1":   options.Activity,
 		} {
 			if service != nil {
 				mux.Handle(pattern, options.authorized(service, func(r *http.Request) bool { return !isRead(r.Method) }))

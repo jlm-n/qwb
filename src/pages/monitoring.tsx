@@ -38,7 +38,7 @@ const periods = { minute: 'Minute', hour: 'Hour', day: 'Day' } as const
 const historyWindows = { minute: '24 hours', hour: '7 days', day: '60 days' } as const
 const bucketDuration = { minute: 60_000, hour: 3_600_000, day: 86_400_000 } as const
 const pollInterval = 15_000
-const card = 'min-w-0 rounded-large border border-divider bg-content1 p-4 sm:p-5'
+const card = 'qwb-content-card min-w-0 p-4 sm:p-5'
 const muted = 'text-small text-default-600'
 const torrentStatusPrefix = 'status:'
 const chartWidth = 1000
@@ -833,7 +833,7 @@ export function MonitoringPage() {
 	return (
 		<section aria-labelledby="monitoring-title" className="mx-auto w-full max-w-7xl space-y-5 px-4 py-5 sm:px-6 sm:py-7">
 			<header className="flex flex-wrap items-center justify-between gap-3">
-				<h1 id="monitoring-title" className="text-2xl font-semibold">
+				<h1 id="monitoring-title" className="qwb-page-title text-2xl font-semibold">
 					Monitoring
 				</h1>
 				<Button size="sm" variant="flat" onPress={retry} startContent={<IconRefresh size={16} aria-hidden="true" />}>

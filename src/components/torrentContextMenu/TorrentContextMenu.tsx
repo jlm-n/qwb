@@ -159,6 +159,7 @@ export const TorrentContextMenu = memo(
 			<>
 				<Dropdown
 					isOpen={isOpen}
+					classNames={{ content: 'qwb-glass-menu' }}
 					closeOnSelect={false}
 					onClose={onClose}
 					crossOffset={crossOffset}
@@ -170,7 +171,12 @@ export const TorrentContextMenu = memo(
 						{onClose ? (
 							<></>
 						) : (
-							<Button aria-label="Torrent actions" isDisabled={torrentHashes.length === 0} isIconOnly={true}>
+							<Button
+								aria-label="Torrent actions"
+								className="qwb-glass-control"
+								isDisabled={torrentHashes.length === 0}
+								isIconOnly={true}
+							>
 								<IconDotsVertical aria-hidden={true} />
 							</Button>
 						)}

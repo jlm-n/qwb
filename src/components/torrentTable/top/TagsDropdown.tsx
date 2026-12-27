@@ -13,7 +13,7 @@ export const TagsDropdown = memo(
 		tagsFilter: Selection
 		onTagsFilterChange: (selection: Selection) => void
 	}) => (
-		<Dropdown>
+		<Dropdown classNames={{ content: 'qwb-glass-menu' }}>
 			<DropdownTrigger>
 				<Button endContent={<IconCaretDownFilled width={16} />}>Tags</Button>
 			</DropdownTrigger>

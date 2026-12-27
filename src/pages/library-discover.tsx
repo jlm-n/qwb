@@ -12,7 +12,7 @@ import type {
 	DiscoverResponse,
 } from '@/types/library-discover'
 import { Alert, Button, ButtonGroup, Card, Chip, Link as HeroLink, Pagination, Select, SelectItem, Spinner } from '@heroui/react'
-import { IconExternalLink } from '@tabler/icons-react'
+import { IconBookmarkPlus, IconExternalLink } from '@tabler/icons-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 
@@ -176,9 +176,16 @@ function DiscoverChoices<Key extends string>({
 	onChange: (choice: Key) => void
 }) {
 	return (
-		<ButtonGroup size="sm" variant="flat" aria-label={label}>
+		<ButtonGroup size="sm" variant="light" aria-label={label} className="qwb-glass-control max-w-full">
 			{choices.map(({ id, label }) => (
-				<Button key={id} color={value === id ? 'primary' : 'default'} aria-pressed={value === id} onPress={() => onChange(id)}>
+				<Button
+					key={id}
+					className="min-w-0 px-2.5 max-sm:min-h-11 sm:px-3"
+					color={value === id ? 'primary' : 'default'}
+					variant={value === id ? 'flat' : 'light'}
+					aria-pressed={value === id}
+					onPress={() => onChange(id)}
+				>
 					{label}
 				</Button>
 			))}
@@ -218,7 +225,7 @@ function DiscoverRegion({ selected, onChange }: { selected?: string; onChange: (
 				placeholder="Region"
 				size="sm"
 				className="w-full max-w-52"
-				classNames={{ value: 'text-tiny' }}
+				classNames={{ trigger: 'qwb-glass-control max-sm:min-h-11', popoverContent: 'qwb-glass-menu' }}
 				selectedKeys={value ? [value] : []}
 				disallowEmptySelection={true}
 				isDisabled={!options}
@@ -262,8 +269,11 @@ function DiscoverCard({
 			<MediaPoster kind={kind} url={posterUrl} size="tile" />
 			<div className="flex items-start gap-2 p-2.5">
 				<div className="flex min-w-0 flex-1 flex-col gap-0.5">
-					<span className="break-words text-small font-medium group-hover:text-primary">{title}</span>
-					{year !== null && <span className="text-tiny text-default-600">{year}</span>}
+					<span className="break-words text-small font-semibold group-hover:text-primary">{title}</span>
+					<span className="text-tiny text-default-600">
+						{kind === 'movie' ? 'Movie' : 'TV show'}
+						{year !== null && ` · ${year}`}
+					</span>
 				</div>
 				{!libraryPath && (
 					<IconExternalLink aria-hidden="true" size={14} className="mt-1 shrink-0 text-default-500 group-hover:text-primary" />
@@ -273,7 +283,7 @@ function DiscoverCard({
 	)
 
 	return (
-		<Card as="li" radius="md" shadow="none" className="min-w-0 overflow-hidden border border-divider bg-content1">
+		<Card as="li" shadow="none" className="qwb-content-card min-w-0 overflow-hidden">
 			{libraryPath ? (
 				<Link to={libraryPath} aria-label={`Open ${title} in library`} className={linkClass}>
 					{artwork}
@@ -305,6 +315,8 @@ function DiscoverCard({
 							size="sm"
 							variant="flat"
 							color="primary"
+							className="max-sm:min-h-11"
+							startContent={<IconBookmarkPlus aria-hidden={true} size={16} />}
 							aria-label={`Add ${title} to watchlist`}
 							isLoading={action?.status === 'pending'}
 							onPress={() => onAdd(item)}

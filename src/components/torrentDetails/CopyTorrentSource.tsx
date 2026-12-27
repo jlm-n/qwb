@@ -49,6 +49,8 @@ export function CopyTorrentSource({ torrents, torrentHash, sourceHash, onSourceC
 			onSelectionChange={(key) => onSourceChange(key === null ? undefined : String(key))}
 			isDisabled={isDisabled}
 			itemHeight={48}
+			inputProps={{ classNames: { inputWrapper: 'qwb-glass-control' } }}
+			popoverProps={{ classNames: { content: 'qwb-glass-menu' } }}
 			listboxProps={{ emptyContent: options.length > 0 ? 'No matching torrents.' : 'No other torrents with files.' }}
 		>
 			{({ hash, name, tracker, path }) => (

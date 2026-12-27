@@ -22,8 +22,8 @@ import { useLibraryTablePreference } from '@/hooks/useLibraryTablePreference'
 import { compileSearchPattern } from '@/lib/search'
 import type { MovieWatchlistResponse, ShowWatchlistResponse, WatchlistMovie, WatchlistShow } from '@/types/library-acquisition'
 import type { MediaCandidate } from '@/types/library-media'
-import { Button, Chip, Form, Input, Link, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader } from '@heroui/react'
-import { IconCircleCheck, IconClock, IconExternalLink, IconHelpCircle, IconPlus } from '@tabler/icons-react'
+import { Button, ButtonGroup, Chip, Form, Input, Link, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader } from '@heroui/react'
+import { IconCalendarEvent, IconCircleCheck, IconClock, IconExternalLink, IconHelpCircle, IconPlus } from '@tabler/icons-react'
 import { useState } from 'react'
 import { Link as RouterLink, useSearchParams } from 'react-router-dom'
 
@@ -64,12 +64,13 @@ function MovieLookupDialog({ onClose, onSaved }: { onClose: () => void; onSaved:
 			isDismissable={!save.pending}
 			isKeyboardDismissDisabled={save.pending}
 			hideCloseButton={save.pending}
+			classNames={{ base: 'qwb-sheet', header: 'qwb-sheet-header' }}
 		>
 			<ModalContent>
 				<ModalHeader>Add movie to watchlist</ModalHeader>
 				<ModalBody>
 					<Form
-						className="flex-row items-end gap-2"
+						className="gap-2 sm:flex-row sm:items-end"
 						validationBehavior="native"
 						onSubmit={(event) => {
 							event.preventDefault()
@@ -81,6 +82,7 @@ function MovieLookupDialog({ onClose, onSaved }: { onClose: () => void; onSaved:
 					>
 						<Input
 							label="Movie title"
+							classNames={{ inputWrapper: 'qwb-glass-control', input: 'max-sm:text-base' }}
 							value={query}
 							onValueChange={setQuery}
 							isClearable={true}
@@ -91,6 +93,7 @@ function MovieLookupDialog({ onClose, onSaved }: { onClose: () => void; onSaved:
 						<Button
 							color="primary"
 							type="submit"
+							className="shrink-0 rounded-full max-sm:min-h-11"
 							isLoading={lookup.pending}
 							isDisabled={save.pending || Boolean(regex) || !query.trim()}
 						>
@@ -337,6 +340,7 @@ function MovieWatchlist({ selectedMovie }: { selectedMovie: number | null }) {
 						<Button
 							color="primary"
 							size="sm"
+							className="rounded-full max-sm:min-h-11"
 							isDisabled={!tmdb}
 							startContent={<IconPlus aria-hidden={true} size={16} />}
 							onPress={() => setAddOpen(true)}
@@ -550,29 +554,39 @@ export function LibraryWatchlistPage() {
 
 	return (
 		<LibraryTablePage label="Watchlist" title="Watchlist">
-			<fieldset className="flex shrink-0 gap-2">
-				<legend className="sr-only">Watchlist type</legend>
+			<div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+				<ButtonGroup className="qwb-glass-control" size="sm" variant="light" aria-label="Watchlist type">
+					<Button
+						className="max-sm:min-h-11"
+						variant={activeKind === 'movies' ? 'flat' : 'light'}
+						aria-pressed={activeKind === 'movies'}
+						color={activeKind === 'movies' ? 'primary' : 'default'}
+						onPress={() => selectKind('movies')}
+					>
+						Movies
+					</Button>
+					<Button
+						className="max-sm:min-h-11"
+						variant={activeKind === 'shows' ? 'flat' : 'light'}
+						aria-pressed={activeKind === 'shows'}
+						color={activeKind === 'shows' ? 'primary' : 'default'}
+						onPress={() => selectKind('shows')}
+					>
+						TV shows
+					</Button>
+				</ButtonGroup>
+				<RouterLink to="/library/calendar" className="qwb-glass-control qwb-toolbar-link">
+					<IconCalendarEvent size={16} aria-hidden={true} />
+					Calendar
+				</RouterLink>
+			</div>
+			{selectedMovie !== null && (
 				<Button
 					size="sm"
-					variant="flat"
-					aria-pressed={activeKind === 'movies'}
-					color={activeKind === 'movies' ? 'primary' : 'default'}
+					className="qwb-glass-control self-start max-sm:min-h-11"
+					variant="light"
 					onPress={() => selectKind('movies')}
 				>
-					Movies
-				</Button>
-				<Button
-					size="sm"
-					variant="flat"
-					aria-pressed={activeKind === 'shows'}
-					color={activeKind === 'shows' ? 'primary' : 'default'}
-					onPress={() => selectKind('shows')}
-				>
-					TV shows
-				</Button>
-			</fieldset>
-			{selectedMovie !== null && (
-				<Button size="sm" className="self-start" variant="light" onPress={() => selectKind('movies')}>
 					Show full movie watchlist
 				</Button>
 			)}

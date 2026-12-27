@@ -1,9 +1,11 @@
 import { indexedFileSize } from '@/lib/libraryFileSize'
+import { episodeOverviewPath } from '@/lib/mediaLinks'
 import type { LibraryFile } from '@/types/library-inventory'
 import type { MediaEpisode } from '@/types/library-media'
 import { Button, Drawer, DrawerBody, DrawerContent, DrawerFooter, DrawerHeader, Tab, Tabs } from '@heroui/react'
 import prettyBytes from 'pretty-bytes'
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { FolderDeleteDialog, folderLocation } from './FolderDeleteDialog.tsx'
 import { MediaFileTags } from './MediaFileTags.tsx'
 import { MediaInfoButton } from './MediaInfoButton.tsx'
@@ -49,6 +51,29 @@ function EpisodeFileRow({
 				</Button>
 			</div>
 		</li>
+	)
+}
+
+export function EpisodeFiles({
+	episode,
+	onDelete,
+	onMediaInfoSaved,
+}: { episode: MediaEpisode; onDelete: (file: LibraryFile) => void; onMediaInfoSaved?: () => void }) {
+	if (episode.files.length === 0) {
+		return <p className="py-2 text-small text-default-600">No local files for this episode.</p>
+	}
+	return (
+		<ul aria-label="Episode files" className="divide-y divide-divider">
+			{episode.files.map((file) => (
+				<EpisodeFileRow
+					key={folderLocation(file)}
+					file={file}
+					evidenceStale={episode.torrentEvidenceStale}
+					onDelete={onDelete}
+					onMediaInfoSaved={onMediaInfoSaved}
+				/>
+			))}
+		</ul>
 	)
 }
 
@@ -99,41 +124,27 @@ export function EpisodeFilesDrawer({
 						<ScopedMediaInfoProgress job={episodeJob} />
 						<Tabs aria-label="Episode evidence" defaultSelectedKey={initialTab} size="sm">
 							<Tab key="files" title="Files">
-								{episode.files.length > 0 ? (
-									<>
-										<div className="flex flex-wrap items-center justify-between gap-2">
-											<p className="text-small text-default-600">
-												Total file size · {prettyBytes(indexedFileSize(episode.files))}
-											</p>
-											{mediaInfo && (
-												<Button
-													size="sm"
-													variant="flat"
-													aria-label={`Scan MediaInfo for ${code}`}
-													isDisabled={mediaInfo.pending}
-													onPress={() =>
-														mediaInfo.start({ showKey, episodeId: episode.id }, `${showTitle} · ${code}`)
-													}
-												>
-													Scan MediaInfo
-												</Button>
-											)}
-										</div>
-										<ul aria-label="Episode files" className="divide-y divide-divider">
-											{episode.files.map((file) => (
-												<EpisodeFileRow
-													key={folderLocation(file)}
-													file={file}
-													evidenceStale={episode.torrentEvidenceStale}
-													onDelete={setFileToDelete}
-													onMediaInfoSaved={onMediaInfoSaved}
-												/>
-											))}
-										</ul>
-									</>
-								) : (
-									<p className="py-2 text-small text-default-600">No local files for this episode.</p>
+								{episode.files.length > 0 && (
+									<div className="flex flex-wrap items-center justify-between gap-2">
+										<p className="text-small text-default-600">
+											Total file size · {prettyBytes(indexedFileSize(episode.files))}
+										</p>
+										{mediaInfo && (
+											<Button
+												size="sm"
+												variant="flat"
+												aria-label={`Scan MediaInfo for ${code}`}
+												isDisabled={mediaInfo.pending}
+												onPress={() =>
+													mediaInfo.start({ showKey, episodeId: episode.id }, `${showTitle} · ${code}`)
+												}
+											>
+												Scan MediaInfo
+											</Button>
+										)}
+									</div>
 								)}
+								<EpisodeFiles episode={episode} onDelete={setFileToDelete} onMediaInfoSaved={onMediaInfoSaved} />
 							</Tab>
 							<Tab key="torrents" title="Torrents">
 								{episode.torrents.length > 0 ? (
@@ -145,6 +156,14 @@ export function EpisodeFilesDrawer({
 						</Tabs>
 					</DrawerBody>
 					<DrawerFooter className="shrink-0">
+						{!confirming && (
+							<Link
+								className="qwb-glass-control inline-flex items-center px-4 text-small font-medium"
+								to={episodeOverviewPath(showKey, episode.id)}
+							>
+								Open episode page
+							</Link>
+						)}
 						<Button variant="flat" onPress={onClose} isDisabled={confirming}>
 							Close
 						</Button>

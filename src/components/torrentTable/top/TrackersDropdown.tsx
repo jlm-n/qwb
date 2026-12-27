@@ -14,7 +14,7 @@ export const TrackersDropdown = memo(
 		trackerFilter: Selection
 		onTrackerFilterChange: (selection: Selection) => void
 	}) => (
-		<Dropdown>
+		<Dropdown classNames={{ content: 'qwb-glass-menu' }}>
 			<DropdownTrigger>
 				<Button endContent={<IconCaretDownFilled width={16} />}>Trackers</Button>
 			</DropdownTrigger>

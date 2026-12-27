@@ -24,7 +24,7 @@ export function SearchInput({
 		<Input
 			aria-label={label}
 			className={className ?? (compact ? 'min-w-0 flex-1 md:max-w-sm' : 'w-full sm:max-w-sm')}
-			classNames={compact ? { input: 'max-md:text-base' } : undefined}
+			classNames={{ inputWrapper: 'qwb-glass-control', input: 'max-md:text-base' }}
 			errorMessage={error}
 			isClearable={true}
 			isInvalid={Boolean(error)}

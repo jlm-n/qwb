@@ -6,6 +6,8 @@ import App from './App.tsx'
 import { Provider } from './provider.tsx'
 import '@/styles/globals.css'
 import '@/styles/glass.css'
+import '@/styles/mobile-navigation.css'
+import '@/styles/media-details.css'
 
 const rootElement = document.getElementById('root')
 if (!rootElement) {

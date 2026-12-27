@@ -2,7 +2,7 @@ import { TrackerChip } from '@/components/trackerChips/TrackerChip'
 import { torrentDetailsPath } from '@/lib/torrentLinks'
 import type { LibraryTorrentLink } from '@/types/library-inventory'
 import type { MediaEpisode } from '@/types/library-media'
-import { Button } from '@heroui/react'
+import { Button, Progress } from '@heroui/react'
 import { Link } from 'react-router-dom'
 import { useLibraryCapabilities } from './LibraryLayout.tsx'
 import type { MediaColumn } from './MediaTable.tsx'
@@ -64,7 +64,11 @@ function groupEpisodeTorrents(torrents: LibraryTorrentLink[]) {
 	return groups
 }
 
-export function EpisodeTorrentEvidence({ torrents, stale }: { torrents: LibraryTorrentLink[]; stale?: boolean }) {
+export function EpisodeTorrentEvidence({
+	torrents,
+	stale,
+	showProgress = false,
+}: { torrents: LibraryTorrentLink[]; stale?: boolean; showProgress?: boolean }) {
 	const { sharedClient } = useLibraryCapabilities()
 	return (
 		<ul aria-label="Episode torrents" className="divide-y divide-divider">
@@ -82,7 +86,18 @@ export function EpisodeTorrentEvidence({ torrents, stale }: { torrents: LibraryT
 						{tracker && <TrackerChip tracker={tracker} />}
 						<div className="flex max-w-full items-center gap-2 overflow-x-auto text-default-600 sm:max-w-40 sm:shrink-0">
 							{[...stages].map(([stage, member]) => (
-								<TorrentLinkProgress key={stage} torrent={member} stale={stale} />
+								<div className="space-y-1" key={stage}>
+									<TorrentLinkProgress torrent={member} stale={stale} />
+									{showProgress && torrentLinkStatus(member) === 'downloading' && (
+										<Progress
+											aria-label={`${stale ? 'Last known file completion' : 'File completion'} for ${member.name}`}
+											className="min-w-16"
+											color={stale ? 'warning' : 'primary'}
+											size="sm"
+											value={Math.floor(member.progress * 100)}
+										/>
+									)}
+								</div>
 							))}
 						</div>
 					</li>

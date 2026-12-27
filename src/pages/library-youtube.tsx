@@ -357,11 +357,12 @@ export function LibraryYouTubePage() {
 						>
 							Verify
 						</Button>
-						<Dropdown placement="bottom-end">
+						<Dropdown placement="bottom-end" classNames={{ content: 'qwb-glass-menu' }}>
 							<DropdownTrigger>
 								<Button
 									size="sm"
 									variant="light"
+									className="max-sm:size-11"
 									aria-label={`Actions for ${name}`}
 									isIconOnly={true}
 									isDisabled={running || update.pending}
@@ -455,6 +456,7 @@ export function LibraryYouTubePage() {
 								<Button
 									size="sm"
 									variant="flat"
+									className="qwb-glass-control max-sm:min-h-11"
 									title="Verify all sources, including paused sources, without starting downloads."
 									startContent={<IconRefresh aria-hidden={true} size={16} />}
 									isDisabled={!(status.verificationAvailable || status.storageAvailable)}
@@ -468,6 +470,7 @@ export function LibraryYouTubePage() {
 								<Button
 									size="sm"
 									variant="flat"
+									className="qwb-glass-control max-sm:min-h-11"
 									startContent={<IconFileImport aria-hidden={true} size={16} />}
 									onPress={() => setDialog({ kind: 'import' })}
 								>
@@ -476,6 +479,7 @@ export function LibraryYouTubePage() {
 								<Button
 									size="sm"
 									color="primary"
+									className="rounded-full max-sm:min-h-11"
 									startContent={<IconPlus aria-hidden={true} size={16} />}
 									onPress={() => setDialog({ kind: 'add' })}
 								>

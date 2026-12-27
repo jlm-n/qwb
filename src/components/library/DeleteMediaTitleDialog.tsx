@@ -202,9 +202,10 @@ export function DeleteMediaTitleDialog({
 			isKeyboardDismissDisabled={deletion.pending}
 			hideCloseButton={deletion.pending}
 			scrollBehavior="inside"
+			classNames={{ base: 'qwb-sheet' }}
 		>
 			<ModalContent>
-				<ModalHeader>Delete {title.title}?</ModalHeader>
+				<ModalHeader className="qwb-sheet-header">Delete {title.title}?</ModalHeader>
 				<ModalBody>
 					<p>
 						{description}

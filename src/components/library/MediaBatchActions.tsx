@@ -211,9 +211,10 @@ export function MediaBatchActions({
 					isKeyboardDismissDisabled={Boolean(progress)}
 					hideCloseButton={Boolean(progress)}
 					scrollBehavior="inside"
+					classNames={{ base: 'qwb-sheet' }}
 				>
 					<ModalContent>
-						<ModalHeader>
+						<ModalHeader className="qwb-sheet-header">
 							Delete {deletion.length.toLocaleString()} {deletion.length === 1 ? labels.singular : labels.plural}?
 						</ModalHeader>
 						<ModalBody>

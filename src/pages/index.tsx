@@ -9,27 +9,35 @@ import { PanelResizeHandle } from '@/components/PanelResizeHandle'
 import { type TablePageSize, getSelectedTablePageSize, parseTablePageSize } from '@/components/layout/TablePagination'
 import { TorrentContextMenu } from '@/components/torrentContextMenu/TorrentContextMenu'
 import { TorrentDetails } from '@/components/torrentDetails/TorrentDetails'
-import { TORRENT_VIRTUALIZATION_THRESHOLD, TorrentTable, type TorrentTableItem } from '@/components/torrentTable/TorrentTable'
+import {
+	MOBILE_TORRENT_ROW_HEIGHT,
+	TORRENT_VIRTUALIZATION_THRESHOLD,
+	TorrentTable,
+	type TorrentTableItem,
+} from '@/components/torrentTable/TorrentTable'
 import { TorrentTableBottom } from '@/components/torrentTable/bottom/TorrentTableBottom'
 import type { TorrentTableGroup } from '@/components/torrentTable/groupCrossSeeds'
 import { sortAndFilterTorrents } from '@/components/torrentTable/sortAndFilterTorrents'
 import { TorrentTableTop } from '@/components/torrentTable/top/TorrentTableTop'
+import { useMobileTorrentControls } from '@/components/torrentTable/top/useMobileTorrentControls'
 import { TORRENT_TABLE_COLUMNS } from '@/components/torrentTable/torrentColumns'
 import type { TorrentStatusCounts } from '@/components/torrentTable/torrentStatus'
 import type { TrackerAlertCounts, TrackerAlertFilter } from '@/components/torrentTable/trackerAlerts'
 
+import { useMobileLayout } from '@/hooks/useMobileLayout'
 import { usePersistentState } from '@/hooks/usePersistentState'
 import { useQBittorrentMaindata } from '@/hooks/useQBittorrentMaindata'
 import { useSettings } from '@/hooks/useSettings'
 import { clearTorrentDetailsParams } from '@/lib/torrentLinks'
 import { Alert, Button, useDisclosure } from '@heroui/react'
-import { type RefObject, startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { type Key, type RefObject, startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Panel, PanelGroup } from 'react-resizable-panels'
 import { useSearchParams } from 'react-router-dom'
 
 type TorrentSelection = Exclude<Selection, 'all'> & { anchorKey?: string | null; currentKey?: string | null }
 
 const DEFAULT_SORT: SortDescriptor = { column: 'added_on', direction: 'descending' }
+const MOBILE_COLUMNS = TORRENT_TABLE_COLUMNS.filter(({ uid }) => uid === 'name').map((column) => ({ ...column, sortable: false as const }))
 const PAGE_NUMBER_PATTERN = /^[1-9]\d*$/
 const singleTorrentItems = new WeakMap<QBittorrentTorrent, TorrentTableItem>()
 
@@ -140,15 +148,20 @@ function useTorrentTablePreferences() {
 	}
 }
 
-function useTorrentTableLayout(visibleColumns: Selection, groupCopies: boolean) {
+function useTorrentTableLayout(visibleColumns: Selection, groupCopies: boolean, mobile: boolean) {
 	const headerColumns = useMemo(() => {
 		if (visibleColumns === 'all') {
 			return TORRENT_TABLE_COLUMNS
 		}
 		return TORRENT_TABLE_COLUMNS.filter((column) => visibleColumns.has(column.uid))
 	}, [visibleColumns])
-	const groupTorrents = groupCopies && headerColumns.some(({ uid }) => uid === 'name')
-	return { headerColumns, groupTorrents, rowHeight: groupTorrents ? 40 : 36 }
+	const groupTorrents = groupCopies && (mobile || headerColumns.some(({ uid }) => uid === 'name'))
+	const desktopRowHeight = groupTorrents ? 40 : 36
+	return {
+		headerColumns: mobile ? MOBILE_COLUMNS : headerColumns,
+		groupTorrents,
+		rowHeight: mobile ? MOBILE_TORRENT_ROW_HEIGHT : desktopRowHeight,
+	}
 }
 
 function TorrentConnectionAlert({ description, isLoading, retry }: { description: string; isLoading: boolean; retry: () => void }) {
@@ -225,6 +238,7 @@ export function IndexPage() {
 	const { page, pageParam, updatePage, goToPage } = useTorrentPage()
 	const { visibleColumns, torrentListRefreshRate, groupCopies } = useSettings()
 	const { TORRENTS, mergeMaindata } = useQBittorrentMaindata()
+	const mobile = useMobileLayout()
 
 	const [trackers, setTrackers] = useState<Record<string, { total: number }>>({})
 	const [trackerFilter, setTrackerFilter] = useState<Selection>('all')
@@ -261,7 +275,7 @@ export function IndexPage() {
 	const { linkedHash, linkedTorrent, focusedTorrent, filterLinkedTorrent, openedTorrent, clearTorrentLink, torrentDetailsTitle } =
 		useTorrentDetailsLink(TORRENTS, showBottomPanel, openLinkedTorrent)
 
-	const { headerColumns, groupTorrents, rowHeight } = useTorrentTableLayout(visibleColumns, groupCopies)
+	const { headerColumns, groupTorrents, rowHeight } = useTorrentTableLayout(visibleColumns, groupCopies, mobile)
 	const autoRowsPerPage = useTorrentAutoPageSize(rowsPerPage, torrentTableRef, rowHeight)
 
 	const onRowsPerPageChange = useCallback(
@@ -488,6 +502,16 @@ export function IndexPage() {
 		setSelectedTorrents(selection === 'all' ? new Set(visibleTorrentKeys) : selection)
 	}
 
+	function showMobileTorrent(key: Key) {
+		const hash = String(key)
+		if (linkedHash && linkedHash !== hash) {
+			clearTorrentLink()
+		}
+		openLinkedTorrent(hash)
+	}
+
+	const { controls, selecting, onTorrentOpen } = useMobileTorrentControls(mobile, sortDescriptor, setSortDescriptor, showMobileTorrent)
+
 	const triggerRef = useRef<HTMLElement | null>(null)
 	const [contextMenuOffset, setContextMenuOffset] = useState(0)
 	const { isOpen, onOpen: openContextMenu, onClose: closeContextMenu } = useDisclosure()
@@ -537,6 +561,7 @@ export function IndexPage() {
 						tagFilter={tagFilter}
 						onTagFilterChange={setTagFilter}
 						torrents={TORRENTS}
+						mobileControls={controls}
 					/>
 					{getIncrementalMaindataError && (
 						<TorrentConnectionAlert
@@ -559,6 +584,8 @@ export function IndexPage() {
 						columns={headerColumns}
 						items={items}
 						rowHeight={rowHeight}
+						mobile={mobile}
+						selecting={selecting}
 						tableRef={torrentTableRef}
 						viewportRef={virtualizedViewportRef}
 						isLoading={isLoading}
@@ -566,6 +593,7 @@ export function IndexPage() {
 						sortDescriptor={sortDescriptor}
 						onSelectionChange={onTorrentSelectionChange}
 						onSortChange={setSortDescriptor}
+						onTorrentOpen={onTorrentOpen}
 						onTorrentContextMenu={onContextMenuCallback}
 					/>
 					<TorrentTableBottom

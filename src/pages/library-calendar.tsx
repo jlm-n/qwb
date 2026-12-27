@@ -20,7 +20,7 @@ import {
 import type { MovieWatchlistResponse } from '@/types/library-acquisition'
 import type { MediaCalendarResponse } from '@/types/library-media'
 import { Button, ButtonGroup, Input, Select, SelectItem } from '@heroui/react'
-import { IconChevronLeft, IconChevronRight } from '@tabler/icons-react'
+import { IconCalendarEvent, IconChevronLeft, IconChevronRight } from '@tabler/icons-react'
 import { useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 
@@ -36,6 +36,7 @@ const availabilityOptions: Record<CalendarAvailability, string> = {
 	missing: 'Missing files',
 	'not-queued': 'Missing and not queued',
 }
+const calendarDateField = { inputWrapper: 'qwb-glass-control min-h-11', input: 'max-sm:text-base' }
 
 function isView(value: unknown): value is CalendarView {
 	return views.some(({ key }) => key === value)
@@ -88,9 +89,10 @@ function CalendarWeekControls({ date, range, onChange }: { date: string; range: 
 	const last = offsetCalendarDay(first, 6)
 	return (
 		<div className="flex items-center gap-2">
-			<ButtonGroup size="sm" variant="flat">
+			<ButtonGroup size="sm" variant="light" className="qwb-glass-control" aria-label="Change week">
 				<Button
 					isIconOnly={true}
+					className="max-sm:size-11"
 					aria-label="Previous week"
 					isDisabled={range.from >= first}
 					onPress={() => onChange(clampDate(offsetCalendarDay(first, -7), range))}
@@ -99,6 +101,7 @@ function CalendarWeekControls({ date, range, onChange }: { date: string; range: 
 				</Button>
 				<Button
 					isIconOnly={true}
+					className="max-sm:size-11"
 					aria-label="Next week"
 					isDisabled={range.to <= last}
 					onPress={() => onChange(offsetCalendarDay(first, 7))}
@@ -217,11 +220,13 @@ export function LibraryCalendarPage() {
 					error={searchPattern.error}
 				/>
 				<div className="flex flex-wrap items-center gap-2">
-					<ButtonGroup size="sm" variant="flat" aria-label="Calendar view">
+					<ButtonGroup size="sm" variant="light" className="qwb-glass-control" aria-label="Calendar view">
 						{views.map(({ key, label }) => (
 							<Button
 								key={key}
+								className="max-sm:min-h-11"
 								aria-pressed={key === view}
+								variant={key === view ? 'flat' : 'light'}
 								color={key === view ? 'primary' : 'default'}
 								onPress={() => setView(key)}
 							>
@@ -230,11 +235,10 @@ export function LibraryCalendarPage() {
 						))}
 					</ButtonGroup>
 					<Select
-						label="Availability"
-						labelPlacement="outside-left"
+						aria-label="Availability"
 						size="sm"
-						variant="bordered"
-						className="min-w-0 w-60"
+						className="w-40 min-w-0 sm:w-48"
+						classNames={{ trigger: 'qwb-glass-control max-sm:min-h-11', popoverContent: 'qwb-glass-menu' }}
 						selectedKeys={[availability]}
 						disallowEmptySelection={true}
 						onChange={({ target }) => {
@@ -250,14 +254,44 @@ export function LibraryCalendarPage() {
 				</div>
 			</div>
 			<div className="flex shrink-0 flex-wrap items-center gap-2">
-				<Button size="sm" color="primary" variant="flat" isDisabled={todayUnavailable} onPress={() => goToDate(today)}>
+				<Button
+					size="sm"
+					className="qwb-glass-control min-h-11"
+					color="primary"
+					variant="flat"
+					startContent={<IconCalendarEvent size={16} aria-hidden={true} />}
+					isDisabled={todayUnavailable}
+					onPress={() => goToDate(today)}
+				>
 					Today
 				</Button>
 				{view === 'week' && hasRange && <CalendarWeekControls date={date} range={range} onChange={goToDate} />}
-				<Input type="date" label="Go to date" size="sm" className="min-w-36 w-auto" value={date} onValueChange={goToDate} />
-				<div className="ml-auto grid min-w-0 grid-cols-2 gap-2">
-					<Input type="date" label="From" size="sm" value={from} onValueChange={(value) => setDateRange('from', value)} />
-					<Input type="date" label="Through" size="sm" value={to} onValueChange={(value) => setDateRange('to', value)} />
+				<Input
+					type="date"
+					label="Go to date"
+					size="sm"
+					className="w-auto min-w-36"
+					classNames={calendarDateField}
+					value={date}
+					onValueChange={goToDate}
+				/>
+				<div className="grid w-full min-w-0 grid-cols-2 gap-2 md:ml-auto md:w-auto">
+					<Input
+						type="date"
+						label="From"
+						size="sm"
+						classNames={calendarDateField}
+						value={from}
+						onValueChange={(value) => setDateRange('from', value)}
+					/>
+					<Input
+						type="date"
+						label="Through"
+						size="sm"
+						classNames={calendarDateField}
+						value={to}
+						onValueChange={(value) => setDateRange('to', value)}
+					/>
 				</div>
 				{customRange && (
 					<Button size="sm" variant="light" onPress={resetDates}>

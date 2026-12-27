@@ -289,6 +289,7 @@ export function YouTubeFolderMatchesDialog({ enabled, onApplied }: { enabled: bo
 			<Button
 				size="sm"
 				variant="flat"
+				className="qwb-glass-control max-sm:min-h-11"
 				isDisabled={!enabled}
 				title={enabled ? undefined : 'Configure the YouTube media root to find matching folders.'}
 				startContent={<IconFolderSearch aria-hidden={true} size={16} />}
@@ -305,6 +306,7 @@ export function YouTubeFolderMatchesDialog({ enabled, onApplied }: { enabled: bo
 					isDismissable={!applying}
 					isKeyboardDismissDisabled={applying}
 					hideCloseButton={applying}
+					classNames={{ base: 'qwb-sheet', header: 'qwb-sheet-header' }}
 				>
 					<ModalContent>
 						<ModalHeader>Review YouTube folder matches</ModalHeader>

@@ -136,7 +136,7 @@ func TestAPIRequiresSessionOriginAndRole(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	})
 	handler, err := Handler(fstest.MapFS{"index.html": {Data: []byte("QWB")}}, Options{
-		Origin: origin, Auth: testSessions{}, Torrents: torrents, Library: library, MCP: library, MCPEnabled: true,
+		Origin: origin, Auth: testSessions{}, Torrents: torrents, Library: library, Activity: library, MCP: library, MCPEnabled: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -153,6 +153,9 @@ func TestAPIRequiresSessionOriginAndRole(t *testing.T) {
 		{"admin can delete", "POST", "/api/v2/torrents/delete", "", origin.String(), "admin", 202},
 		{"member cannot read preferences", "GET", "/api/v2/app/preferences", "", "", "member", 403},
 		{"library status", "GET", "/api/library/v1/status", "", "", "member", 204},
+		{"anonymous activity", "GET", "/api/activity/v1", "", "", "", 401},
+		{"member activity", "GET", "/api/activity/v1", "", "", "member", 204},
+		{"cross-origin activity", "GET", "/api/activity/v1", "", "https://other.example.test", "member", 403},
 		{"library write without origin", "POST", "/api/library/v1/refresh", "", "", "admin", 403},
 		{"library write from different origin", "POST", "/api/library/v1/refresh", "", "https://other.example.test", "admin", 403},
 		{"disabled YouTube", "GET", "/api/youtube/v1/status", "", "", "member", 404},

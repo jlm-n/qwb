@@ -1,5 +1,5 @@
 import { getPosterHue } from '@/lib/posterPalette'
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { MediaArtworkHeader } from './MediaArtworkHeader.tsx'
 
@@ -31,7 +31,10 @@ test('uses the current poster and clears the tint for unavailable artwork', asyn
 	await act(async () => completeOldPoster(195))
 	expect(header.style.getPropertyValue('--qwb-media-hue')).toBe('0')
 
-	await act(async () => rerender(view('/unavailable.jpg')))
+	await act(async () => rerender(view('/without-palette.jpg')))
 	expect(header.hasAttribute('data-media-artwork')).toBe(false)
+	const backdrop = header.querySelector('img') as HTMLImageElement
+	expect(backdrop.getAttribute('src')).toBe('/without-palette.jpg')
+	fireEvent.error(backdrop)
 	expect(header.querySelector('img')).toBeNull()
 })
