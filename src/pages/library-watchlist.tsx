@@ -8,6 +8,7 @@ import { TrackerSearchButton } from '@/components/library/TrackerSearchButton'
 import { formatAirDate, localDateKey } from '@/components/library/mediaDates'
 import { episodeCode } from '@/components/library/mediaEvidence'
 import {
+	CompactStatusIcon,
 	LocalFileStatus,
 	type MediaAvailability,
 	MediaAvailabilityFilter,
@@ -22,7 +23,7 @@ import { compileSearchPattern } from '@/lib/search'
 import type { MovieWatchlistResponse, ShowWatchlistResponse, WatchlistMovie, WatchlistShow } from '@/types/library-acquisition'
 import type { MediaCandidate } from '@/types/library-media'
 import { Button, Chip, Form, Input, Link, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader } from '@heroui/react'
-import { IconExternalLink, IconPlus } from '@tabler/icons-react'
+import { IconCircleCheck, IconClock, IconExternalLink, IconHelpCircle, IconPlus } from '@tabler/icons-react'
 import { useState } from 'react'
 import { Link as RouterLink, useSearchParams } from 'react-router-dom'
 
@@ -145,13 +146,20 @@ function WatchlistRelease({ movie, today, inline = false }: { movie: WatchlistMo
 	const { releaseDate, releaseType, releaseRegion } = movie
 	const upcoming = releaseDate !== null && releaseDate > today
 	const releaseDetails = [releaseType, releaseRegion].filter(Boolean).join(' · ')
+	const label = releaseDate === null ? 'TBD' : upcoming ? 'Upcoming' : 'Released'
+	const icon = releaseDate === null ? IconHelpCircle : upcoming ? IconClock : IconCircleCheck
+	const color = upcoming ? 'primary' : 'default'
 
 	return (
 		<div className={inline ? 'flex items-center gap-2 whitespace-nowrap' : 'flex flex-col items-start gap-1'}>
 			<span className="whitespace-nowrap">{formatAirDate(releaseDate)}</span>
-			<Chip size="sm" variant="flat" color={upcoming ? 'primary' : 'default'}>
-				{releaseDate === null ? 'TBD' : upcoming ? 'Upcoming' : 'Released'}
-			</Chip>
+			{inline ? (
+				<CompactStatusIcon icon={icon} label={label} color={color} />
+			) : (
+				<Chip size="sm" variant="flat" color={color}>
+					{label}
+				</Chip>
+			)}
 			{releaseDetails && <span className="text-tiny text-default-600">{releaseDetails}</span>}
 		</div>
 	)
@@ -241,6 +249,7 @@ function MovieWatchlist({ selectedMovie }: { selectedMovie: number | null }) {
 					status={movie.localStatus}
 					past={movie.releaseDate !== null && movie.releaseDate <= today}
 					stale={movie.localEvidenceStale}
+					compact={true}
 				/>
 			),
 		},
@@ -248,7 +257,7 @@ function MovieWatchlist({ selectedMovie }: { selectedMovie: number | null }) {
 			key: 'torrent',
 			label: 'Torrents',
 			sort: (movie) => movie.torrentStatus,
-			cell: (movie) => <MediaTorrentStatusChip status={movie.torrentStatus} stale={movie.torrentEvidenceStale} />,
+			cell: (movie) => <MediaTorrentStatusChip status={movie.torrentStatus} stale={movie.torrentEvidenceStale} compact={true} />,
 		},
 		{
 			key: 'actions',
@@ -435,7 +444,7 @@ function ShowWatchlist() {
 			key: 'torrent',
 			label: 'Torrents',
 			sort: (show) => show.torrentStatus,
-			cell: (show) => <MediaTorrentStatusChip status={show.torrentStatus} stale={show.torrentEvidenceStale} />,
+			cell: (show) => <MediaTorrentStatusChip status={show.torrentStatus} stale={show.torrentEvidenceStale} compact={true} />,
 		},
 		{
 			key: 'actions',

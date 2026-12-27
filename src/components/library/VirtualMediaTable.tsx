@@ -24,24 +24,7 @@ import type { MediaColumn } from './MediaTable.tsx'
 
 const tableLayoutOptions = { estimatedRowHeight: 76, headingHeight: 44 }
 const listLayoutOptions = { estimatedRowHeight: 240, gap: 8 }
-const selectionWidth = 48
-const columnWidths: Readonly<Record<string, number>> = {
-	year: 60,
-	match: 115,
-	files: 52,
-	'total-size': 88,
-	local: 73,
-	torrent: 135,
-	episodes: 73,
-	missing: 72,
-	'show-status': 60,
-	'next-air-date': 112,
-	fileCount: 65,
-	size: 84,
-	modified: 166,
-	association: 224,
-	actions: 218,
-}
+const selectionWidth = 40
 const mobileSpans = { half: 'col-span-2', 'three-quarters': 'col-span-3', full: 'col-span-full' }
 const listClass = 'min-h-0 min-w-0 flex-1 overflow-auto outline-none'
 const focusRing =
@@ -51,8 +34,9 @@ const rowColors = 'bg-content1 data-[stripe]:bg-default-100 data-[hovered]:bg-de
 type VirtualSelection = {
 	selectionMode: 'multiple'
 	selectionBehavior: 'replace'
+	allowDuplicateSelectionEvents: boolean
 	disabledBehavior: 'selection'
-	selectedKeys: Key[]
+	selectedKeys: Iterable<Key>
 	disabledKeys: Key[]
 	onSelectionChange: (selection: Selection) => void
 }
@@ -82,13 +66,6 @@ function SelectionCheckbox() {
 			}
 		</Checkbox>
 	)
-}
-
-function virtualColumnSize<MediaRow>(column: MediaColumn<MediaRow>, fillColumn?: string) {
-	if (fillColumn === column.key || column.rowHeader) {
-		return { width: '1fr' as const, minWidth: 140 }
-	}
-	return { width: columnWidths[column.key] ?? 100 }
 }
 
 function desktopTable() {
@@ -168,7 +145,13 @@ export function VirtualMediaTable<Item>({
 				<Table {...selection} aria-label={label} ref={scrollRef} className={listClass} sortDescriptor={sort} onSortChange={onSort}>
 					<TableHeader className="z-20 h-full bg-default-100 text-tiny font-semibold text-default-600">
 						{selection && (
-							<Column id="select" width={selectionWidth} className="flex h-full items-center px-3" aria-label="Select all">
+							<Column
+								id="select"
+								width={selectionWidth}
+								minWidth={selectionWidth}
+								className="flex h-full items-center px-2.5"
+								aria-label="Select all"
+							>
 								<SelectionCheckbox />
 							</Column>
 						)}
@@ -176,7 +159,8 @@ export function VirtualMediaTable<Item>({
 							{(column) => (
 								<Column
 									id={column.key}
-									{...virtualColumnSize(column, fillColumn)}
+									width={column.key === fillColumn ? '1fr' : (column.virtualWidth ?? 100)}
+									minWidth={column.key === fillColumn ? 160 : column.virtualWidth}
 									className={`flex h-full items-center gap-1 whitespace-nowrap px-2 data-[allows-sorting]:cursor-pointer ${focusRing}`}
 									allowsSorting={Boolean(column.sort ?? column.sortable)}
 									isRowHeader={column.rowHeader}
@@ -192,7 +176,7 @@ export function VirtualMediaTable<Item>({
 							)}
 						</Collection>
 					</TableHeader>
-					<TableBody items={rows} dependencies={[columns, selectable, onRowContextMenu]}>
+					<TableBody items={rows} dependencies={[columns, fillColumn, selectable, onRowContextMenu]}>
 						{({ id, item, index }) => (
 							<Row
 								id={id}
@@ -201,7 +185,7 @@ export function VirtualMediaTable<Item>({
 								onContextMenu={onRowContextMenu ? (event) => onRowContextMenu(item, event) : undefined}
 							>
 								{selectable && (
-									<Cell className={`flex min-h-full items-center px-3 py-2 ${focusRing}`}>
+									<Cell className={`flex min-h-full items-center px-2.5 py-2 ${focusRing}`}>
 										<SelectionCheckbox />
 									</Cell>
 								)}
@@ -211,7 +195,13 @@ export function VirtualMediaTable<Item>({
 											id={`${id}:${column.key}`}
 											className={`flex min-h-full min-w-0 items-center px-2 py-2 text-small ${focusRing}`}
 										>
-											{() => <div className="w-full min-w-0 [overflow-wrap:anywhere]">{column.cell(item)}</div>}
+											{() => (
+												<div
+													className={`w-full min-w-0 ${column.key === fillColumn ? '[overflow-wrap:anywhere]' : 'whitespace-nowrap'}`}
+												>
+													{column.cell(item)}
+												</div>
+											)}
 										</Cell>
 									)}
 								</Collection>

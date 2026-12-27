@@ -130,7 +130,11 @@ function releaseColumns(filters: ReleaseTagSelection): MediaColumn<TrackerReleas
 			rowHeader: true,
 			compact: { span: 'full' },
 			sort: (release) => release.name,
-			cell: (release) => <span className="font-medium max-md:leading-snug">{release.name}</span>,
+			cell: ({ name }) => (
+				<span className="block font-medium max-md:leading-snug lg:w-0 lg:min-w-full lg:truncate" title={name}>
+					{name}
+				</span>
+			),
 		},
 		{
 			key: 'tags',

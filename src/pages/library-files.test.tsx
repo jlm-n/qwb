@@ -58,6 +58,61 @@ afterEach(() => {
 	localStorage.clear()
 })
 
+test('keeps the Auto page and Shift range when the selection controls change the available height', async () => {
+	const folders = Array.from({ length: 10 }, (_, index) => ({ ...showFolder, path: `Folder ${index + 1}` }))
+	const pageRequests = vi.fn<(limit: number) => void>()
+	let wrapperHeight = 260
+	const geometry = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+		const height = this.firstElementChild?.matches('table') ? wrapperHeight : this.matches('thead, [data-list-table-row]') ? 40 : 0
+		return new DOMRect(0, 0, 800, height)
+	})
+	vi.stubGlobal(
+		'fetch',
+		vi.fn<typeof fetch>().mockImplementation((input) => {
+			const limit = Number(new URL(String(input)).searchParams.get('limit'))
+			pageRequests(limit)
+			return Promise.resolve(Response.json({ folders: folders.slice(0, limit), total: folders.length }))
+		})
+	)
+	const row = (index: number) => screen.getByText(`Folder ${index}`).closest('tr') as HTMLTableRowElement
+	function pressRow(index: number, shiftKey = false) {
+		const cell = within(row(index)).getByRole('rowheader')
+		const pointer = { pointerType: 'mouse', pointerId: 1, button: 0, shiftKey }
+		fireEvent.pointerDown(cell, pointer)
+		fireEvent.pointerUp(cell, pointer)
+		fireEvent.click(cell, { shiftKey, detail: 1 })
+	}
+	try {
+		openFiles()
+		await screen.findByText('Folder 5')
+		expect(pageRequests).toHaveBeenLastCalledWith(5)
+		const batchButton = screen.getByRole<HTMLButtonElement>('button', { name: 'Batch actions' })
+		expect(batchButton.disabled).toBe(true)
+		pageRequests.mockClear()
+
+		fireEvent.click(within(row(1)).getByRole('checkbox'))
+		wrapperHeight = 220
+		fireEvent.resize(window)
+		fireEvent.click(within(row(5)).getByRole('checkbox'))
+		expect(screen.getByText('2 selected')).toBeTruthy()
+		expect(batchButton.disabled).toBe(false)
+		expect(pageRequests).not.toHaveBeenCalled()
+
+		pressRow(1)
+		pressRow(5, true)
+		expect(screen.getByText('5 selected')).toBeTruthy()
+		pressRow(3, true)
+		expect(screen.getByText('3 selected')).toBeTruthy()
+		expect(within(row(5)).getByRole<HTMLInputElement>('checkbox').checked).toBe(false)
+
+		fireEvent.click(screen.getByRole('button', { name: 'Clear selection' }))
+		await waitFor(() => expect(pageRequests).toHaveBeenCalledExactlyOnceWith(4))
+		expect(screen.getByText('0 selected')).toBeTruthy()
+	} finally {
+		geometry.mockRestore()
+	}
+})
+
 test('pages the cached folder inventory and restores its sorting and filters on remount', async () => {
 	const cachedFolders: LibraryFolder[] = Array.from({ length: 61 }, (_, offset) => ({
 		root: 'movies',
@@ -263,7 +318,7 @@ test('loads All folders in one request, restores it on remount and leaves folder
 })
 
 test('opens the Library torrent search drawer for a folder', async () => {
-	const rootLevel: LibraryFolder = { ...showFolder, root: 'movies', path: '' }
+	const rootLevel: LibraryFolder = { ...showFolder, root: 'movies', path: '', stale: true }
 	const search = vi.fn()
 	vi.stubGlobal(
 		'fetch',
@@ -298,6 +353,7 @@ test('opens the Library torrent search drawer for a folder', async () => {
 	expect(within(row).getByText('1 unknown')).toBeTruthy()
 	const rootRow = (await screen.findByText('Root files (Movies)')).closest('tr') as HTMLTableRowElement
 	expect(within(rootRow).queryByText('/movies')).toBeNull()
+	expect(within(rootRow).getByText('Mixed (last known)').classList.contains('sr-only')).toBe(true)
 
 	fireEvent.click(within(row).getByRole('button', { name: 'Search trackers for /tvshows/Example Show' }))
 	const dialog = within(await screen.findByRole('dialog'))
@@ -379,7 +435,9 @@ test('expands, paginates, and reuses cached folder branches recursively', async 
 	fireEvent.click(first.getByText('1 torrent link'))
 	const links = within(await first.findByRole('list', { name: 'Torrent links for Example Show/Season 1/Episode 01.mkv' }))
 	expect(links.getByText('Example Show S01E01')).toBeTruthy()
-	expect(links.getByText('Path match · Complete')).toBeTruthy()
+	expect(links.getByText('Path match')).toBeTruthy()
+	expect(links.getByText('Complete').classList.contains('sr-only')).toBe(true)
+	expect(links.getByText('100%')).toBeTruthy()
 	expect(Object.fromEntries(requests[0])).toEqual({ root: folder.root, path: folder.path, offset: '0', limit: '50' })
 	expect(Object.fromEntries(requests[1])).toEqual({ root: season.root, path: season.path, offset: '0', limit: '50' })
 

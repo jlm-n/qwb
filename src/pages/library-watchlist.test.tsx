@@ -43,7 +43,15 @@ test('opens the exact watchlist movie even when the TV tab and a movie filter we
 
 test('uses compact secondary columns and a truncating title in both watchlist tables', async () => {
 	const title = 'Harbor Lights and the Long Story of the Other Side of the Bay'
-	const watchedMovie = { ...movie(25, title), libraryTitleKey: 'tmdb_25', releaseType: 'Digital', releaseRegion: 'US' }
+	const watchedMovie: WatchlistMovie = {
+		...movie(25, title),
+		libraryTitleKey: 'tmdb_25',
+		releaseType: 'Digital',
+		releaseRegion: 'US',
+		localStatus: 'present',
+		localEvidenceStale: true,
+		torrentStatus: 'complete',
+	}
 	const movies: MovieWatchlistResponse = { movies: [watchedMovie], tmdb: true, trackers: ['Aither'] }
 	const shows: ShowWatchlistResponse = {
 		shows: [
@@ -57,7 +65,8 @@ test('uses compact secondary columns and a truncating title in both watchlist ta
 				metadata: watchedMovie.metadata,
 				addedAt: watchedMovie.addedAt,
 				localStatus: 'unknown',
-				torrentStatus: 'none',
+				torrentStatus: 'queued',
+				torrentEvidenceStale: true,
 				fileCount: 0,
 				nextEpisode: { id: 1, season: 1, number: 2, title, airDate: '2026-03-16' },
 			},
@@ -86,6 +95,9 @@ test('uses compact secondary columns and a truncating title in both watchlist ta
 	expect(movieTable.getByRole('link', { name: 'View on TMDB' }).getAttribute('href')).toBe('https://www.themoviedb.org/movie/25')
 	expect(movieTable.getByRole('columnheader', { name: 'Movie' }).classList.contains('w-px')).toBe(false)
 	expect(movieTable.getByRole('columnheader', { name: 'Release date' }).classList.contains('w-px')).toBe(true)
+	expect(movieTable.getByText('TBD').classList.contains('sr-only')).toBe(true)
+	expect(movieTable.getByText('Complete').classList.contains('sr-only')).toBe(true)
+	expect(movieTable.getByText('On disk (last known)').closest('.text-warning-700')).toBeTruthy()
 
 	fireEvent.click(screen.getByRole('button', { name: 'TV shows' }))
 	const showTable = within(await screen.findByRole('grid', { name: 'TV show watchlist' }))
@@ -95,4 +107,5 @@ test('uses compact secondary columns and a truncating title in both watchlist ta
 	expect(showTable.getByTitle(`S01E02 · ${title}`).classList.contains('truncate')).toBe(true)
 	expect(showTable.getByRole('columnheader', { name: 'TV show' }).classList.contains('w-px')).toBe(false)
 	expect(showTable.getByRole('columnheader', { name: 'Next episode' }).classList.contains('w-px')).toBe(true)
+	expect(showTable.getByText('Queued (last known)').closest('.text-warning-700')).toBeTruthy()
 })

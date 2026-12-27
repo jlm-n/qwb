@@ -1,32 +1,52 @@
 import { TrackerChip } from '@/components/trackerChips/TrackerChip'
 import type { FolderTreeRow } from '@/hooks/useLibraryFolderTree'
 import { torrentDetailsPath } from '@/lib/torrentLinks'
-import type { LibraryAssociation, LibraryFile, LibraryTorrentLink } from '@/types/library-inventory'
-import { Accordion, AccordionItem, Alert, Button, Chip, Spinner } from '@heroui/react'
+import type { LibraryFile, LibraryFolderAssociation, LibraryTorrentLink } from '@/types/library-inventory'
+import { Accordion, AccordionItem, Alert, Button, Spinner } from '@heroui/react'
+import { IconHelpCircle, IconLayersIntersect2, IconLink, IconLinkOff } from '@tabler/icons-react'
 import { Link } from 'react-router-dom'
 import { folderLocation } from './FolderDeleteDialog.tsx'
 import { useLibraryCapabilities } from './LibraryLayout.tsx'
 import { MediaFileTags } from './MediaFileTags.tsx'
+import { TorrentLinkProgress } from './mediaEvidence.tsx'
+import { CompactStatusIcon } from './mediaStatus.tsx'
 
 export const folderTreeIndent = 18
 const folderLabelIndent = 24 + 4
 const ASSOCIATION = {
-	linked: { color: 'success', label: 'Linked' },
-	unassociated: { color: 'default', label: 'Unassociated' },
-	unknown: { color: 'warning', label: 'Unknown' },
-} as const satisfies Record<LibraryAssociation, { color: string; label: string }>
+	linked: { icon: IconLink, color: 'success', label: 'Linked' },
+	unassociated: { icon: IconLinkOff, color: 'default', label: 'Unassociated' },
+	unknown: { icon: IconHelpCircle, color: 'default', label: 'Unknown' },
+	mixed: { icon: IconLayersIntersect2, color: 'primary', label: 'Mixed' },
+} as const
 
-function TorrentLinkDetails({ torrent, sharedClient }: { torrent: LibraryTorrentLink; sharedClient: boolean }) {
-	const progress = torrent.progress === 1 ? 'Complete' : `${Math.floor(torrent.progress * 100)}% downloaded`
+export function FileAssociationStatus({
+	association,
+	stale,
+	incomplete,
+}: { association: LibraryFolderAssociation; stale?: boolean; incomplete?: boolean }) {
+	const { icon, color, label } = ASSOCIATION[association]
+	return (
+		<CompactStatusIcon
+			icon={icon}
+			label={association === 'unknown' && incomplete ? 'Unknown (torrent inventory incomplete)' : label}
+			color={association === 'unknown' && incomplete ? 'warning' : color}
+			stale={association !== 'unknown' && stale}
+		/>
+	)
+}
+
+function TorrentLinkDetails({ torrent, sharedClient, stale }: { torrent: LibraryTorrentLink; sharedClient: boolean; stale?: boolean }) {
 	return (
 		<li className="min-w-0 border-t border-divider py-2 first:border-0">
 			<div className="flex flex-wrap items-center gap-x-2 gap-y-1">
 				<p className="break-all font-medium">{torrent.name}</p>
 				{torrent.tracker && <TrackerChip tracker={torrent.tracker} />}
 			</div>
-			<p className="text-tiny text-default-600">
-				{torrent.evidence === 'hardlink' ? 'Hardlink' : 'Path match'} · {torrent.priority === 0 ? 'Skipped' : progress}
-			</p>
+			<div className="flex items-center gap-2 whitespace-nowrap text-tiny text-default-600">
+				<span>{torrent.evidence === 'hardlink' ? 'Hardlink' : 'Path match'}</span>
+				<TorrentLinkProgress torrent={torrent} stale={stale} />
+			</div>
 			<code className="break-all text-tiny text-default-500">
 				{sharedClient ? (
 					<Link className="text-primary hover:underline" to={torrentDetailsPath(torrent.hash)}>
@@ -51,14 +71,12 @@ export function FolderFileName({ file, depth }: { file: LibraryFile; depth: numb
 	)
 }
 
-export function FileAssociation({ file }: { file: LibraryFile }) {
-	const { sharedClient } = useLibraryCapabilities()
-	const { color, label } = ASSOCIATION[file.association]
+export function FileAssociation({ file, evidenceStale }: { file: LibraryFile; evidenceStale?: boolean }) {
+	const { sharedClient, status } = useLibraryCapabilities()
+	const stale = file.stale || evidenceStale || status?.refreshes?.torrents.stale
 	return (
 		<div className="min-w-0 space-y-1 whitespace-nowrap">
-			<Chip size="sm" variant="flat" color={color}>
-				{label}
-			</Chip>
+			<FileAssociationStatus association={file.association} stale={stale} incomplete={file.incompleteEvidence} />
 			{file.torrents.length > 0 && (
 				<Accordion
 					isCompact={true}
@@ -76,6 +94,7 @@ export function FileAssociation({ file }: { file: LibraryFile }) {
 									key={`${torrent.hash}:${torrent.index}`}
 									torrent={torrent}
 									sharedClient={sharedClient}
+									stale={stale}
 								/>
 							))}
 						</ul>

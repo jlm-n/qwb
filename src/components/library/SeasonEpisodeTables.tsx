@@ -15,6 +15,7 @@ import { RefreshProgress } from './RefreshStatus.tsx'
 import { ScopedMediaInfoProgress, type ScopedMediaInfoRefresh } from './ScopedMediaInfoRefresh.tsx'
 import { TableDisclosureButton } from './TableDisclosureButton.tsx'
 import { TrackerSearchButton } from './TrackerSearchButton.tsx'
+import { FileAssociationStatus } from './folderTreeCells.tsx'
 import { type EpisodeEvidenceTab, episodeCode, episodeColumns, episodeSearchFields, episodeTrackerColumn } from './mediaEvidence.tsx'
 import { type MediaAvailability, MediaAvailabilityFilter, isMediaAvailability, matchesAvailability } from './mediaStatus.tsx'
 
@@ -52,6 +53,11 @@ function EpisodeFileList({ id, episode }: { id: string; episode: MediaEpisode })
 						</p>
 						<MediaFileTags tags={file.mediaInfo} />
 					</div>
+					<FileAssociationStatus
+						association={file.association}
+						stale={file.stale || episode.torrentEvidenceStale}
+						incomplete={file.incompleteEvidence}
+					/>
 					<span className="shrink-0 whitespace-nowrap tabular-nums text-default-600">{prettyBytes(file.size)}</span>
 				</li>
 			))}

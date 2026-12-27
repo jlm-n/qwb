@@ -335,7 +335,9 @@ function TorrentFileList({
 						<TableRow key={index}>
 							<TableCell className={compactColumn}>{index}</TableCell>
 							<TableCell className="whitespace-nowrap">
-								<FileNameCell fileName={name} onNamePressed={onNamePressed} />
+								<div className="w-0 min-w-full overflow-x-auto" title={name}>
+									<FileNameCell fileName={name} onNamePressed={onNamePressed} />
+								</div>
 							</TableCell>
 							<TableCell className={compactColumn}>{prettyBytes(size)}</TableCell>
 							<TableCell className={compactColumn}>
@@ -383,7 +385,7 @@ function TorrentFileList({
 								title="Normalize name"
 								radius="sm"
 								className="m-auto -mr-1"
-									onPress={() => setNewName(normalizeFileName(newName) || newName)}
+								onPress={() => setNewName(normalizeFileName(newName) || newName)}
 							>
 								<IconWand width={16} />
 							</Button>

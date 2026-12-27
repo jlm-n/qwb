@@ -30,7 +30,7 @@ export const TORRENT_TABLE_COLUMNS: ColumnOption[] = [
 		name: 'SPEED DL',
 		description: 'the current download speed of the torrent',
 		sortable: true,
-		width: 120,
+		width: 102,
 	},
 	{
 		uid: 'downloaded',
@@ -51,7 +51,7 @@ export const TORRENT_TABLE_COLUMNS: ColumnOption[] = [
 		name: 'SPEED UP',
 		description: 'torrent current upload speed',
 		sortable: true,
-		width: 120,
+		width: 102,
 	},
 	{
 		uid: 'uploaded',
@@ -80,7 +80,7 @@ export const TORRENT_TABLE_COLUMNS: ColumnOption[] = [
 		name: 'SIZE',
 		description: 'torrent total size',
 		sortable: true,
-		width: 120,
+		width: 86,
 	},
 
 	{
@@ -161,7 +161,7 @@ export const TORRENT_TABLE_COLUMNS: ColumnOption[] = [
 		name: 'PROGRESS',
 		description: 'torrent current progress in %',
 		sortable: true,
-		width: 120,
+		width: 104,
 	},
 
 	{
@@ -169,14 +169,14 @@ export const TORRENT_TABLE_COLUMNS: ColumnOption[] = [
 		name: 'COMPLETED',
 		description: 'torrent completion date',
 		sortable: true,
-		width: 200,
+		width: 164,
 	},
 	{
 		uid: 'added_on',
 		name: 'ADDED',
 		description: 'torrent added date',
 		sortable: true,
-		width: 200,
+		width: 164,
 	},
 	{
 		uid: 'tracker',

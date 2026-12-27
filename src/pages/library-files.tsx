@@ -7,7 +7,13 @@ import { type MediaColumn, MediaTable } from '@/components/library/MediaTable'
 import { ScopedMediaInfoProgress, useScopedMediaInfoRefresh } from '@/components/library/ScopedMediaInfoRefresh'
 import { TableDisclosureButton } from '@/components/library/TableDisclosureButton'
 import { TrackerSearchDialog } from '@/components/library/TrackerSearchButton'
-import { FileAssociation, FolderChildControls, FolderFileName, folderTreeIndent } from '@/components/library/folderTreeCells'
+import {
+	FileAssociation,
+	FileAssociationStatus,
+	FolderChildControls,
+	FolderFileName,
+	folderTreeIndent,
+} from '@/components/library/folderTreeCells'
 import { MediaError } from '@/components/library/mediaStatus'
 import { type FolderTreeRow, folderTreeRowKey, useLibraryFolderTree } from '@/hooks/useLibraryFolderTree'
 import { useLibraryTablePreference } from '@/hooks/useLibraryTablePreference'
@@ -19,7 +25,6 @@ import type {
 	LibraryAssociation,
 	LibraryFileSort,
 	LibraryFolder,
-	LibraryFolderAssociation,
 	LibraryFolderFilters,
 	LibraryFolderPage,
 	LibraryStatus,
@@ -29,7 +34,6 @@ import {
 	Accordion,
 	AccordionItem,
 	Button,
-	Chip,
 	Dropdown,
 	DropdownItem,
 	DropdownMenu,
@@ -48,6 +52,7 @@ import { useDebounce } from 'use-debounce'
 const FILES_TABLE_ID = 'files'
 const MAX_SEARCH_LENGTH = 200
 const noFolders: LibraryFolder[] = []
+const noSelectedRows: ReadonlySet<string | number> = new Set()
 const FILTERS: Record<LibraryFolderFilters['association'], string> = {
 	all: 'Any association',
 	linked: 'Linked',
@@ -63,12 +68,6 @@ const FILE_TYPES: Record<LibraryFolderFilters['type'], string> = {
 	other: 'Other',
 }
 const ASSOCIATION_STATUSES: LibraryAssociation[] = ['linked', 'unassociated', 'unknown']
-const ASSOCIATION_COLORS: Record<LibraryFolderAssociation, 'success' | 'default' | 'warning' | 'secondary'> = {
-	linked: 'success',
-	unassociated: 'default',
-	unknown: 'warning',
-	mixed: 'secondary',
-}
 const FILE_SORT_COLUMNS: readonly LibraryFileSort[] = ['path', 'size', 'modified', 'association']
 const INITIAL_SORT: SortDescriptor = { column: 'path', direction: 'ascending' }
 const modifiedAtFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
@@ -123,12 +122,10 @@ function FolderName({
 	)
 }
 
-function FolderAssociation({ folder }: { folder: LibraryFolder }) {
+function FolderAssociation({ folder, evidenceStale }: { folder: LibraryFolder; evidenceStale?: boolean }) {
 	return (
 		<div className="space-y-1 whitespace-nowrap">
-			<Chip size="sm" variant="flat" color={ASSOCIATION_COLORS[folder.association]}>
-				{FILTERS[folder.association]}
-			</Chip>
+			<FileAssociationStatus association={folder.association} stale={folder.stale || evidenceStale} />
 			{folder.association === 'mixed' && (
 				<ul aria-label="Association breakdown" className="flex items-center gap-x-2 text-tiny text-default-600">
 					{ASSOCIATION_STATUSES.map((status) => (
@@ -195,7 +192,8 @@ function canSelectInventoryRow(row: FolderTreeRow) {
 function inventoryColumns(
 	onAction: (action: InventoryAction, target: InventoryTarget) => void,
 	toggle: ReturnType<typeof useLibraryFolderTree>['toggle'],
-	loadChildren: ReturnType<typeof useLibraryFolderTree>['loadChildren']
+	loadChildren: ReturnType<typeof useLibraryFolderTree>['loadChildren'],
+	torrentEvidenceStale?: boolean
 ): MediaColumn<FolderTreeRow>[] {
 	return [
 		{
@@ -217,6 +215,7 @@ function inventoryColumns(
 		{
 			key: 'fileCount',
 			label: 'Files',
+			virtualWidth: 64,
 			cell: (row) =>
 				row.kind === 'folder' && (
 					<span className="whitespace-nowrap tabular-nums text-default-600">{row.folder.fileCount.toLocaleString()}</span>
@@ -225,6 +224,7 @@ function inventoryColumns(
 		{
 			key: 'size',
 			label: 'Size',
+			virtualWidth: 84,
 			sortable: true,
 			cell: (row) => {
 				const entry = inventoryEntry(row)
@@ -234,6 +234,7 @@ function inventoryColumns(
 		{
 			key: 'modified',
 			label: 'Modified',
+			virtualWidth: 166,
 			sortable: true,
 			cell: (row) => {
 				const entry = inventoryEntry(row)
@@ -254,10 +255,11 @@ function inventoryColumns(
 		{
 			key: 'association',
 			label: 'Torrent association',
+			virtualWidth: 224,
 			sortable: true,
 			cell: (row) => {
 				if (row.kind === 'folder') {
-					return <FolderAssociation folder={row.folder} />
+					return <FolderAssociation folder={row.folder} evidenceStale={torrentEvidenceStale} />
 				}
 				return row.kind === 'file' && <FileAssociation file={row.file} />
 			},
@@ -265,6 +267,7 @@ function inventoryColumns(
 		{
 			key: 'actions',
 			label: 'Actions',
+			virtualWidth: 218,
 			cell: (row) => {
 				if (row.kind === 'children') {
 					return null
@@ -551,32 +554,32 @@ function FileBatchActions({
 		}
 	}
 
-	if (selectedRows.size === 0 && !mediaInfo.job && !batchDelete) {
-		return null
-	}
 	return (
 		<div className="flex w-full flex-wrap items-center gap-2">
-			{selectedRows.size > 0 && (
-				<Dropdown placement="bottom-start">
-					<DropdownTrigger>
-						<Button size="sm" variant="flat" endContent={<IconChevronDown aria-hidden={true} size={16} />}>
-							Batch actions
-						</Button>
-					</DropdownTrigger>
-					<DropdownMenu
-						aria-label="Batch actions"
-						disabledKeys={mediaInfo.pending || mediaInfoRunning ? ['mediainfo'] : []}
-						onAction={(action) => runBatch(String(action))}
+			<Dropdown placement="bottom-start">
+				<DropdownTrigger>
+					<Button
+						size="sm"
+						variant="flat"
+						isDisabled={selectedRows.size === 0}
+						endContent={<IconChevronDown aria-hidden={true} size={16} />}
 					>
-						<DropdownItem key="mediainfo" startContent={<IconFileInfo aria-hidden={true} size={16} />}>
-							Scan MediaInfo
-						</DropdownItem>
-						<DropdownItem key="delete" color="danger" startContent={<IconTrash aria-hidden={true} size={16} />}>
-							Delete
-						</DropdownItem>
-					</DropdownMenu>
-				</Dropdown>
-			)}
+						Batch actions
+					</Button>
+				</DropdownTrigger>
+				<DropdownMenu
+					aria-label="Batch actions"
+					disabledKeys={mediaInfo.pending || mediaInfoRunning ? ['mediainfo'] : []}
+					onAction={(action) => runBatch(String(action))}
+				>
+					<DropdownItem key="mediainfo" startContent={<IconFileInfo aria-hidden={true} size={16} />}>
+						Scan MediaInfo
+					</DropdownItem>
+					<DropdownItem key="delete" color="danger" startContent={<IconTrash aria-hidden={true} size={16} />}>
+						Delete
+					</DropdownItem>
+				</DropdownMenu>
+			</Dropdown>
 			<ScopedMediaInfoProgress job={mediaInfo.job} />
 			{batchDelete && <FolderDeleteDialog targets={batchDelete} onClose={() => setBatchDelete(undefined)} onDeleted={onDeleted} />}
 		</div>
@@ -601,10 +604,13 @@ export function LibraryFilesPage() {
 	const [sort, setSort] = useLibraryTablePreference(FILES_TABLE_ID, 'sort', INITIAL_SORT, isFileSort)
 	const [pageSelection, setPageSelection] = useState<InventoryRequest>()
 	const [selection, setSelection] = useState<{ action: InventoryAction; target: InventoryTarget }>()
-	const [selectedRows, setSelectedRows] = useState<Exclude<Selection, 'all'>>(() => new Set())
+	const [rowSelection, setRowSelection] = useState<{ keys: Exclude<Selection, 'all'>; pageSize: number }>()
 	const [deletedCount, setDeletedCount] = useState(0)
 	const [localRevision, setLocalRevision] = useState(0)
-	const { rowsPerPage, pageSize, tableRef, setRowsPerPage } = useTablePageSize(FILES_TABLE_ID, false, true)
+	const { rowsPerPage, pageSize: measuredPageSize, tableRef, setRowsPerPage } = useTablePageSize(FILES_TABLE_ID, false, true)
+	const selectedRows = rowSelection?.keys ?? noSelectedRows
+	// Keep the current server page while the toolbar or selection summary resizes the table.
+	const pageSize = rowsPerPage === 'auto' ? (rowSelection?.pageSize ?? measuredPageSize) : measuredPageSize
 	const filters = useMemo<LibraryFolderFilters>(
 		() => ({
 			association,
@@ -623,14 +629,21 @@ export function LibraryFilesPage() {
 	const { rows, toggle, loadChildren } = useLibraryFolderTree(result?.folders ?? noFolders, revision, localRevision)
 	const visibleKeys = useMemo(() => new Set<string | number>(rows.filter(canSelectInventoryRow).map(folderTreeRowKey)), [rows])
 	useEffect(() => {
-		setSelectedRows((current) => {
-			const visibleSelection = [...current].filter((key) => visibleKeys.has(key))
-			return visibleSelection.length === current.size ? current : new Set(visibleSelection)
+		setRowSelection((current) => {
+			if (!current) {
+				return current
+			}
+			const visibleSelection = [...current.keys].filter((key) => visibleKeys.has(key))
+			if (visibleSelection.length === 0) {
+				return undefined
+			}
+			return visibleSelection.length === current.keys.size ? current : { ...current, keys: new Set(visibleSelection) }
 		})
 	}, [visibleKeys])
 
 	function changeRowSelection(selection: Selection) {
-		setSelectedRows(selection === 'all' ? new Set(visibleKeys) : selection)
+		const keys = selection === 'all' ? new Set(visibleKeys) : selection
+		setRowSelection(keys.size > 0 ? { keys, pageSize } : undefined)
 	}
 
 	function refreshInventoryView() {
@@ -642,9 +655,10 @@ export function LibraryFilesPage() {
 		refreshInventoryView()
 	}
 
+	const torrentEvidenceStale = status?.refreshes?.torrents.stale
 	const columns = useMemo(
-		() => inventoryColumns((action, target) => setSelection({ action, target }), toggle, loadChildren),
-		[toggle, loadChildren]
+		() => inventoryColumns((action, target) => setSelection({ action, target }), toggle, loadChildren, torrentEvidenceStale),
+		[toggle, loadChildren, torrentEvidenceStale]
 	)
 	const scanning = status?.scanning === true
 	const emptyMessage = inventoryEmptyMessage(filters, scanning, error)
@@ -692,7 +706,7 @@ export function LibraryFilesPage() {
 						/>
 					</>
 				}
-				summary={<FileInventorySummary total={total} selected={selectedRows.size} onClear={() => setSelectedRows(new Set())} />}
+				summary={<FileInventorySummary total={total} selected={selectedRows.size} onClear={() => setRowSelection(undefined)} />}
 				remote={{
 					sort,
 					onSortChange: setSort,
@@ -701,6 +715,7 @@ export function LibraryFilesPage() {
 					onPageChange: setPage,
 					rowsPerPage,
 					onRowsPerPageChange: (selection) => {
+						setRowSelection(undefined)
 						setRowsPerPage(selection)
 						setPage(1)
 					},

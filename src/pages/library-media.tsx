@@ -240,19 +240,16 @@ const titleColumns: MediaColumn<MediaTitle>[] = [
 		cell: (row) => {
 			const folder = displayFolder(row)
 			return (
-				<div className="flex items-center gap-3">
+				<div className="flex w-0 min-w-full items-center gap-3">
 					<MediaPoster kind={row.kind} url={row.matchStatus === 'matched' ? row.metadata?.posterUrl : undefined} />
-					<div className={row.kind === 'show' ? 'min-w-0 flex-1' : 'min-w-0'}>
+					<div className="min-w-0 flex-1">
 						<Link
 							className="font-medium text-primary hover:underline"
 							to={`${libraryPath[row.kind]}/${encodeURIComponent(row.key)}`}
 						>
 							{row.title}
 						</Link>
-						<p
-							className={`max-w-sm text-tiny text-default-600 ${row.kind === 'show' ? 'w-0 min-w-full truncate' : 'break-all'}`}
-							title={folder}
-						>
+						<p className="truncate text-tiny text-default-600" title={folder}>
 							{folder}
 						</p>
 					</div>
@@ -260,17 +257,19 @@ const titleColumns: MediaColumn<MediaTitle>[] = [
 			)
 		},
 	},
-	{ key: 'year', label: 'Year', compact: { showLabel: true }, sort: (row) => row.year, cell: (row) => row.year ?? '—' },
+	{ key: 'year', label: 'Year', virtualWidth: 52, compact: { showLabel: true }, sort: (row) => row.year, cell: (row) => row.year ?? '—' },
 	{
 		key: 'match',
 		label: 'Metadata',
-		compact: { span: 'three-quarters' },
+		virtualWidth: 80,
+		compact: { span: 'three-quarters', showLabel: true },
 		sort: (row) => row.matchStatus,
-		cell: (row) => <MetadataMatchStatus status={row.matchStatus} compact={row.kind === 'show'} />,
+		cell: (row) => <MetadataMatchStatus status={row.matchStatus} compact={true} />,
 	},
 	{
 		key: 'files',
 		label: 'Files',
+		virtualWidth: 54,
 		compact: { showLabel: true },
 		sort: (row) => row.fileCount,
 		cell: (row) => row.fileCount.toLocaleString(),
@@ -278,6 +277,7 @@ const titleColumns: MediaColumn<MediaTitle>[] = [
 	{
 		key: 'total-size',
 		label: 'Total size',
+		virtualWidth: 82,
 		compact: { span: 'three-quarters', showLabel: true },
 		sort: (row) => row.totalFileSize ?? null,
 		cell: (row) => (
@@ -287,16 +287,18 @@ const titleColumns: MediaColumn<MediaTitle>[] = [
 	{
 		key: 'local',
 		label: 'Local file',
+		virtualWidth: 81,
 		compact: { span: 'half', showLabel: true },
 		sort: (row) => row.localStatus,
-		cell: (row) => <LocalFileStatus status={row.localStatus} stale={row.localEvidenceStale} compact={row.kind === 'show'} />,
+		cell: (row) => <LocalFileStatus status={row.localStatus} stale={row.localEvidenceStale} compact={true} />,
 	},
 	{
 		key: 'torrent',
 		label: 'Torrent',
+		virtualWidth: 72,
 		compact: { span: 'half', showLabel: true },
 		sort: (row) => row.torrentStatus,
-		cell: (row) => <MediaTorrentStatusChip status={row.torrentStatus} stale={row.torrentEvidenceStale} compact={row.kind === 'show'} />,
+		cell: (row) => <MediaTorrentStatusChip status={row.torrentStatus} stale={row.torrentEvidenceStale} compact={true} />,
 	},
 ]
 
@@ -309,6 +311,7 @@ const showColumns: MediaColumn<MediaTitle>[] = [
 	{
 		key: 'episodes',
 		label: 'Episodes',
+		virtualWidth: 82,
 		compact: { span: 'half', showLabel: true },
 		sort: (row) => row.episodeCount ?? null,
 		cell: (row) => row.episodeCount?.toLocaleString() ?? '—',
@@ -316,6 +319,7 @@ const showColumns: MediaColumn<MediaTitle>[] = [
 	{
 		key: 'missing',
 		label: 'Missing',
+		virtualWidth: 74,
 		compact: { span: 'half', showLabel: true },
 		sort: (row) => row.missingEpisodeCount ?? null,
 		cell: (row) => row.missingEpisodeCount?.toLocaleString() ?? '—',
@@ -323,6 +327,7 @@ const showColumns: MediaColumn<MediaTitle>[] = [
 	{
 		key: 'show-status',
 		label: 'Status',
+		virtualWidth: 66,
 		compact: { span: 'half', showLabel: true },
 		sort: ({ showStatus }) => showStatusPresentation(showStatus)?.label ?? null,
 		cell: ({ showStatus, showStatusStale }) => {
@@ -337,6 +342,7 @@ const showColumns: MediaColumn<MediaTitle>[] = [
 	{
 		key: 'next-air-date',
 		label: 'Next air date',
+		virtualWidth: 112,
 		compact: { span: 'half', showLabel: true },
 		sort: (row) => row.nextAirDate ?? null,
 		cell: ({ nextAirDate }) =>
@@ -358,6 +364,7 @@ function libraryTitleColumns(kind: MediaKind, reviewButton: (title: MediaTitle) 
 		column.key === 'match'
 			? {
 					...column,
+					virtualWidth: 116,
 					cell: (title) => (title.matchStatus === 'needs-review' ? reviewButton(title) : column.cell(title)),
 				}
 			: column
@@ -372,8 +379,8 @@ const fileColumns: MediaColumn<LibraryFile>[] = [
 		compact: { span: 'full' },
 		sort: (file) => file.path,
 		cell: (file) => (
-			<div>
-				<span className="break-all font-medium">
+			<div className="w-0 min-w-full">
+				<span className="font-medium [overflow-wrap:anywhere]">
 					{folderLocation(file)}
 					{file.stale ? ' (stale scan)' : ''}
 				</span>
@@ -406,11 +413,12 @@ function MovieFiles({ detail, canSearch, onFilesChanged }: { detail: MediaTitleD
 			label: 'Actions',
 			compact: { span: 'full' },
 			cell: (file) => (
-				<div className="flex flex-wrap gap-2">
+				<div className="flex flex-wrap items-center gap-1 lg:flex-nowrap">
 					{canSearch && (
 						<TrackerSearchButton target={{ kind: 'file', root: file.root, path: file.path }} label={folderLocation(file)} />
 					)}
 					<MediaInfoButton
+						isIconOnly={true}
 						target={{ kind: 'file', root: file.root, path: file.path }}
 						fileName={file.path.slice(file.path.lastIndexOf('/') + 1)}
 						onSaved={onFilesChanged}

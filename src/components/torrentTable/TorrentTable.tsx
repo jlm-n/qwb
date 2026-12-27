@@ -43,6 +43,7 @@ interface TorrentTableProps extends VirtualizedTorrentTableProps {
 }
 
 const layoutOptions = { rowHeight: 40, headingHeight: 40 }
+const compactColumn = 'w-px whitespace-nowrap'
 // React Aria forwards this option to React Stately to retain an updated Shift-selection anchor.
 const selectionOptions = { selectionMode: 'multiple', selectionBehavior: 'replace', allowDuplicateSelectionEvents: true } as const
 const focusClasses =
@@ -54,10 +55,10 @@ function isIconColumn(column: ColumnOption) {
 
 function torrentColumnWidth(column: ColumnOption) {
 	if (column.uid === 'name') {
-		return { width: '1fr' as const, minWidth: 340 }
+		return { width: '1fr' as const, minWidth: 200 }
 	}
 	if (isIconColumn(column)) {
-		return { width: 44 }
+		return { width: 44, minWidth: 44 }
 	}
 	return { width: column.width ?? 340 }
 }
@@ -82,7 +83,7 @@ export function TorrentTable({ virtualized, tableRef, isLoading, ...props }: Tor
 			isHeaderSticky={true}
 			ref={tableRef}
 			aria-label="Torrent list"
-			classNames={{ base: 'flex-1 min-h-0', wrapper: 'flex-1 min-h-0 rounded-none' }}
+			classNames={{ base: 'min-h-0 min-w-0 flex-1', wrapper: 'min-h-0 min-w-0 flex-1 rounded-none', th: 'px-2', td: 'px-2' }}
 			isStriped={true}
 			color="primary"
 			{...selectionOptions}
@@ -99,8 +100,7 @@ export function TorrentTable({ virtualized, tableRef, isLoading, ...props }: Tor
 						align={['actions', 'state'].includes(column.uid) ? 'center' : 'start'}
 						allowsSorting={column.sortable}
 						hideHeader={column.hideHeader}
-						maxWidth={column.uid === 'tracker' ? 80 : undefined}
-						width={column.width}
+						className={column.uid === 'name' ? 'min-w-40' : compactColumn}
 					>
 						{column.name}
 					</HeroTableColumn>
@@ -114,11 +114,14 @@ export function TorrentTable({ virtualized, tableRef, isLoading, ...props }: Tor
 						data-torrent-hash={torrent.hash}
 						aria-roledescription="torrent table row"
 					>
-						{(columnKey) => (
-							<HeroTableCell data-role="torrent-table-cell" className="text-nowrap">
-								{renderCell(columnKey as ColumnOption['uid'], torrent, group, copy)}
-							</HeroTableCell>
-						)}
+						{(columnKey) => {
+							const content = renderCell(columnKey as ColumnOption['uid'], torrent, group, copy)
+							return (
+								<HeroTableCell data-role="torrent-table-cell" className={columnKey === 'name' ? undefined : compactColumn}>
+									{columnKey === 'name' ? <div className="w-0 min-w-full">{content}</div> : content}
+								</HeroTableCell>
+							)
+						}}
 					</HeroTableRow>
 				)}
 			</HeroTableBody>
@@ -179,7 +182,7 @@ function VirtualizedTorrentTable({
 								isRowHeader={column.uid === rowHeader}
 								allowsSorting={column.sortable}
 								{...torrentColumnWidth(column)}
-								className={`flex h-full items-center gap-1 whitespace-nowrap px-3 text-tiny font-semibold text-foreground-500 data-[allows-sorting]:cursor-pointer ${focusClasses}`}
+								className={`flex h-full items-center gap-1 whitespace-nowrap px-2 text-tiny font-semibold text-foreground-500 data-[allows-sorting]:cursor-pointer ${focusClasses}`}
 							>
 								{({ sortDirection }) => (
 									<>
@@ -219,12 +222,13 @@ function VirtualizedTorrentTable({
 									<Cell
 										id={`${torrent.hash}:${column.uid}`}
 										data-role="torrent-table-cell"
-										className={`flex h-full min-w-0 items-center whitespace-nowrap px-3 text-small ${isIconColumn(column) ? 'justify-center' : ''} ${focusClasses}`}
+										className={`flex h-full min-w-0 items-center whitespace-nowrap px-2 text-small ${isIconColumn(column) ? 'justify-center' : ''} ${focusClasses}`}
 									>
 										{() => (
 											<div
-												className="min-w-0 overflow-hidden text-ellipsis [&>div>p]:truncate"
-												title={column.uid === 'name' ? torrent.name : undefined}
+												className={
+													column.uid === 'name' ? 'w-full min-w-0' : 'min-w-0 overflow-hidden text-ellipsis'
+												}
 											>
 												{renderCell(column.uid, torrent, group, copy)}
 											</div>

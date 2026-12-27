@@ -32,7 +32,14 @@ export function TorrentDetailsPeers({ torrentHash }: { torrentHash?: string }) {
 	}
 
 	return (
-		<Table aria-label="Peers information" isHeaderSticky={true} isStriped={true} className="px-4" removeWrapper={true}>
+		<Table
+			aria-label="Peers information"
+			isHeaderSticky={true}
+			isStriped={true}
+			className="px-4"
+			classNames={{ th: 'w-px whitespace-nowrap px-2', td: 'w-px whitespace-nowrap px-2' }}
+			removeWrapper={true}
+		>
 			<TableHeader>
 				<TableColumn>CN</TableColumn>
 				<TableColumn>IP</TableColumn>
@@ -46,7 +53,7 @@ export function TorrentDetailsPeers({ torrentHash }: { torrentHash?: string }) {
 				<TableColumn>DOWNLOADED</TableColumn>
 				<TableColumn>UPLOADED</TableColumn>
 				<TableColumn>RELEVANCE</TableColumn>
-				<TableColumn width="40%">FILE</TableColumn>
+				<TableColumn className="w-auto min-w-40">FILE</TableColumn>
 			</TableHeader>
 			<TableBody>
 				{Object.keys(peers.peers)
@@ -77,7 +84,11 @@ export function TorrentDetailsPeers({ torrentHash }: { torrentHash?: string }) {
 								<TableCell>{prettyBytes(peer.downloaded)}</TableCell>
 								<TableCell>{prettyBytes(peer.uploaded)}</TableCell>
 								<TableCell>{peer.relevance.toFixed(3)}</TableCell>
-								<TableCell>{peer.files.split('/').at(-1)}</TableCell>
+								<TableCell className="w-auto">
+									<span className="block w-0 min-w-full truncate" title={peer.files}>
+										{peer.files.split('/').at(-1)}
+									</span>
+								</TableCell>
 							</TableRow>
 						)
 					})

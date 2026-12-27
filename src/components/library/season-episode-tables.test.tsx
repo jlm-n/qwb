@@ -382,13 +382,16 @@ test('opens the shared episode drawer on Torrents and counts each distinct torre
 	showEpisodes([
 		{
 			...episode(1, 1, 'Linked episode', 'present'),
+			localEvidenceStale: true,
 			torrentStatus: 'complete',
+			torrentEvidenceStale: true,
 			files: [file],
 			torrents: [pack, { ...pack, hash: pack.hash.toUpperCase(), index: 1 }, single],
 		},
 	])
 	const grid = within(screen.getByRole('grid', { name: 'Season 1' }))
-	expect(grid.getByText('Complete')).toBeTruthy()
+	expect(grid.getByText('On disk (last known)').classList.contains('sr-only')).toBe(true)
+	expect(grid.getByText('Complete (last known)').classList.contains('sr-only')).toBe(true)
 	const button = grid.getByRole('button', { name: 'View 2 torrents for S01E01' })
 	expect(button.textContent).toBe('2 torrents')
 	expect(grid.queryByText(pack.name)).toBeNull()
@@ -401,12 +404,15 @@ test('opens the shared episode drawer on Torrents and counts each distinct torre
 	expect(torrents.getAllByRole('listitem')).toHaveLength(2)
 	expect(torrents.getByText(pack.name)).toBeTruthy()
 	expect(torrents.getByText(single.name)).toBeTruthy()
+	expect(torrents.getAllByText('Complete (last known)')).toHaveLength(2)
+	expect(torrents.getAllByText('100%')).toHaveLength(2)
 	expect(torrents.getByTitle('aither.cc').textContent).toBe('ATH')
 	expect(torrents.getByTitle('blutopia.cc').textContent).toBe('BLU')
 
 	fireEvent.click(drawer.getByRole('tab', { name: 'Files' }))
 	const files = within(await drawer.findByRole('list', { name: 'Episode files' }))
 	expect(files.getByText('Fixture.Show.S01E01.mkv')).toBeTruthy()
+	expect(files.getByText('Linked (last known)')).toBeTruthy()
 	expect(screen.getByRole('dialog', { name: episodeDrawerName })).toBe(dialog)
 })
 

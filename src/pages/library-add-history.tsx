@@ -1,21 +1,22 @@
 import { useLibraryMedia, useLibraryMediaAction } from '@/api/libraryMedia'
 import { LibraryTablePage } from '@/components/library/LibraryLayout'
 import { type MediaColumn, MediaTable } from '@/components/library/MediaTable'
-import { MediaError } from '@/components/library/mediaStatus'
+import { CompactStatusIcon, MediaError } from '@/components/library/mediaStatus'
 import type { TorrentAddJob, TorrentAddJobAction, TorrentAddJobState, TorrentAddJobsResponse } from '@/types/library-acquisition'
-import { Button, Chip } from '@heroui/react'
-import { useState } from 'react'
+import { Button } from '@heroui/react'
+import { IconAlertTriangle, IconBan, IconCircleCheck, IconCircleX, IconClock, IconCopy, IconPlayerStop } from '@tabler/icons-react'
+import { type ComponentProps, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 
-const status: Record<TorrentAddJobState, { label: string; color: 'default' | 'primary' | 'success' | 'warning' | 'danger' }> = {
-	added: { label: 'Added', color: 'success' },
-	existing: { label: 'Already in qBittorrent', color: 'default' },
-	pending: { label: 'Pending', color: 'primary' },
-	stopped: { label: 'Stopped', color: 'warning' },
-	'needs-review': { label: 'Needs review', color: 'warning' },
-	failed: { label: 'Failed', color: 'danger' },
-	cancelled: { label: 'Cancelled', color: 'default' },
-}
+const status = {
+	added: { icon: IconCircleCheck, label: 'Added', color: 'success' },
+	existing: { icon: IconCopy, label: 'Already in qBittorrent' },
+	pending: { icon: IconClock, label: 'Pending', color: 'primary' },
+	stopped: { icon: IconPlayerStop, label: 'Stopped', color: 'warning' },
+	'needs-review': { icon: IconAlertTriangle, label: 'Needs review', color: 'warning' },
+	failed: { icon: IconCircleX, label: 'Failed', color: 'danger' },
+	cancelled: { icon: IconBan, label: 'Cancelled' },
+} satisfies Record<TorrentAddJobState, ComponentProps<typeof CompactStatusIcon>>
 
 const actionLabel: Record<TorrentAddJobAction, string> = {
 	check: 'Check status',
@@ -36,7 +37,11 @@ const columns: MediaColumn<TorrentAddJob>[] = [
 		rowHeader: true,
 		compact: { span: 'full' },
 		sort: (row) => row.name,
-		cell: (row) => <span className="break-all font-medium">{row.name}</span>,
+		cell: ({ name }) => (
+			<span className="block font-medium [overflow-wrap:anywhere] lg:w-0 lg:min-w-full lg:truncate" title={name}>
+				{name}
+			</span>
+		),
 	},
 	{
 		key: 'kind',
@@ -51,11 +56,14 @@ const columns: MediaColumn<TorrentAddJob>[] = [
 		compact: { span: 'full' },
 		sort: (row) => status[row.state].label,
 		cell: (row) => (
-			<div className="grid gap-1">
-				<Chip size="sm" variant="flat" color={status[row.state].color}>
-					{status[row.state].label}
-				</Chip>
-				<span className="max-w-sm text-small text-default-600">{row.message}</span>
+			<div className="flex min-w-0 items-start gap-2">
+				<CompactStatusIcon {...status[row.state]} />
+				<span
+					className="max-w-full text-small text-default-600 [overflow-wrap:anywhere] lg:max-w-40 lg:truncate xl:max-w-56"
+					title={row.message}
+				>
+					{row.message}
+				</span>
 			</div>
 		),
 	},
@@ -64,7 +72,11 @@ const columns: MediaColumn<TorrentAddJob>[] = [
 		label: 'Save path',
 		compact: { span: 'full', showLabel: true },
 		sort: (row) => row.savePath,
-		cell: (row) => <span className="break-all font-mono text-tiny">{row.savePath}</span>,
+		cell: ({ savePath }) => (
+			<span className="block font-mono text-tiny [overflow-wrap:anywhere] lg:max-w-44 lg:truncate xl:max-w-60" title={savePath}>
+				{savePath}
+			</span>
+		),
 	},
 	{
 		key: 'date',
@@ -103,7 +115,7 @@ export function LibraryAddHistoryPage() {
 			key: 'actions',
 			label: 'Actions',
 			cell: (row) => (
-				<div className="flex flex-wrap gap-1">
+				<div className="flex flex-wrap gap-1 lg:flex-nowrap">
 					{row.actions.map((operation) => (
 						<Button
 							key={operation}

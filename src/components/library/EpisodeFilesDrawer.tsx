@@ -15,23 +15,28 @@ function EpisodeFileRow({
 	file,
 	onDelete,
 	onMediaInfoSaved,
-}: { file: LibraryFile; onDelete: (file: LibraryFile) => void; onMediaInfoSaved?: () => void }) {
+	evidenceStale,
+}: { file: LibraryFile; onDelete: (file: LibraryFile) => void; onMediaInfoSaved?: () => void; evidenceStale?: boolean }) {
 	const separator = file.path.lastIndexOf('/')
 	const name = file.path.slice(separator + 1)
 	const folder = folderLocation({ root: file.root, path: file.path.substring(0, separator) })
 	const location = folderLocation(file)
 
 	return (
-		<li className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-4 gap-y-2 py-3 sm:grid-cols-[minmax(0,1fr)_6rem_minmax(7rem,12rem)_auto]">
+		<li className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-4 gap-y-2 py-3 sm:grid-cols-[minmax(0,1fr)_repeat(3,max-content)]">
 			<div className="col-span-3 min-w-0 sm:col-span-1">
-				<p className="break-all text-small font-medium">{name}</p>
-				<p className="break-all text-tiny text-default-600">{folder}</p>
+				<p className="text-small font-medium [overflow-wrap:anywhere] sm:truncate" title={name}>
+					{name}
+				</p>
+				<p className="text-tiny text-default-600 [overflow-wrap:anywhere] sm:truncate" title={folder}>
+					{folder}
+				</p>
 				{file.stale && <span className="text-tiny text-warning-700">Stale file record</span>}
 				<MediaFileTags tags={file.mediaInfo} />
 			</div>
 			<span className="whitespace-nowrap text-small tabular-nums text-default-600">{prettyBytes(file.size)}</span>
-			<FileAssociation file={file} />
-			<div className="flex flex-wrap justify-end gap-1">
+			<FileAssociation file={file} evidenceStale={evidenceStale} />
+			<div className="flex flex-wrap justify-end gap-1 sm:flex-nowrap">
 				<MediaInfoButton target={{ kind: 'file', root: file.root, path: file.path }} fileName={name} onSaved={onMediaInfoSaved} />
 				<Button
 					size="sm"
@@ -119,6 +124,7 @@ export function EpisodeFilesDrawer({
 												<EpisodeFileRow
 													key={folderLocation(file)}
 													file={file}
+													evidenceStale={episode.torrentEvidenceStale}
 													onDelete={setFileToDelete}
 													onMediaInfoSaved={onMediaInfoSaved}
 												/>
@@ -131,7 +137,7 @@ export function EpisodeFilesDrawer({
 							</Tab>
 							<Tab key="torrents" title="Torrents">
 								{episode.torrents.length > 0 ? (
-									<EpisodeTorrentEvidence torrents={episode.torrents} />
+									<EpisodeTorrentEvidence torrents={episode.torrents} stale={episode.torrentEvidenceStale} />
 								) : (
 									<p className="py-2 text-small text-default-600">No linked torrents for this episode.</p>
 								)}

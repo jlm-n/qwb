@@ -30,6 +30,26 @@ function torrentEvidenceProgress(torrent: LibraryTorrentLink) {
 	return torrent.priority === 0 ? 'Skipped' : `${Math.floor(torrent.progress * 100)}%`
 }
 
+function torrentLinkStatus({ priority, progress }: LibraryTorrentLink) {
+	if (priority === 0) {
+		return 'skipped'
+	}
+	if (progress === 1) {
+		return 'complete'
+	}
+	return progress > 0 ? 'downloading' : 'queued'
+}
+
+export function TorrentLinkProgress({ torrent, stale }: { torrent: LibraryTorrentLink; stale?: boolean }) {
+	const status = torrentLinkStatus(torrent)
+	return (
+		<span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap tabular-nums">
+			<MediaTorrentStatusChip status={status} compact={true} stale={stale} />
+			{status !== 'skipped' && <span>{torrentEvidenceProgress(torrent)}</span>}
+		</span>
+	)
+}
+
 function groupEpisodeTorrents(torrents: LibraryTorrentLink[]) {
 	const groups = new Map<string, [LibraryTorrentLink, ...LibraryTorrentLink[]]>()
 	for (const torrent of torrents) {
@@ -44,20 +64,27 @@ function groupEpisodeTorrents(torrents: LibraryTorrentLink[]) {
 	return groups
 }
 
-export function EpisodeTorrentEvidence({ torrents }: { torrents: LibraryTorrentLink[] }) {
+export function EpisodeTorrentEvidence({ torrents, stale }: { torrents: LibraryTorrentLink[]; stale?: boolean }) {
 	const { sharedClient } = useLibraryCapabilities()
 	return (
 		<ul aria-label="Episode torrents" className="divide-y divide-divider">
 			{[...groupEpisodeTorrents(torrents)].map(([hash, members]) => {
 				const tracker = members.find((member) => member.tracker)?.tracker
-				const progress = [...new Set(members.map(torrentEvidenceProgress))].join(' · ')
+				const stages = new Map(members.map((member) => [`${torrentLinkStatus(member)}:${torrentEvidenceProgress(member)}`, member]))
 				return (
-					<li className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2 text-small" key={hash}>
-						<p className="min-w-0 flex-1 basis-full font-medium [overflow-wrap:anywhere] sm:basis-auto">
+					<li className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2 text-small sm:flex-nowrap" key={hash}>
+						<p
+							className="min-w-0 flex-1 basis-full font-medium [overflow-wrap:anywhere] sm:basis-auto sm:truncate"
+							title={members[0].name}
+						>
 							<TorrentEvidenceName torrent={members[0]} sharedClient={sharedClient} />
 						</p>
 						{tracker && <TrackerChip tracker={tracker} />}
-						<span className="tabular-nums text-default-600">{progress}</span>
+						<div className="flex max-w-full items-center gap-2 overflow-x-auto text-default-600 sm:max-w-40 sm:shrink-0">
+							{[...stages].map(([stage, member]) => (
+								<TorrentLinkProgress key={stage} torrent={member} stale={stale} />
+							))}
+						</div>
 					</li>
 				)
 			})}
@@ -119,13 +146,14 @@ export function episodeColumns<Row extends MediaEpisode>(
 						status={episode.localStatus}
 						past={Boolean(episode.airDate && episode.airDate < today)}
 						stale={episode.localEvidenceStale}
+						compact={true}
 					/>
 				)
 				if (episode.files.length === 0) {
 					return badge
 				}
 				return (
-					<div className="flex items-center gap-2 max-lg:flex-wrap">
+					<div className="inline-flex items-center gap-1.5 whitespace-nowrap">
 						{badge}
 						<EpisodeEvidenceButton
 							count={episode.files.length}
@@ -142,12 +170,12 @@ export function episodeColumns<Row extends MediaEpisode>(
 			label: 'Torrent',
 			sort: (episode) => episode.torrentStatus,
 			cell: (episode) => {
-				const badge = <MediaTorrentStatusChip status={episode.torrentStatus} stale={episode.torrentEvidenceStale} />
+				const badge = <MediaTorrentStatusChip status={episode.torrentStatus} stale={episode.torrentEvidenceStale} compact={true} />
 				if (episode.torrents.length === 0) {
 					return badge
 				}
 				return (
-					<div className="flex items-center gap-2 max-lg:flex-wrap">
+					<div className="inline-flex items-center gap-1.5 whitespace-nowrap">
 						{badge}
 						<EpisodeEvidenceButton
 							count={groupEpisodeTorrents(episode.torrents).size}

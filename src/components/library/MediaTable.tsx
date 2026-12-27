@@ -37,6 +37,7 @@ export interface MediaColumn<Row> {
 	sort?: (row: Row) => string | number | null
 	sortable?: boolean
 	rowHeader?: boolean
+	virtualWidth?: number
 	compact?: { span?: 'half' | 'three-quarters' | 'full'; showLabel?: boolean }
 }
 
@@ -122,7 +123,7 @@ function columnSizing(column: string, fillColumn: string | undefined, compactCar
 		return ''
 	}
 	if (column === fillColumn) {
-		return `min-w-40 [overflow-wrap:anywhere] ${compactCards ? 'lg:max-xl:min-w-32' : ''}`
+		return `w-full min-w-40 [overflow-wrap:anywhere] ${compactCards ? 'lg:max-xl:min-w-32' : ''}`
 	}
 	return `w-px whitespace-nowrap px-2 ${compactCards ? 'lg:max-xl:px-1' : ''}`
 }
@@ -322,7 +323,7 @@ function CompactTableSort<Row>({
 }
 
 type RowSelection<Row> = {
-	keys: Iterable<Key>
+	keys: ReadonlySet<Key> & { anchorKey?: Key | null; currentKey?: Key | null }
 	onChange: (selection: Selection, pageKeys: Key[]) => void
 	isSelectable: (row: Row) => boolean
 }
@@ -333,17 +334,22 @@ function tableSelection<Row>(selection: RowSelection<Row> | undefined, items: Ro
 	}
 	const pageKeys: Key[] = []
 	const disabledKeys: Key[] = []
-	const selectedKeys = new Set(selection.keys)
+	const { keys: selectedKeys } = selection
 	for (const item of items) {
 		const keys = selection.isSelectable(item) ? pageKeys : disabledKeys
 		keys.push(rowKey(item))
 	}
+	const pageSelection = pageKeys.filter((key) => selectedKeys.has(key))
+	const { anchorKey, currentKey } = selectedKeys
+	const rangeOutsidePage = [anchorKey, currentKey].some((key) => key != null && !pageKeys.includes(key))
 	return {
 		selectionMode: 'multiple' as const,
 		selectionBehavior: 'replace' as const,
+		allowDuplicateSelectionEvents: true,
 		showSelectionCheckboxes: true,
 		disabledBehavior: 'selection' as const,
-		selectedKeys: pageKeys.filter((key) => selectedKeys.has(key)),
+		// React Stately stores the range anchor on its selection object.
+		selectedKeys: pageSelection.length === selectedKeys.size && !rangeOutsidePage ? selectedKeys : pageSelection,
 		disabledKeys,
 		onSelectionChange: (keys: Selection) => selection.onChange(keys, pageKeys),
 	}

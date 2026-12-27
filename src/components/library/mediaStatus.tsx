@@ -53,6 +53,7 @@ const statusIconColors = {
 	primary: 'text-primary',
 	success: 'text-success-700 dark:text-success',
 	warning: 'text-warning-700 dark:text-warning',
+	danger: 'text-danger-700 dark:text-danger',
 }
 
 const compactAlertClasses = {
