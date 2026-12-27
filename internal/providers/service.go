@@ -126,15 +126,9 @@ func (s *Service) SearchShow(ctx context.Context, query string, year *int) ([]Sh
 }
 
 func (s *Service) Show(ctx context.Context, id int64, language string) (ShowMetadata, []Episode, error) {
-	if !s.HasTVDB() {
-		return ShowMetadata{}, nil, noTVDB
-	}
-	if !validProviderID(id) || (language != "" && languageID(language) == "") {
-		return ShowMetadata{}, nil, errors.New("invalid TVDB series ID or language")
-	}
 	ctx, cancel := context.WithTimeout(ctx, operationTimeout)
 	defer cancel()
-	metadata, err := s.tvdb.title(ctx, id, language)
+	metadata, err := s.ShowTitle(ctx, id, language)
 	if err != nil {
 		return ShowMetadata{}, nil, err
 	}
@@ -143,6 +137,18 @@ func (s *Service) Show(ctx context.Context, id int64, language string) (ShowMeta
 		return ShowMetadata{}, nil, err
 	}
 	return metadata, episodes, nil
+}
+
+func (s *Service) ShowTitle(ctx context.Context, id int64, language string) (ShowMetadata, error) {
+	if !s.HasTVDB() {
+		return ShowMetadata{}, noTVDB
+	}
+	if !validProviderID(id) || (language != "" && languageID(language) == "") {
+		return ShowMetadata{}, errors.New("invalid TVDB series ID or language")
+	}
+	ctx, cancel := context.WithTimeout(ctx, operationTimeout)
+	defer cancel()
+	return s.tvdb.title(ctx, id, language)
 }
 
 func (s *Service) Episodes(ctx context.Context, id int64, language string, season *int) ([]Episode, error) {

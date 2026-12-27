@@ -31,6 +31,7 @@ const VIDEO_FORMAT_BY_TOKEN = new Map<string, TrackerReleaseVideoFormat>([
 	['dv', 'dolby-vision'],
 	['dvi', 'dolby-vision'],
 	['dovi', 'dolby-vision'],
+	['dvp8', 'dolby-vision'],
 	['hdr', 'hdr'],
 	['hdr10', 'hdr'],
 	['hdr10p', 'hdr'],

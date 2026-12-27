@@ -10,6 +10,7 @@ describe('torrent search prefill', () => {
 		['A.Proper.Man.2024.1080p-GRP', 'A Proper Man 2024'],
 		['Proper.2024.1080p-GRP', 'Proper 2024'],
 		['The.HDR.Story.2024.1080p-GRP', 'The HDR Story 2024'],
+		['Movie.2024.DVP8-GRP', 'Movie 2024'],
 		['Movie.2024.MULTi.Director’s.Cut.UHD.BluRay-GRP', 'Movie 2024'],
 		['The.Show.S02E03.FRENCH.WEBRip-GRP', 'The Show S02E03'],
 		['The.Show.S02E03.French.Connection.1080p-GRP', 'The Show S02E03 French Connection'],

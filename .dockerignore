@@ -12,13 +12,10 @@
 !vite.config.ts
 !public/
 !public/**
-!server/
-!server/**
 !src/
 !src/**
 !tools/
 tools/**
-!tools/dev-proxy.js
 !tools/docker-entrypoint.sh
 !go.mod
 !go.sum

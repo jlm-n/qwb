@@ -19,10 +19,12 @@ import (
 	"github.com/jlm-n/qwb/internal/search"
 	"github.com/jlm-n/qwb/internal/trackers"
 	"github.com/jlm-n/qwb/internal/web"
+	"github.com/jlm-n/qwb/internal/youtube"
 )
 
 type nativeServices struct {
 	library            *library.Service
+	youtube            *youtube.Service
 	monitor            *monitoring.Service
 	live               *qbittorrent.Live
 	options            web.Options
@@ -200,6 +202,21 @@ func openNative(ctx context.Context, cfg config.Config, sample bool) (*nativeSer
 		mux.Handle("/", catalog)
 		s.options.Library = mux
 	}
+	if sample && cfg.YouTubeEnabled {
+		service, err := youtube.Open(cfg.YouTubeDatabase, youtube.Options{
+			Binary: cfg.YouTubeYTDLPPath, MediaRoot: cfg.YouTubeMediaDir, TVDB: metadata,
+		})
+		if err != nil {
+			slog.Error("Could not open YouTube storage", "error", err)
+			s.options.YouTube = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_, _ = fmt.Fprint(w, `{"error":"YouTube storage is unavailable. Check the QWB server logs."}`)
+			})
+		} else {
+			s.youtube, s.options.YouTube = service, service.Handler()
+		}
+	}
 	s.options.Search = search.New(sources).Handler()
 	return s, nil
 }
@@ -210,6 +227,11 @@ func (s *nativeServices) close() {
 	}
 	if s.trackerSearch != nil {
 		s.trackerSearch.Close()
+	}
+	if s.youtube != nil {
+		if err := s.youtube.Close(); err != nil {
+			slog.Error("Could not close YouTube storage", "error", err)
+		}
 	}
 	if s.live != nil {
 		s.live.Close()

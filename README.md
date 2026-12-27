@@ -1,6 +1,6 @@
 # QWB
 
-QWB is a lightweight alternative to running Radarr, Sonarr, and Prowlarr together when you want to choose your releases. One self-hosted service connects to qBittorrent and handles the movie and TV library, tracker searches, downloads, and cross-seed verification.
+QWB is a lightweight alternative to running Radarr, Sonarr, and Prowlarr together when you want to choose your releases. One self-hosted Go service connects to qBittorrent and handles the movie and TV library, tracker searches, downloads, and cross-seed verification.
 
 [Installation and user guides](docs/site/guides/install.md) · [Monitoring](docs/site/guides/monitoring.md) · [Unraid template](tools/unraid.xml) · [How QWB compares with the *arr stack](docs/site/guides/alternative-arr.md) · [Comparison with qui](docs/site/guides/comparatif.md) · [Documentation website development](docs/documentation.md)
 
@@ -15,27 +15,30 @@ cd qwb
 
 ### Install dependencies
 
-Use the Node.js version pinned in `.node-version` and the pnpm version pinned in `package.json`.
+Install Go 1.27 or newer for the server. Use the Node.js version pinned in `.node-version` and the pnpm version pinned in `package.json` for the frontend.
 
 ```bash
-pnpm install
+pnpm install --frozen-lockfile
 ```
 
-### Run the development server
+### Run QWB locally
 
-Copy the sample to `tools/.env`. Set `QBITTORRENT_INSTANCE_URL` to your qBittorrent WebUI URL and `QBITTORRENT_API_TOKEN` to the API token from its WebUI settings (qBittorrent 5.2 or newer). Set `BETTER_AUTH_SECRET` to the output of `openssl rand -hex 32`, then choose `QWB_ADMIN_USERNAME` and `QWB_ADMIN_PASSWORD` for the first QWB administrator.
+Copy the sample to `tools/.env`. Set `QBITTORRENT_INSTANCE_URL` to your qBittorrent WebUI URL and `QBITTORRENT_API_TOKEN` to the API token from its WebUI settings (qBittorrent 5.2 or newer). Set `QWB_ADMIN_USERNAME` for the first QWB administrator.
 
 ```bash
 test -e tools/.env || cp tools/.env.sample tools/.env
 ```
 
-After editing `tools/.env`, start the proxy.
+Build the frontend and start the Go server.
 
 ```bash
-pnpm proxy
+pnpm build
+QWB_CONFIG_PATH=tools/.env pnpm serve
 ```
 
-Open `http://localhost:5173` and sign in with the QWB administrator account. Add a passkey for future sign-ins, or generate an invitation to let another user enroll their first passkey. [Account setup and deployment](docs/docker.md#configure-authentication)
+Open `http://localhost:15173`. For the first account, run `QWB_CONFIG_PATH=tools/.env go run ./cmd/qwb bootstrap` in a second terminal and open the invitation it prints to register the administrator’s passkey. [Account setup and deployment](docs/docker.md)
+
+For live frontend updates, start the Go server with `QWB_ORIGIN=http://localhost:5173 QWB_CONFIG_PATH=tools/.env pnpm serve` after the initial build. Run `pnpm dev` in a separate terminal and open `http://localhost:5173`. Vite forwards API requests to the Go server on port `15173`. Use `QWB_ORIGIN=http://localhost:5173` with the bootstrap command to issue an invitation for the development origin.
 
 ### Deploy with Docker
 
@@ -53,9 +56,9 @@ Choose **Copy from torrent** in the same dialog to use filenames from another to
 
 ### Scan a media library
 
-1. Enable `QWB_LIBRARY_ENABLED=1` in `tools/.env` and set `QBITTORRENT_API_TOKEN` for the same qBittorrent 5.2+ instance used by the proxy.
+1. Enable `QWB_LIBRARY_ENABLED=1` in `tools/.env` and set `QBITTORRENT_API_TOKEN` for the qBittorrent 5.2+ instance QWB connects to.
 2. Give the QWB process read access to `/tvshows` and `/movies`. If the library is mounted elsewhere, set `QWB_LIBRARY_TVSHOWS_DIR` and `QWB_LIBRARY_MOVIES_DIR` to the local mounts and use the `*_QBITTORRENT_PATH` settings for the corresponding paths in qBittorrent. The optional marker files in [the environment sample](tools/.env.sample) let the scanner verify a remounted volume. Keep the SQLite database on a writable volume outside the media roots.
-3. Run `pnpm proxy` for development or `pnpm build` followed by `pnpm serve` for the built app. Sign in at `http://localhost:5173` and choose **Files** from the **QWB** menu. Open **Refresh** beside the search box. Choose **Refresh movie files** or **Refresh TV show files** to index one media folder, or **Refresh torrent state** to update associations from qBittorrent. Expand a folder row to browse its files and subfolders. Each folder reports totals for its indexed files, including its subfolders. Use **Unassociated** to find groups where every file lacks a torrent link. Search by path, torrent name, or hash, and filter by root and file type. Use **Search for torrent** on a folder or file to search trackers by name. **Delete** previews the exact files before permanently removing them.
+3. Start QWB using the local setup above, sign in, and choose **Files** from the **QWB** menu. Open **Refresh** beside the search box. Choose **Refresh movie files** or **Refresh TV show files** to index one media root, or **Refresh torrent state** to update associations from qBittorrent. Expand a folder row to browse its files and subfolders. Each folder reports totals for its indexed files, including its subfolders. Use **Unassociated** to find groups where every file lacks a torrent link. Search by path, torrent name, or hash, and filter by root and file type. Use **Search for torrent** on a folder or file to search trackers by name. **Delete** previews the exact files before permanently removing them.
 
 Exact paths and matching hardlink identity can link a local file to multiple torrent members. For hardlinks whose torrent source lives outside the media roots, mount that source read-only and add a `QWB_LIBRARY_PATH_MAPPINGS` entry. The server saves the last filesystem, torrent, and metadata results in SQLite and reads them again on restart. The **Refresh** menu shows the last refresh time for each source and flags stale data. Filesystem data is flagged stale after one hour for each media root, torrent data after 15 minutes, and metadata after six hours by default. A refresh error can flag data stale sooner. If a mount or an upstream service becomes unavailable, QWB keeps the results it could previously verify. A source with no saved evidence can still show unknown status. An upgraded database records its first separate torrent timestamp when qBittorrent is refreshed.
 
@@ -71,7 +74,7 @@ If QWB cannot read a subdirectory, the scan publishes the files it could read an
 
 During a scan, the Files view shows the current phase, files found, and torrent files checked. The server logs each scan's trigger, root results, qBittorrent status, and final association counts. Longer scans log progress every ten seconds.
 
-The local server listens on loopback by default. On a private LAN, you can configure `QWB_BIND_HOST` and an HTTP `QWB_ORIGIN` for administrator password sign-in. Use HTTPS for passkeys and browser access over the internet. QWB checks the browser's session for both APIs. [LAN access](docs/docker.md#direct-http-access-on-a-lan) · [HTTPS access](docs/docker.md#secure-browser-access)
+The local server listens on loopback by default. Use `http://localhost` for local passkey enrollment or HTTPS at the configured hostname for access over the network. QWB checks the browser’s session for both APIs. [HTTPS access](docs/docker.md#secure-browser-access)
 
 ### Match movies and TV shows
 

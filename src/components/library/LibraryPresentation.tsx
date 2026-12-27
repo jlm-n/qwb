@@ -39,6 +39,7 @@ export function LibraryPosterCard({
 	kind,
 	title,
 	posterUrl,
+	artwork,
 	to,
 	href,
 	subtitle,
@@ -48,6 +49,7 @@ export function LibraryPosterCard({
 	kind: MediaKind
 	title: string
 	posterUrl?: string | null
+	artwork?: ReactNode
 	to?: string
 	href?: string
 	subtitle?: ReactNode
@@ -56,7 +58,7 @@ export function LibraryPosterCard({
 }) {
 	const heading = (
 		<>
-			<MediaPoster kind={kind} url={posterUrl} size="tile" />
+			{artwork ?? <MediaPoster kind={kind} url={posterUrl} size="tile" />}
 			<h2 className="px-3 pt-2 text-small font-semibold [overflow-wrap:anywhere]">{title}</h2>
 		</>
 	)

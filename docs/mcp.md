@@ -1,18 +1,18 @@
 # QWB MCP server
 
-The MCP server uses the same QWB server as the web UI. QWB supplies the qBittorrent credentials and owns the library database, tracker configuration, and add jobs. The same tools are available over stdio and Streamable HTTP. Both use a dedicated MCP token. [MCP TypeScript SDK](https://ts.sdk.modelcontextprotocol.io/)
+QWB v1.3.0 provides native MCP tools for qBittorrent, the Library, trackers, and add jobs. Streamable HTTP uses the running QWB server and authenticates with a dedicated bearer token. Stdio launches `qwb mcp` with direct access to the configured qBittorrent connection and Library database.
 
 ## Connect a client
 
-Start QWB with `pnpm proxy`, `pnpm serve`, or Docker. Enable the library in QWB to use metadata, files, tracker search, and watchlist tools. Torrent tools use the proxy’s qBittorrent connection independently of the library.
+Configure the qBittorrent connection for torrent tools. Set `QWB_LIBRARY_ENABLED=1` to also use metadata, files, tracker search, and watchlist tools. [Docker and Unraid setup](docker.md)
 
 ### Streamable HTTP
 
-Generate a dedicated token with `openssl rand -hex 32`. Set `QWB_MCP_HTTP_TOKEN` to that value in the QWB server environment, or add it to the Docker container variables. Restart QWB or recreate the container to apply it. Leaving the variable unset disables the HTTP endpoint. [Docker and Unraid setup](docker.md#connect-a-remote-mcp-client)
+Generate a dedicated token with `openssl rand -hex 32`. Set `QWB_MCP_HTTP_TOKEN` in `qwb.conf` or the server environment and restart QWB. An empty token disables the HTTP endpoint. The token grants access to the MCP tool catalog, including write tools, independently of browser sessions.
 
-Set your client's transport to **Streamable HTTP** and enter `http://127.0.0.1:5173/mcp` for a local instance, or use the reachable QWB hostname and published port. Supply `Authorization: Bearer <QWB_MCP_HTTP_TOKEN>` on each request. The endpoint is stateless and accepts POST requests on the existing QWB port.
+Set your client's transport to **Streamable HTTP**. For a direct loopback connection with the default QWB origin, use `http://localhost:15173/mcp`. Supply `Authorization: Bearer <QWB_MCP_HTTP_TOKEN>` on each request. The endpoint is stateless and accepts POST requests on the QWB web port.
 
-For remote access, use `https://<QWB_HOSTNAME>/mcp` behind your [HTTPS reverse proxy](docker.md#secure-browser-access). Forward the `Authorization` header to QWB. The MCP client authenticates with its token independently of the QWB browser session.
+For private network clients, use an HTTPS reverse proxy and set `QWB_ORIGIN` to its exact HTTPS address. Add the proxy IP or CIDR to `QWB_GO_TRUSTED_PROXIES` and the private client subnets to `QWB_GO_MCP_NETWORKS`. Preserve `Host` and `Authorization` and forward the client IP and HTTPS scheme in `X-Forwarded-For` and `X-Forwarded-Proto`. [Proxy and MCP configuration](docker.md#connect-a-remote-mcp-client)
 
 Clients vary in how they store remote server configuration. For a client that accepts `mcpServers` with `type`, `url`, and `headers`, use this example and replace the URL and token placeholder.
 
@@ -30,30 +30,27 @@ Clients vary in how they store remote server configuration. For a client that ac
 }
 ```
 
-If the client sends an `Origin` header, it must match `QWB_ORIGIN`. This defaults to `http://localhost:5173` on the default port. Set the exact browser origin, such as `https://qwb.example.net`, for a deployment behind a proxy.
+The request host must match `QWB_ORIGIN`. If the client sends an `Origin` header, it must match `QWB_ORIGIN` exactly.
 
 ### Stdio
 
-In a client that accepts `mcpServers` configuration, register a stdio server with this command. Replace `/absolute/path/to/qwb` with your checkout path and use the project's pinned Node.js version.
+Configure a local stdio client to launch the QWB Go binary with the `mcp` subcommand. Give it a `qwb.conf` with the qBittorrent connection and any Library settings it needs. The local process uses its own filesystem permissions and configuration. It requires no browser session or HTTP token.
 
 ```json
 {
   "mcpServers": {
     "qwb": {
-      "command": "node",
-      "args": ["/absolute/path/to/qwb/server/mcp/index.ts"],
+      "command": "/absolute/path/to/qwb",
+      "args": ["mcp"],
       "env": {
-        "QWB_MCP_URL": "http://127.0.0.1:5173",
-        "QWB_MCP_BEARER_TOKEN": "YOUR_QWB_MCP_HTTP_TOKEN"
+        "QWB_CONFIG_PATH": "/absolute/path/to/qwb.conf"
       }
     }
   }
 }
 ```
 
-Stdio forwards tool calls to the running QWB server's `/mcp` endpoint. `QWB_MCP_URL` defaults to loopback with `QWB_PORT`, or port `5173`. The process also reads `tools/.env` from the checkout. It sends `QWB_MCP_BEARER_TOKEN` when set and otherwise uses `QWB_MCP_HTTP_TOKEN`. Run `pnpm --silent mcp` from the checkout when your client lets you set the working directory.
-
-For QWB in Docker, use `docker` as the command and `exec -i qwb node /app/server/mcp/index.ts` as its arguments. Substitute your container name for `qwb`.
+To run stdio in Docker, use `docker` as the command and `exec -i QWB qwb-entrypoint qwb mcp` as its arguments. Replace `QWB` with the container name. The entrypoint uses the same UID and GID as the service. When the web server is running, use Streamable HTTP to share its active jobs and tracker search state.
 
 ## Tool workflows
 

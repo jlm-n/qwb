@@ -1,12 +1,12 @@
 # Configure QWB
 
-For a local installation, copy the example environment file to `tools/.env`. Docker Compose passes this file to the container by default. You can also put your server settings in `qwb.conf` alongside the SQLite databases. [Example environment file](https://github.com/jlm-n/qwb/blob/main/tools/.env.sample) · [Installation guide](./install.md)
+For a native Go installation, put your server settings in `qwb.conf` alongside the SQLite databases, or export the environment variables before starting QWB. Docker Compose passes `tools/.env` to the container by default. [Example environment file](https://github.com/jlm-n/qwb/blob/main/tools/.env.sample) · [Installation guide](./install.md)
 
 ## Configuration file
 
-QWB reads `/data/qwb.conf` in Docker and `.qwb-library/qwb.conf` in a local checkout when using the default database paths. If you set a database path before startup, QWB looks beside the first configured database in this order: library, authentication, monitoring. To select a different file, set the environment variable `QWB_CONFIG_PATH` to a path inside the container. The default file is optional. Startup reports an error if an explicitly selected file cannot be read.
+QWB reads `/data/qwb.conf` in Docker and `.qwb-library/qwb.conf` in a local checkout when using the default database paths. To select a different file, set `QWB_CONFIG_PATH` in the environment. The default file is optional. Startup reports an error if an explicitly selected file cannot be read. If you use custom database paths in the environment, set `QWB_CONFIG_PATH` explicitly to select the intended file.
 
-Use the same `KEY=value` format as `docker run --env-file`. Lines beginning with `#` are comments. Values are literal, so keep any `#` or `$` in secrets and leave off shell quotes. Container environment variables take precedence, even when empty. QWB falls back to local `tools/.env` and built-in defaults for settings absent from both. Restart QWB after changing the file. Recreate the container if you change its environment.
+Use the same `KEY=value` format as `docker run --env-file`. Lines beginning with `#` are comments. Values are literal, so keep any `#` or `$` in secrets and leave off shell quotes. Environment variables take precedence, even when empty. Restart QWB after changing the file. Recreate the container if you change its environment.
 
 In Unraid, place `qwb.conf` in the existing **Appdata** directory mapped to `/data`. If you used `--env-file`, you can copy its contents into `qwb.conf` and remove that Docker option and any **Variable** entries you moved. Keep `PUID` and `PGID` as container variables. Give that user read access to the config file and keep its secrets private. If you configure a database at a custom path in `qwb.conf`, give the same user write access to the database and its directory.
 
@@ -16,20 +16,18 @@ In Unraid, place `qwb.conf` in the existing **Appdata** directory mapped to `/da
 | --- | --- |
 | `QBITTORRENT_INSTANCE_URL` | HTTP or HTTPS WebUI URL reachable from QWB, such as `http://qbittorrent:8080`. |
 | `QBITTORRENT_API_TOKEN` | Required API token for that qBittorrent instance. QWB keeps it on the server. |
-| `QWB_ORIGIN` | Exact browser origin, including scheme, host, and port. Defaults to `http://localhost:5173`, using `QWB_PORT` if set. |
-| `QWB_BIND_HOST` | Listen address. Defaults to loopback in development and `0.0.0.0` in the Docker image. |
-| `QWB_PORT` | QWB’s listen port, `5173` by default. Configure the Docker host port separately. |
-| `BETTER_AUTH_SECRET` | Persistent secret of at least 32 characters. Generate it with `openssl rand -hex 32` and store it with your authentication database backup. |
+| `QWB_ORIGIN` | Exact browser origin, including scheme, host, and port. Defaults to `http://localhost:15173`, using `QWB_PORT` if set. Set your HTTPS origin for remote access. |
+| `QWB_BIND_HOST` | Listen address. Defaults to loopback. The Unraid and Compose examples use `0.0.0.0` inside the container and require an HTTPS origin. |
+| `QWB_PORT` | QWB’s listen port, `15173` by default. The Unraid and Compose examples set it to `5173`. Configure the published host port separately. |
 | `QWB_ADMIN_USERNAME` | Initial administrator username, 3 to 30 characters. Use letters, numbers, periods, hyphens, or underscores, starting with a letter or number. |
-| `QWB_ADMIN_PASSWORD` | Initial administrator password, 12 to 128 characters. |
-| `QWB_AUTH_DATABASE` | Better Auth database. `/data/auth.sqlite` in Docker, `.qwb-library/auth.sqlite` from a local checkout. |
+| `QWB_GO_AUTH_DATABASE` | Go passkey database. `/data/auth-go.sqlite` in Docker, `.qwb-library/auth-go.sqlite` from a local checkout. |
 | `QWB_LIBRARY_DATABASE` | Library database. `/data/inventory.sqlite` in Docker, `.qwb-library/inventory.sqlite` from a local checkout. |
 | `QWB_MONITORING_DATABASE` | Monitoring history. `/data/monitoring.sqlite` in Docker, `.qwb-library/monitoring.sqlite` from a local checkout. |
 | `PUID`, `PGID` | Numeric UID and GID of the QWB process in Docker. Both default to `1000`. The UID must be nonzero. |
 
-QWB creates the administrator account on the first startup with a fresh authentication database. Afterward, it uses the account stored in SQLite, and you can remove the initial username and password variables. To sign in with an existing database, use the credentials already stored for the account. Preserve `auth.sqlite`, the secret, and the passkey hostname when updating QWB. [Back up data](./operations.md#back-up-data) · [Restore and verify](./operations.md#restore-and-verify)
+With a fresh Go authentication database, set `QWB_ADMIN_USERNAME` and run `qwb bootstrap` in the same environment as the server. Open the invitation to enroll the first administrator passkey. For standard Go upgrades, preserve `auth-go.sqlite` and the passkey origin. Users upgrading from Better Auth need new Go invitations and passkeys. [First sign-in](./install.md#network-access-and-first-sign-in) · [Back up data](./operations.md#back-up-data)
 
-QWB verifies the browser session for the Torrents and Library APIs. Invited users can manage torrents and files through the features available in their QWB instance. Invite only people you want to grant those permissions. Passkeys use the domain from `QWB_ORIGIN` and can be registered over HTTPS or at `http://localhost`. [WebAuthn and secure contexts](https://developer.mozilla.org/en-US/docs/Web/API/Web_Authentication_API)
+QWB verifies the browser session for the Torrents and Library APIs. Member accounts can read data. Write operations require an administrator. Passkeys use the domain from `QWB_ORIGIN` and can be registered over HTTPS or at `http://localhost` with a loopback listener. [WebAuthn and secure contexts](https://developer.mozilla.org/en-US/docs/Web/API/Web_Authentication_API)
 
 ## Library and paths
 
@@ -53,6 +51,27 @@ QWB_LIBRARY_PATH_MAPPINGS=[{"localPath":"/data/downloads","torrentPath":"/downlo
 
 In this example, mount the source folder at `/data/downloads` in QWB. Hardlink association requires QWB to observe the same file identity at both paths. QWB also uses qBittorrent paths to place new torrents and relocate existing torrents. A read-only media mount supports inventory scans and MediaInfo. qBittorrent uses its own access to the shares. [Inventory and file management](./library.md)
 
+## YouTube sources
+
+| Variable | Purpose and default |
+| --- | --- |
+| `QWB_YOUTUBE_ENABLED` | Set to `1` on the Go server to enable YouTube sources and downloads. Defaults to `0`. |
+| `QWB_YOUTUBE_DATABASE` | Sources, archive IDs, and verification state. `/data/youtube.sqlite` in Docker, `.qwb-library/youtube.sqlite` from a local checkout. |
+| `QWB_YOUTUBE_YTDLP_PATH` | Optional path to a local yt-dlp executable. The Go Docker image bundles yt-dlp and uses it from `PATH` by default. |
+| `QWB_YOUTUBE_MEDIA_DIR` | Optional root for YouTube local folders. Mount the YouTube share at this path, e.g. `/youtube`. Enable write access for individual downloads. |
+
+Open **Media library → YouTube** to add channels and playlists, preview an import, or verify a source. All imported sources start paused. Choose **Table** or **Posters** and open a source to see its episodes grouped by publication year. **Refresh YouTube** verifies all sources, including paused ones, and scans their assigned folders. This manual action updates the episode list without starting downloads.
+
+With a media root configured, choose an existing directory under that root in **Actions → Set local folder**. **Scan folder** looks for a YouTube video ID in a filename such as `Title-[AbCdEfGhIj0].mp4`. **Download** saves one episode in that folder under `Season.YYYY` when its year is known. Archiving and file presence are shown independently. The server needs a writable `/data`, a writable source folder for downloads, and space in its temporary directory.
+
+**Scan YouTube folders** on the YouTube list proposes folder assignments for your saved sources. It inspects directories directly under the media root, looking for cached episode IDs in filenames and matching normalized names. Review the suggestions, choose a folder for any ambiguous match you want to use, and confirm the selected assignments. Existing assignments are kept. Scanning and applying suggestions use local data and leave downloads to the existing manual and scheduled actions.
+
+In **Actions → Edit source**, set a positive automatic download interval and enable the channel or playlist. The first successful scheduled check records the current video IDs as a baseline. Later checks queue newly observed videos, skipping IDs already in the archive or files already present in the assigned folder. Pausing the source or setting the interval to `0` stops automatic work for that source. Adjust the discovery limit to cover the number of videos a source can publish between checks.
+
+Open **Download settings** on the YouTube list to set the default maximum resolution, container, subtitle mode and languages, metadata with chapters, and embedded thumbnail. From a channel or playlist, **Actions → Download settings** can override or restore these defaults. Both manual and automatic jobs read the effective settings when the download starts. Subtitle languages are exact codes such as `en`, `fr`, or `en-US`. With the automatic container and an embedded thumbnail, QWB uses MKV. MP4 and MKV profiles remux compatible tracks. [yt-dlp post-processing options](https://github.com/yt-dlp/yt-dlp#post-processing-options)
+
+With `TVDB_API_KEY` and the optional `TVDB_PIN` configured, use **Actions → Match TVDB** on a channel or playlist. Choosing a series saves its metadata with the source. The episode list comes from YouTube and shows dates and durations when available.
+
 ## Refresh intervals
 
 | Variable in seconds | Data refreshed | Default when unset |
@@ -60,8 +79,8 @@ In this example, mount the source folder at `/data/downloads` in QWB. Hardlink a
 | `QWB_LIBRARY_SCAN_INTERVAL_SECONDS` | qBittorrent state and associations from the saved inventory. | `300` |
 | `QWB_LIBRARY_MOVIES_SCAN_INTERVAL_SECONDS` | Files under the movie root. | Uses `QWB_LIBRARY_SCAN_INTERVAL_SECONDS`. |
 | `QWB_LIBRARY_TVSHOWS_SCAN_INTERVAL_SECONDS` | Files under the TV show root. | Uses `QWB_LIBRARY_SCAN_INTERVAL_SECONDS`. |
-| `QWB_LIBRARY_TMDB_REFRESH_INTERVAL_SECONDS` | Movie metadata and movie watchlist release dates. | QWB checks at the main interval and refreshes data once it is six hours old. |
-| `QWB_LIBRARY_TVDB_REFRESH_INTERVAL_SECONDS` | TV show and episode metadata. | QWB checks at the main interval and refreshes data once it is six hours old. |
+| `QWB_LIBRARY_TMDB_REFRESH_INTERVAL_SECONDS` | Movie metadata and movie watchlist release dates. | Uses `QWB_LIBRARY_SCAN_INTERVAL_SECONDS`. |
+| `QWB_LIBRARY_TVDB_REFRESH_INTERVAL_SECONDS` | TV show and episode metadata. | Uses `QWB_LIBRARY_SCAN_INTERVAL_SECONDS`. |
 
 A value of `0` disables automatic refresh for that source. Unset file intervals inherit the main interval. Metadata providers without their own interval use the main interval to check for updates. To disable all automatic refreshes, set all five variables to `0` and use the **Refresh** menu as needed.
 
@@ -117,7 +136,7 @@ In a Compose environment file, wrap values containing a literal `$` in single qu
 | Variable | Purpose |
 | --- | --- |
 | `QWB_MCP_HTTP_TOKEN` | Dedicated token that enables the Streamable HTTP endpoint `/mcp`. Generate a separate secret with `openssl rand -hex 32`. |
-| `QWB_MCP_URL` | QWB server URL used by the stdio MCP bridge. Defaults to loopback with `QWB_PORT` or `5173`. |
-| `QWB_MCP_BEARER_TOKEN` | Token the stdio bridge uses to reach `/mcp`. The bridge falls back to `QWB_MCP_HTTP_TOKEN` when unset. |
+| `QWB_GO_TRUSTED_PROXIES` | Comma-separated CIDRs for the proxies QWB trusts to forward HTTPS and client addresses. |
+| `QWB_GO_MCP_NETWORKS` | Comma-separated CIDRs of permitted private MCP clients behind the trusted HTTPS proxy. Loopback can reach the endpoint directly. |
 
-An HTTP client sends `Authorization: Bearer <token>` on the same port as the WebUI. The token must match `QWB_MCP_HTTP_TOKEN` on the server receiving the request. The stdio bridge uses the same HTTP endpoint. [MCP client examples](./mcp.md)
+An HTTP client sends `Authorization: Bearer <token>` to `/mcp` on the same listener as the web app. The token must match `QWB_MCP_HTTP_TOKEN` on the server receiving the request. For local stdio, `qwb mcp` runs the Go MCP server using the same configuration. [MCP client examples](./mcp.md)

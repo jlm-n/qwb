@@ -33,11 +33,11 @@ type Options struct {
 	DevDisableAuth bool
 	Torrents       http.Handler
 	Library        http.Handler
+	YouTube        http.Handler
 	Discover       http.Handler
 	Search         http.Handler
 	Monitoring     http.Handler
 	MCP            http.Handler
-	Worker         http.Handler
 	MCPEnabled     bool
 	MCPNetworks    []netip.Prefix
 	TrustedProxies []netip.Prefix
@@ -87,6 +87,9 @@ func Handler(frontend fs.FS, options Options) (http.Handler, error) {
 			return qbittorrent.IsWrite(r.Method, r.URL.Path) ||
 				strings.HasPrefix(r.URL.Path, "/api/v2/app/") || strings.HasPrefix(r.URL.Path, "/api/v2/log/")
 		}))
+		if options.YouTube != nil {
+			mux.Handle("/api/youtube/v1/", options.authorized(options.YouTube, func(r *http.Request) bool { return !isRead(r.Method) }))
+		}
 		for pattern, service := range map[string]http.Handler{
 			"/api/library/v1/":   options.Library,
 			"/api/search/v1":     options.Search,
@@ -94,9 +97,6 @@ func Handler(frontend fs.FS, options Options) (http.Handler, error) {
 			"/api/discover/v1/":  options.Discover,
 			"/api/monitoring/v1": options.Monitoring,
 		} {
-			if service == nil {
-				service = options.Worker
-			}
 			if service != nil {
 				mux.Handle(pattern, options.authorized(service, func(r *http.Request) bool { return !isRead(r.Method) }))
 			}
@@ -168,12 +168,6 @@ func (options Options) authorized(next http.Handler, writes func(*http.Request) 
 }
 
 func (options Options) torrentRequest(w http.ResponseWriter, r *http.Request) {
-	// In compatibility mode the worker owns the shared poll supplying Monitoring
-	// and search. Serve its browser cursor here to avoid a second upstream poller.
-	if options.Worker != nil && options.Monitoring == nil && r.Method == http.MethodGet && r.URL.Path == "/api/v2/sync/maindata" {
-		options.Worker.ServeHTTP(w, r)
-		return
-	}
 	if options.Torrents == nil {
 		http.Error(w, "qBittorrent is unavailable.", http.StatusServiceUnavailable)
 		return
@@ -182,11 +176,7 @@ func (options Options) torrentRequest(w http.ResponseWriter, r *http.Request) {
 }
 
 func (options Options) mcp(w http.ResponseWriter, r *http.Request) {
-	handler := options.MCP
-	if handler == nil {
-		handler = options.Worker
-	}
-	if !options.MCPEnabled || handler == nil {
+	if !options.MCPEnabled || options.MCP == nil {
 		http.NotFound(w, r)
 		return
 	}
@@ -203,5 +193,5 @@ func (options Options) mcp(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	handler.ServeHTTP(w, r)
+	options.MCP.ServeHTTP(w, r)
 }

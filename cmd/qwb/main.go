@@ -17,7 +17,6 @@ import (
 
 	"github.com/jlm-n/qwb"
 	"github.com/jlm-n/qwb/internal/auth"
-	"github.com/jlm-n/qwb/internal/compat"
 	"github.com/jlm-n/qwb/internal/config"
 	"github.com/jlm-n/qwb/internal/mcpqwb"
 	"github.com/jlm-n/qwb/internal/qbittorrent"
@@ -179,35 +178,18 @@ func serve(ctx context.Context, cfg config.Config) error {
 		defer identity.Close()
 		authService = identity
 	}
-	var options web.Options
-	var workerDone <-chan struct{}
-	if cfg.WorkerScript != "" {
-		client, err := qbittorrent.NewClientWithTimeout(cfg.QBittorrentURL, cfg.QBittorrentToken, cfg.QBittorrentTimeout)
+	services, err := openNative(ctx, cfg, true)
+	if err != nil {
+		return err
+	}
+	defer services.close()
+	options := services.options
+	if cfg.MCPEnabled {
+		mcpServer, err := mcpqwb.Server(mcpqwb.API{Library: mcpLibrary(options.Library, "mcp:http"), Torrents: options.Torrents}, version)
 		if err != nil {
 			return err
 		}
-		options.Torrents = client.Handler(ctx, cfg.PollInterval)
-		worker, err := compat.Start(ctx, cfg.WorkerScript, cfg.Origin.String(), cfg.LoadedPath)
-		if err != nil {
-			return err
-		}
-		defer worker.Close()
-		options.Worker = worker
-		workerDone = worker.Done()
-	} else {
-		services, err := openNative(ctx, cfg, true)
-		if err != nil {
-			return err
-		}
-		defer services.close()
-		options = services.options
-		if cfg.MCPEnabled {
-			mcpServer, err := mcpqwb.Server(mcpqwb.API{Library: mcpLibrary(options.Library, "mcp:http"), Torrents: options.Torrents}, version)
-			if err != nil {
-				return err
-			}
-			options.MCP = mcpqwb.HTTP(mcpServer, cfg.MCPToken, cfg.Origin.String())
-		}
+		options.MCP = mcpqwb.HTTP(mcpServer, cfg.MCPToken, cfg.Origin.String())
 	}
 	options.Origin, options.Auth, options.DevDisableAuth = cfg.Origin, authService, cfg.DevDisableAuth
 	options.MCPEnabled, options.MCPNetworks, options.TrustedProxies = cfg.MCPEnabled, cfg.MCPNetworks, cfg.TrustedProxies
@@ -236,9 +218,6 @@ func serve(ctx context.Context, cfg config.Config) error {
 	select {
 	case err := <-served:
 		return err
-	case <-workerDone:
-		_ = server.Close()
-		return errors.New("QWB media worker exited")
 	case <-ctx.Done():
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -250,7 +229,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 	}
 }
 
-var version = "dev"
+var version = "1.3.0"
 
 func serveMCP(ctx context.Context, cfg config.Config, output io.Writer) error {
 	services, err := openNative(ctx, cfg, false)

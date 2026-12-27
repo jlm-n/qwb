@@ -11,9 +11,6 @@ RUN pnpm install --frozen-lockfile
 COPY . .
 RUN pnpm build
 
-FROM dependencies AS production-dependencies
-RUN pnpm install --prod --frozen-lockfile
-
 FROM --platform=$BUILDPLATFORM debian:bookworm-slim AS hdr-tools
 ARG TARGETARCH
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && rm -rf /var/lib/apt/lists/*
@@ -56,6 +53,70 @@ download_tool dovi_tool 2.3.4 "$dovi_digest" e9d76c149b1176de4aa0202cfb6a4a266a0
 download_tool hdr10plus_tool 1.7.2 "$hdr_digest" f35d4515dd8d81c7996af2b20e9605561d1af0c21bc12ba7cc4fa4c60aed2178
 INSTALL_HDR_TOOLS
 
+FROM --platform=$BUILDPLATFORM debian:bookworm-slim AS youtube-tools
+ARG TARGETARCH
+ARG YTDLP_VERSION=latest
+ARG YTDLP_CHECKSUM_SHA256=""
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl unzip && rm -rf /var/lib/apt/lists/*
+WORKDIR /tmp/youtube-tools
+RUN <<'INSTALL_YOUTUBE_TOOLS'
+set -eu
+case "$TARGETARCH" in
+    amd64)
+        ytdlp_asset=yt-dlp_linux
+        deno_asset=deno-x86_64-unknown-linux-gnu.zip
+        deno_digest=8ce63c0f2940d01c56d01c24669876398f2308ace98791f0648e882e09cb2b63
+        ;;
+    arm64)
+        ytdlp_asset=yt-dlp_linux_aarch64
+        deno_asset=deno-aarch64-unknown-linux-gnu.zip
+        deno_digest=1bd35139f9c0834e9b79d251584109cbe645954262f6378de313dae527d98e2c
+        ;;
+    *)
+        echo "Unsupported YouTube tool architecture: $TARGETARCH" >&2
+        exit 1
+        ;;
+esac
+
+fetch() {
+    curl --fail --silent --show-error --location --retry 3 --connect-timeout 15 --max-time 180 \
+        --proto '=https' --proto-redir '=https' "$@"
+}
+
+ytdlp_releases=https://github.com/yt-dlp/yt-dlp/releases
+ytdlp_version=$YTDLP_VERSION
+if [ "$ytdlp_version" = latest ]; then
+    release_url=$(fetch --output /dev/null --write-out '%{url_effective}' "$ytdlp_releases/latest")
+    ytdlp_version=${release_url##*/}
+fi
+if ! printf '%s\n' "$ytdlp_version" | grep -Eq '^[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[0-9]+)?$'; then
+    echo 'YTDLP_VERSION must identify a yt-dlp release, such as 2026.12.12.' >&2
+    exit 1
+fi
+echo "Installing yt-dlp $ytdlp_version ($TARGETARCH)"
+ytdlp_release="$ytdlp_releases/download/$ytdlp_version"
+fetch --output SHA2-256SUMS "$ytdlp_release/SHA2-256SUMS"
+if [ -n "$YTDLP_CHECKSUM_SHA256" ]; then
+    printf '%s  SHA2-256SUMS\n' "$YTDLP_CHECKSUM_SHA256" | sha256sum --strict --check -
+fi
+fetch --output "$ytdlp_asset" "$ytdlp_release/$ytdlp_asset"
+awk -v asset="$ytdlp_asset" '$2 == asset || $2 == "*" asset' SHA2-256SUMS | sha256sum --strict --check -
+
+# The yt-dlp standalone binary includes EJS. Deno supplies its local JavaScript runtime.
+deno_version=v2.9.10
+fetch --output "$deno_asset" "https://github.com/denoland/deno/releases/download/$deno_version/$deno_asset"
+printf '%s  %s\n' "$deno_digest" "$deno_asset" | sha256sum --strict --check -
+unzip -q "$deno_asset" deno
+install -d /youtube-tools /youtube-notices/yt-dlp /youtube-notices/deno
+install -m 0755 "$ytdlp_asset" /youtube-tools/yt-dlp
+install -m 0755 deno /youtube-tools/deno
+printf '%s\n' "$ytdlp_version" > /youtube-notices/yt-dlp/VERSION
+ytdlp_source="https://raw.githubusercontent.com/yt-dlp/yt-dlp/$ytdlp_version"
+fetch --output /youtube-notices/yt-dlp/LICENSE "$ytdlp_source/LICENSE"
+fetch --output /youtube-notices/yt-dlp/THIRD_PARTY_LICENSES.txt "$ytdlp_source/THIRD_PARTY_LICENSES.txt"
+fetch --output /youtube-notices/deno/LICENSE.md "https://raw.githubusercontent.com/denoland/deno/$deno_version/LICENSE.md"
+INSTALL_YOUTUBE_TOOLS
+
 FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-bookworm AS go-build
 ARG TARGETOS
 ARG TARGETARCH
@@ -69,36 +130,17 @@ COPY internal ./internal
 COPY --from=build /app/dist ./dist
 RUN CGO_ENABLED=0 GOOS="$TARGETOS" GOARCH="$TARGETARCH" go build -mod=readonly -tags qwb_embed -trimpath -o /out/qwb ./cmd/qwb
 
-FROM node:${NODE_VERSION}-bookworm-slim AS runtime-base
-LABEL org.opencontainers.image.source="https://github.com/jlm-n/qwb"
-WORKDIR /app
-ENV NODE_ENV=production QWB_DOCKER=1
-COPY package.json LICENSE ./
-COPY --from=production-dependencies /app/node_modules ./node_modules
-COPY --from=build /app/dist ./dist
-COPY --from=hdr-tools /hdr-tools/ /usr/local/bin/
-COPY --from=hdr-tools /hdr-notices/ /usr/local/share/doc/
-COPY server ./server
-COPY src/lib ./src/lib
-COPY src/types ./src/types
-COPY src/components/torrentTable/normalizeTorrentName.ts src/components/torrentTable/normalizeTorrentPath.ts ./src/components/torrentTable/
-COPY tools/dev-proxy.js ./tools/
-COPY --chmod=755 tools/docker-entrypoint.sh /usr/local/bin/qwb-entrypoint
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core mediainfo util-linux \
-    && rm -rf /var/lib/apt/lists/* \
-    && install -d -m 0700 -o node -g node /data
-ENTRYPOINT ["qwb-entrypoint"]
-
 # Standalone Go runtime with a separate authentication database.
 FROM debian:bookworm-slim AS go-native
 LABEL org.opencontainers.image.source="https://github.com/jlm-n/qwb"
 WORKDIR /app
-ENV QWB_DOCKER=1
+ENV QWB_DOCKER=1 DENO_DIR=/tmp/qwb-deno
 COPY LICENSE ./
 COPY --from=go-build /out/qwb /usr/local/bin/qwb
 COPY --from=hdr-tools /hdr-tools/ /usr/local/bin/
 COPY --from=hdr-tools /hdr-notices/ /usr/local/share/doc/
+COPY --from=youtube-tools /youtube-tools/ /usr/local/bin/
+COPY --from=youtube-tools /youtube-notices/ /usr/local/share/doc/
 COPY --chmod=755 tools/docker-entrypoint.sh /usr/local/bin/qwb-entrypoint
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates ffmpeg fonts-dejavu-core mediainfo util-linux \
@@ -107,16 +149,31 @@ RUN apt-get update \
 
 RUN --network=none --mount=type=tmpfs,target=/data <<'GO_NATIVE_SMOKE_TEST'
 set -eu
+if command -v node >/dev/null 2>&1; then
+    echo 'The Go runtime unexpectedly includes Node.js.' >&2
+    exit 1
+fi
 mediainfo --Version >/dev/null
 ffmpeg -version >/dev/null
+ffprobe -version >/dev/null
 dovi_tool --version >/dev/null
 hdr10plus_tool --version >/dev/null
+test "$(qwb-entrypoint yt-dlp --ignore-config --version)" = "$(cat /usr/local/share/doc/yt-dlp/VERSION)"
+qwb-entrypoint deno eval --no-config 'console.log(Deno.version.deno)' >/dev/null
+ytdlp_debug=$(qwb-entrypoint yt-dlp --ignore-config --no-remote-components --verbose \
+    --cache-dir /tmp/qwb-youtube-smoke-cache --rm-cache-dir 2>&1)
+if ! printf '%s\n' "$ytdlp_debug" | grep -Eq '^\[debug\] JS runtimes: deno-[0-9.]+$' || \
+    ! printf '%s\n' "$ytdlp_debug" | grep -Eq '^\[debug\] Optional libraries: .*yt_dlp_ejs-'; then
+    echo 'yt-dlp did not detect the bundled Deno runtime and EJS scripts.' >&2
+    exit 1
+fi
 cat > /data/qwb.conf <<'QWB_CONF'
 QWB_PORT=15173
 QWB_ORIGIN=http://localhost:15173
 QWB_ADMIN_USERNAME=qwb-admin
 QWB_LIBRARY_ENABLED=1
 QWB_LIBRARY_SCAN_INTERVAL_SECONDS=0
+QWB_YOUTUBE_ENABLED=1
 QWB_MCP_HTTP_TOKEN=smoke-mcp-token
 QBITTORRENT_INSTANCE_URL=http://127.0.0.1:9
 QBITTORRENT_API_TOKEN=smoke-qbittorrent-token
@@ -129,6 +186,7 @@ trap 'kill "$server_pid" 2>/dev/null || true' EXIT
 for attempt in $(seq 1 30); do
     kill -0 "$server_pid" 2>/dev/null || { wait "$server_pid"; exit 1; }
     if qwb health 2>/dev/null; then
+        test -s /data/youtube.sqlite
         invitation=$(qwb-entrypoint qwb bootstrap)
         case "$invitation" in
             'http://localhost:15173/#/enroll?token='?*) ;;
@@ -148,88 +206,5 @@ ENTRYPOINT ["qwb-entrypoint"]
 CMD ["qwb"]
 
 FROM go-native AS go-runtime
-
-# Legacy compatibility for deployments still settling Node add jobs.
-FROM runtime-base AS go-compat
-ENV QWB_GO_WORKER_SCRIPT=/app/tools/dev-proxy.js
-COPY --from=go-build /out/qwb /usr/local/bin/qwb
-
-# Test the Go listener and compatibility worker with disposable databases.
-RUN --network=none --mount=type=tmpfs,target=/data <<'GO_SMOKE_TEST'
-set -eu
-cat > /data/qwb.conf <<'QWB_CONF'
-QWB_PORT=15173
-QWB_ORIGIN=http://localhost:15173
-QWB_GO_AUTH_DATABASE=/data/auth-go.sqlite
-QWB_LIBRARY_ENABLED=1
-QWB_LIBRARY_SCAN_INTERVAL_SECONDS=0
-QWB_MCP_HTTP_TOKEN=smoke-mcp-token
-QBITTORRENT_INSTANCE_URL=http://127.0.0.1:9
-QBITTORRENT_API_TOKEN=smoke-qbittorrent-token
-QWB_CONF
-chown node:node /data/qwb.conf
-chmod 600 /data/qwb.conf
-
-qwb-entrypoint qwb &
-server_pid=$!
-trap 'kill "$server_pid" 2>/dev/null || true' EXIT
-for attempt in $(seq 1 30); do
-    kill -0 "$server_pid" 2>/dev/null || { wait "$server_pid"; exit 1; }
-    if node -e 'fetch("http://127.0.0.1:15173/healthz", { headers: { Host: "localhost:15173" }, signal: AbortSignal.timeout(1000) }).then(response => process.exit(response.ok ? 0 : 1), () => process.exit(1))'; then
-        exit 0
-    fi
-    sleep 1
-done
-echo 'QWB Go did not become healthy with the compatibility worker enabled.' >&2
-exit 1
-GO_SMOKE_TEST
-
-EXPOSE 15173
-HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
-  CMD ["node", "--input-type=module", "-e", "import { readQwbConfig } from './server/runtime-config.ts'; const { settings } = readQwbConfig(); const port = String(settings.QWB_PORT ?? 15173).trim(); const host = new URL(settings.QWB_ORIGIN?.trim() || 'http://localhost:' + port).host; fetch('http://127.0.0.1:' + port + '/healthz', { headers: { Host: host }, signal: AbortSignal.timeout(1000) }).then(response => process.exit(response.ok ? 0 : 1), () => process.exit(1))"]
-CMD ["qwb"]
-
-# Keep the legacy Node image available for local compatibility builds.
-FROM runtime-base AS runtime
-
-# Test the packaged server with the Library and MCP enabled and disposable databases.
-RUN --network=none --mount=type=tmpfs,target=/data <<'SMOKE_TEST'
-set -eu
-mediainfo --Version >/dev/null
-ffmpeg -version >/dev/null
-dovi_tool --version >/dev/null
-hdr10plus_tool --version >/dev/null
-cat > /data/qwb.conf <<'QWB_CONF'
-QWB_PORT=15173
-QWB_LIBRARY_ENABLED=1
-QWB_LIBRARY_SCAN_INTERVAL_SECONDS=0
-QWB_MCP_HTTP_TOKEN=smoke-mcp-token
-QBITTORRENT_INSTANCE_URL=http://127.0.0.1:9
-QBITTORRENT_API_TOKEN=smoke-qbittorrent-token
-BETTER_AUTH_SECRET=qwb-docker-smoke-test-disposable-auth-secret
-QWB_ADMIN_USERNAME=qwb-admin
-QWB_ADMIN_PASSWORD=docker-smoke-password
-QWB_CONF
-chown node:node /data/qwb.conf
-chmod 600 /data/qwb.conf
-
-qwb-entrypoint node tools/dev-proxy.js --static &
-server_pid=$!
-trap 'kill "$server_pid" 2>/dev/null || true' EXIT
-for attempt in $(seq 1 30); do
-    kill -0 "$server_pid" 2>/dev/null || { wait "$server_pid"; exit 1; }
-    if node -e 'fetch("http://127.0.0.1:15173/healthz", { signal: AbortSignal.timeout(1000) }).then(response => process.exit(response.ok ? 0 : 1), () => process.exit(1))'; then
-        exit 0
-    fi
-    sleep 1
-done
-echo 'QWB did not become healthy with the Library enabled.' >&2
-exit 1
-SMOKE_TEST
-
-EXPOSE 5173
-HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
-  CMD ["node", "--input-type=module", "-e", "import { readQwbConfig } from './server/runtime-config.ts'; const { settings } = readQwbConfig(); fetch('http://127.0.0.1:' + (settings.QWB_PORT ?? 5173) + '/healthz').then(response => process.exit(response.ok ? 0 : 1), () => process.exit(1))"]
-CMD ["node", "tools/dev-proxy.js", "--static"]
 
 FROM go-runtime AS release

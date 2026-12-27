@@ -1,8 +1,8 @@
 # Migration de l’API QWB vers Go
 
-Plan proposé à partir de QWB v1.2.9 et vérifié sur la base de v1.2.10. La préversion `v1.3.0-rc.1` embarque le frontend et sert les API en Go, avec SQLite et une authentification par passkey sur invitation. Sur Unraid, Caddy termine le TLS et QWB vérifie les sessions et les permissions. La cible `go-compat` reste disponible pour terminer les opérations lancées avec le worker Node. [Déploiement Docker et récupération de compte](docker.md#go-backend-preview)
+Plan proposé à partir de QWB v1.2.9 et vérifié sur la base de v1.2.10. QWB `v1.3.0` embarque le frontend et sert les API en Go, avec SQLite et une authentification par passkey sur invitation. Sur Unraid, Caddy termine le TLS et QWB vérifie les sessions et les permissions. Le serveur historique reste disponible dans l’image `ghcr.io/jlm-n/qwb:1.2.10` pour un retour arrière. [Déploiement Docker et récupération de compte](docker.md)
 
-## Architecture cible
+## Architecture du serveur
 
 ```mermaid
 flowchart LR
@@ -15,7 +15,7 @@ flowchart LR
     MCP["Client MCP autorisé"] -->|"Accès privé par jeton"| QWB
 ```
 
-- **Serveur** — `net/http`, annulation via `context.Context`, logs structurés et workers à concurrence limitée. Compiler React/Vite au build et embarquer `dist` avec `go:embed`. L’image finale contiendra le binaire et les exécutables et polices nécessaires à MediaInfo et aux graphiques HDR/DV. [Documentation Go embed](https://pkg.go.dev/embed)
+- **Serveur** — `net/http`, annulation via `context.Context`, logs structurés et workers à concurrence limitée. React/Vite est compilé au build et `go:embed` embarque `dist`. L’image contient le binaire Go et les outils d’analyse et de téléchargement. [Documentation Go embed](https://pkg.go.dev/embed)
 - **Données** — conserver les bases d’inventaire et de monitoring à leurs emplacements configurés, ainsi que l’identifiant des médias, les chemins locaux/qBittorrent, les watchlists, l’historique et les états de refresh. Valider `modernc.org/sqlite` sans CGO sur Linux amd64 et arm64. Préserver les transactions et les index, borner la concurrence d’écriture et conserver SQLite sur un stockage local au NAS. [Pilote SQLite pour Go](https://pkg.go.dev/modernc.org/sqlite) · [SQLite WAL](https://sqlite.org/wal.html)
 - **Déploiement** — garder `qwb.conf` et la priorité des variables d’environnement, les ports, les montages et `PUID`/`PGID`. Conserver notamment les intervalles désactivés à `0`. La CI construit et teste les deux architectures avant de publier le manifeste GHCR.
 
@@ -29,7 +29,7 @@ flowchart LR
 | Acquisition et opérations qBittorrent | Préserver l’ajout arrêté, le chemin de destination, le renommage, la relocalisation, la suppression avec confirmation et le cross-seed avec recheck. Reprendre les tâches persistées et réconcilier leur état réel avant de retenter une action externe. |
 | MCP | Conserver les noms et schémas des outils existants, ainsi que stdio et Streamable HTTP. Utiliser le SDK Go officiel et appeler les services avec les permissions du client. [SDK Go MCP](https://github.com/modelcontextprotocol/go-sdk) |
 
-Le point d’entrée actuel est [tools/dev-proxy.js](../tools/dev-proxy.js). Les contrats les plus sensibles sont dans [qbittorrent-live.ts](../server/qbittorrent-live.ts), [library-snapshot.ts](../server/library-snapshot.ts), [media-catalog.ts](../server/media-catalog.ts), [torrent-add-service.ts](../server/torrent-add-service.ts) et [mcp/server.ts](../server/mcp/server.ts).
+Le point d’entrée est `cmd/qwb`. Les contrats les plus sensibles couvrent la synchronisation qBittorrent, l’inventaire SQLite, le catalogue, les ajouts de torrents et le serveur MCP. [Serveur](../cmd/qwb/main.go) · [Synchronisation](../internal/qbittorrent/live.go) · [Inventaire](../internal/library/inventory.go) · [Catalogue](../internal/library/catalog.go) · [Ajouts de torrents](../internal/library/tracker_add.go) · [MCP](../internal/mcpqwb/server.go)
 
 ## Authentification native Go
 
@@ -39,7 +39,7 @@ Go démarre avec une base d’authentification distincte, par exemple `/data/aut
 2. **Réinviter les utilisateurs** — l’administrateur crée une invitation par utilisateur et attribue le rôle approprié. La création du compte, l’enregistrement de la passkey et la consommation de l’invitation se font dans une même transaction. Go attribue un handle WebAuthn stable par compte et crée des sessions propres au nouveau serveur. La connexion s’effectue par passkey.
 3. **Vérifier la récupération avant l’ouverture** — tester une seconde passkey administrateur sur un autre appareil ou une procédure locale de récupération éprouvée. La commande de récupération émet une nouvelle invitation temporaire, liée à un compte existant. Vérifier l’identité de l’utilisateur avant d’émettre une invitation de récupération et révoquer ses anciennes sessions lors de la récupération.
 
-Adapter [le client d’authentification React](../src/lib/authClient.ts) aux endpoints Go et conserver le comportement de l’interface lors de l’expiration d’une session.
+Le client d’authentification React utilise les endpoints Go et gère l’expiration de la session. [Client d’authentification](../src/lib/authClient.ts)
 
 ## Accès Internet
 
@@ -66,9 +66,7 @@ Adapter [le client d’authentification React](../src/lib/authClient.ts) aux end
 | 3 — Écritures et workers | Porter les tâches durables, les refresh, l’acquisition et MCP. Tester les reprises après interruption, les doublons, les suppressions, le recheck et les chemins sur un client qBittorrent jetable et des volumes temporaires. Vérifier la compatibilité des données avec un retour arrière. |
 | 4 — Auth native et mise en service | Tester le profil Internet sur une préproduction avec une base neuve. Valider le parcours administrateur, les nouvelles invitations, le retour en session avec une passkey et la récupération. Vérifier les refus d’accès, les permissions de chaque action, CSRF, expiration, ainsi que les réponses derrière le proxy et les limites de ressources. Utiliser OWASP ASVS comme grille de revue. [OWASP ASVS](https://owasp.org/www-project-application-security-verification-standard/) |
 
-**Bascule Unraid** — suspendre les nouveaux ajouts, attendre ou réconcilier les jobs en cours, arrêter les anciens workers et sauvegarder les bases par un mécanisme compatible WAL. Un seul serveur écrit dans les bases et lance des actions qBittorrent. Démarrer Go avec le même volume `/data`, les mêmes montages, les refresh automatiques désactivés et le chemin de la nouvelle base d’authentification. Vérifier l’inventaire enregistré et la connexion de l’administrateur avant d’ouvrir l’accès et d’envoyer les invitations. Pour revenir en arrière, redémarrer v1.2.10 avec sa base d’authentification, invalider ses anciennes sessions et, si nécessaire, réinviter les utilisateurs arrivés depuis la bascule. Après les premières écritures Go, réconcilier les changements de qBittorrent et des fichiers avec la base avant toute reprise de job. [Sauvegarde SQLite](https://sqlite.org/backup.html)
-
-**Premier périmètre à implémenter** — un serveur Go privé qui charge la configuration, sert le frontend, expose `/healthz` et lit un snapshot qBittorrent de test. En parallèle, valider l’initialisation administrateur, l’invitation d’un membre et la reconnexion par passkey sur une base d’authentification neuve. Ces deux livrables peuvent être validés indépendamment, sans modifier les bases en service.
+**Bascule Unraid** — suspendre les nouveaux ajouts, attendre ou réconcilier les jobs en cours, arrêter l’ancien serveur et sauvegarder les bases par un mécanisme compatible WAL. Un seul serveur écrit dans les bases et lance des actions qBittorrent. Démarrer Go avec le même volume `/data`, les mêmes montages, les refresh automatiques désactivés et le chemin de la nouvelle base d’authentification. Vérifier l’inventaire enregistré et la connexion de l’administrateur avant d’ouvrir l’accès et d’envoyer les invitations. Après les premières écritures Go, réconcilier les changements de qBittorrent et des fichiers avec la base avant toute reprise de job. [Sauvegarde SQLite](https://sqlite.org/backup.html)
 
 ## Essayer le serveur Go
 
@@ -81,11 +79,11 @@ QWB_CONFIG_PATH=/tmp/qwb-go.conf /tmp/qwb-go bootstrap
 QWB_CONFIG_PATH=/tmp/qwb-go.conf /tmp/qwb-go
 ```
 
-Configurer `QWB_ADMIN_USERNAME` et `QWB_GO_AUTH_DATABASE` dans le fichier de test. Utiliser une base dédiée avec un chemin distinct de l’ancienne base Better Auth. `bootstrap` affiche le lien d’enrôlement à utiliser après le démarrage. En local, l’adresse par défaut est `http://localhost:15173/`. Le port 15173 permet d’exécuter Go à côté de Node. Vérifier `http://localhost:15173/healthz` pour contrôler le démarrage. Le chargement de la configuration accepte `QWB_CONFIG_PATH` et cherche sinon `qwb.conf` à côté d’une base indiquée dans l’environnement, sous `/data` en mode Docker ou sous `.qwb-library` en local. Les variables d’environnement ont priorité sur le fichier.
+Configurer `QWB_ADMIN_USERNAME` et `QWB_GO_AUTH_DATABASE` dans le fichier de test. Utiliser une base dédiée avec un chemin distinct de l’ancienne base Better Auth. `bootstrap` affiche le lien d’enrôlement à utiliser après le démarrage. En local, l’adresse par défaut est `http://localhost:15173/`. Vérifier `http://localhost:15173/healthz` pour contrôler le démarrage. Le serveur lit `QWB_CONFIG_PATH` ou cherche `qwb.conf` à côté d’une base indiquée dans l’environnement, sous `/data` en mode Docker ou sous `.qwb-library` en local. Les variables d’environnement ont priorité sur le fichier.
 
 En développement local, ajouter `QWB_DEV_DISABLE_AUTH=1` à `qwb.conf` pour ouvrir QWB directement avec une session administrateur de test. Ce mode exige une connexion directe à `http://localhost` sur le port d’écoute. Remettre la valeur à `0` et redémarrer pour rétablir les passkeys.
 
-Configurer `QBITTORRENT_INSTANCE_URL` et `QBITTORRENT_API_TOKEN`. En mode natif, laisser `QWB_GO_WORKER_SCRIPT` vide et activer la Library avec `QWB_LIBRARY_ENABLED=1`. Le serveur lit l’inventaire SQLite, alimente Monitoring à partir du curseur qBittorrent partagé et sert la recherche globale, Discover, MediaInfo et MCP depuis Go. Le polling actif utilise `QWB_QBITTORRENT_POLL_INTERVAL_SECONDS` et le polling au repos utilise `QWB_QBITTORRENT_IDLE_POLL_INTERVAL_SECONDS`.
+Configurer `QBITTORRENT_INSTANCE_URL` et `QBITTORRENT_API_TOKEN`, puis activer la Library avec `QWB_LIBRARY_ENABLED=1`. Le serveur lit l’inventaire SQLite, alimente Monitoring à partir du curseur qBittorrent partagé et sert la recherche globale, Discover, MediaInfo et MCP. Le polling actif utilise `QWB_QBITTORRENT_POLL_INTERVAL_SECONDS` et le polling au repos utilise `QWB_QBITTORRENT_IDLE_POLL_INTERVAL_SECONDS`.
 
 Pour tester sur des sauvegardes SQLite cohérentes, renseigner `QWB_LIBRARY_DATABASE`, `QWB_MONITORING_DATABASE` et `QWB_GO_AUTH_DATABASE` avec trois chemins de test distincts. Dans ce profil, désactiver les tâches automatiques.
 
@@ -101,13 +99,13 @@ QWB_GO_ADD_RECOVERY_ON_STARTUP=0
 
 `go test ./...` rejoue les contrats HTTP avec des réponses qBittorrent et fournisseurs simulées. `QWB_TEST_BACKUP_DIR` permet au test d’intégration de créer ses propres copies de travail à partir de sauvegardes `inventory.sqlite` et `monitoring.sqlite`. Les commandes `snapshot` et `sync` examinent la synchronisation en lecture seule. La commande `sync` part de `rid=0` et reprend une base complète après une erreur. La commande `qwb mcp` expose les mêmes outils en stdio. Les nouveaux ajouts Go sont suivis en arrière-plan. `QWB_GO_ADD_RECOVERY_ON_STARTUP=1` reprend aussi les ajouts Go en attente après un redémarrage. Les anciens jobs Node restent consultables dans l’historique.
 
-### Cible Docker Go native
+### Image Docker et retour arrière
 
-`docker build --target go-runtime -t qwb-go:local .` produit l’image Go avec le frontend embarqué et les outils MediaInfo/HDR. Elle démarre le binaire Go directement et vérifie le serveur avec `qwb health`. La cible `go-native` fournit le même environnement. Pour comparer le comportement sur Unraid, utiliser un volume `/data` distinct contenant les sauvegardes de test et les mêmes chemins conteneur que l’instance qBittorrent.
+`docker build -t qwb-go:local .` produit l’image Go avec le frontend embarqué. Elle démarre le binaire `qwb` et vérifie le serveur avec `qwb health`. Pour comparer le comportement sur Unraid, utiliser un volume `/data` distinct contenant les sauvegardes de test et les mêmes chemins conteneur que l’instance qBittorrent.
 
-### Cible Docker Unraid de compatibilité
+En cas de retour arrière, arrêter le conteneur Go et redémarrer l’image `ghcr.io/jlm-n/qwb:1.2.10` avec sa sauvegarde de `/data`, sa configuration de port et sa base Better Auth. Réconcilier les actions effectuées dans qBittorrent depuis la sauvegarde avant de reprendre des ajouts. Les comptes créés sous Go utilisent leur propre base.
 
-La cible de retour arrière `go-compat` démarre le worker privé Node. Elle permet notamment de terminer les ajouts déjà enregistrés par Node avant de basculer le volume de production vers Go. Prévoir `QWB_ORIGIN=https://qwb.example.net`, `QWB_BIND_HOST=0.0.0.0` pour l’écoute dans le conteneur et le port interne `15173`. Caddy doit conserver le `Host` canonique et rester le seul point d’entrée public. Pour appliquer les limites d’authentification par adresse de client derrière Caddy, renseigner `QWB_GO_TRUSTED_PROXIES` avec les CIDR des proxys autorisés.
+Pour le déploiement Go, définir `QWB_ORIGIN=https://qwb.example.net` et `QWB_BIND_HOST=0.0.0.0` dans le conteneur. Le port interne par défaut est `15173`. Caddy conserve le `Host` canonique et reste le seul point d’entrée public. Renseigner `QWB_GO_TRUSTED_PROXIES` avec les CIDR des proxys autorisés pour appliquer les limites d’authentification par adresse de client.
 
 Exécuter `qwb bootstrap` depuis la console du conteneur avec la même configuration et le même volume que le service. En cas de perte d’accès, `qwb recover NOM_UTILISATEUR` délivre un lien de récupération valable 15 minutes. L’enrôlement ajoute la nouvelle passkey au compte et révoque ses sessions précédentes. Les comptes membre ont les droits de lecture et les actions sensibles restent accessibles à l’administrateur.
 

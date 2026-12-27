@@ -30,12 +30,15 @@ type Config struct {
 	AuthDatabase        string
 	DevDisableAuth      bool
 	AdminUsername       string
-	WorkerScript        string
 	ResumeAddJobs       bool
 	MCPEnabled          bool
 	MCPToken            string
 	LibraryEnabled      bool
 	LibraryDatabase     string
+	YouTubeEnabled      bool
+	YouTubeDatabase     string
+	YouTubeYTDLPPath    string
+	YouTubeMediaDir     string
 	MonitoringDatabase  string
 	MonitoringMounts    string
 	MoviesTorrentPath   string
@@ -173,6 +176,8 @@ func load(workingDir string, lookupEnv func(string) (string, bool)) (Config, err
 		IdlePollInterval: idle, ActiveWindow: active,
 		LibraryEnabled:     value("QWB_LIBRARY_ENABLED", "") == "1",
 		LibraryDatabase:    resolvePath(workingDir, value("QWB_LIBRARY_DATABASE", filepath.Join(dataDir, "inventory.sqlite"))),
+		YouTubeEnabled:     value("QWB_YOUTUBE_ENABLED", "") == "1",
+		YouTubeDatabase:    resolvePath(workingDir, value("QWB_YOUTUBE_DATABASE", filepath.Join(dataDir, "youtube.sqlite"))),
 		MonitoringDatabase: resolvePath(workingDir, value("QWB_MONITORING_DATABASE", filepath.Join(dataDir, "monitoring.sqlite"))),
 		MonitoringMounts:   value("QWB_MONITORING_MOUNTS", ""),
 		MoviesDir:          resolvePath(workingDir, value("QWB_LIBRARY_MOVIES_DIR", "/movies")),
@@ -193,15 +198,26 @@ func load(workingDir string, lookupEnv func(string) (string, bool)) (Config, err
 	if result.LibraryEnabled && result.LibraryDatabase == result.MonitoringDatabase {
 		return Config{}, errors.New("QWB_LIBRARY_DATABASE and QWB_MONITORING_DATABASE must use separate files")
 	}
+	if result.YouTubeEnabled {
+		legacyAuthPath := resolvePath(workingDir, value("QWB_AUTH_DATABASE", filepath.Join(dataDir, "auth.sqlite")))
+		for _, database := range []string{result.AuthDatabase, legacyAuthPath, result.LibraryDatabase, result.MonitoringDatabase} {
+			if result.YouTubeDatabase == database {
+				return Config{}, errors.New("QWB_YOUTUBE_DATABASE must use a separate file")
+			}
+		}
+		if binary := value("QWB_YOUTUBE_YTDLP_PATH", ""); binary != "" {
+			result.YouTubeYTDLPPath = resolvePath(workingDir, binary)
+		}
+		if root := value("QWB_YOUTUBE_MEDIA_DIR", ""); root != "" {
+			result.YouTubeMediaDir = resolvePath(workingDir, root)
+		}
+	}
 	if settings != nil {
 		result.LoadedPath = path
 	}
 	result.QBittorrentURL, _ = lookup("QBITTORRENT_INSTANCE_URL")
 	result.QBittorrentToken, _ = lookup("QBITTORRENT_API_TOKEN")
 	result.AdminUsername, _ = lookup("QWB_ADMIN_USERNAME")
-	if worker, _ := lookup("QWB_GO_WORKER_SCRIPT"); strings.TrimSpace(worker) != "" {
-		result.WorkerScript = resolvePath(workingDir, strings.TrimSpace(worker))
-	}
 	result.TrustedProxies, err = readCIDRs("QWB_GO_TRUSTED_PROXIES", lookup)
 	if err != nil {
 		return Config{}, err
@@ -288,7 +304,7 @@ func configFile(workingDir string, lookupEnv func(string) (string, bool)) (path 
 		return resolvePath(workingDir, override), true
 	}
 
-	for _, key := range []string{"QWB_LIBRARY_DATABASE", "QWB_AUTH_DATABASE", "QWB_MONITORING_DATABASE"} {
+	for _, key := range []string{"QWB_LIBRARY_DATABASE", "QWB_AUTH_DATABASE", "QWB_MONITORING_DATABASE", "QWB_YOUTUBE_DATABASE"} {
 		database, _ := lookupEnv(key)
 		if database != "" && database != ":memory:" {
 			return resolvePath(workingDir, filepath.Join(filepath.Dir(database), "qwb.conf")), false

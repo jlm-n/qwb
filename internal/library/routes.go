@@ -5,9 +5,7 @@ import (
 	"strings"
 )
 
-// Supports reports which routes this service can handle without retrying an
-// operation against a second backend. A parent router can use it to route
-// the remaining library operations to a compatibility service.
+// Supports reports which routes are available with the configured services.
 func (s *Service) Supports(r *http.Request) bool {
 	path, ok := strings.CutPrefix(r.URL.Path, prefix)
 	if !ok {

@@ -53,6 +53,26 @@ func TestLoadExplicitFile(t *testing.T) {
 	}
 }
 
+func TestYouTubeConfigurationUsesItsOwnDatabase(t *testing.T) {
+	work := t.TempDir()
+	database := filepath.Join(work, "subscriptions", "youtube.sqlite")
+	fixture(t, filepath.Join(filepath.Dir(database), "qwb.conf"), "QWB_YOUTUBE_ENABLED=1\nQWB_YOUTUBE_YTDLP_PATH=bin/yt-dlp\nQWB_YOUTUBE_MEDIA_DIR=videos/youtube\n")
+	settings := map[string]string{"QWB_YOUTUBE_DATABASE": database}
+	got, err := load(work, lookup(settings))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.YouTubeEnabled || got.YouTubeDatabase != database || got.YouTubeYTDLPPath != filepath.Join(work, "bin", "yt-dlp") ||
+		got.YouTubeMediaDir != filepath.Join(work, "videos", "youtube") {
+		t.Fatalf("unexpected YouTube settings: enabled=%v, database=%q, binary=%q, media=%q", got.YouTubeEnabled, got.YouTubeDatabase, got.YouTubeYTDLPPath, got.YouTubeMediaDir)
+	}
+	settings["QWB_MONITORING_DATABASE"] = database
+	settings["QWB_CONFIG_PATH"] = filepath.Join(filepath.Dir(database), "qwb.conf")
+	if _, err := load(work, lookup(settings)); err == nil || !strings.Contains(err.Error(), "QWB_YOUTUBE_DATABASE") {
+		t.Fatalf("expected the shared database to be rejected, got %v", err)
+	}
+}
+
 func TestLocalDevelopmentAuthRequiresDirectLoopback(t *testing.T) {
 	for _, test := range []struct {
 		name        string

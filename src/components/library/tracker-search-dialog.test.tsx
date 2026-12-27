@@ -442,7 +442,7 @@ test('shares the H264, H265 and AV1 selections between codec tags and the Codec 
 
 test('combines multiple resolution, release group, and video format filters with cross-seed opportunities', async () => {
 	const entries = [
-		{ name: 'Fixture.Show.S01E02.2160p.DV.HDR-VIVID', tracker: 'Aither', size: 4096 },
+		{ name: 'Fixture.Show.S01E02.2160p.DVP8.HDR-VIVID', tracker: 'Aither', size: 4096 },
 		{ name: 'Fixture.Show.S01E02.2160p.DoVi.HDR-ALT', tracker: 'Blutopia', size: 4096 },
 		{ name: 'Fixture.Show.S01E02.1080p.DV.HDR10-SCENE', tracker: 'Aither', size: 8192 },
 		{ name: 'Fixture.Show.S01E02.2160p.DV-vivid', tracker: 'Aither', size: 2048 },

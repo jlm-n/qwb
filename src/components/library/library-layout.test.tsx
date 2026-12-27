@@ -56,6 +56,8 @@ function showLayout(url = '/library/files', files = <FixturePage />) {
 					<Route path="about" element={<AboutPage />} />
 					<Route path="library/files" element={files} />
 					<Route path="library/movies/:key" element={<FixturePage title="Fixture Film (2026)" />} />
+					<Route path="library/youtube" element={<FixturePage title="YouTube" />} />
+					<Route path="library/youtube/:id" element={<FixturePage title="Fixture channel" />} />
 				</Route>
 			</Routes>
 		</MemoryRouter>
@@ -65,6 +67,18 @@ function showLayout(url = '/library/files', files = <FixturePage />) {
 afterEach(() => {
 	cleanup()
 	vi.unstubAllGlobals()
+})
+
+test.each([
+	['/library/youtube', 'YouTube'],
+	['/library/youtube/1', 'Fixture channel'],
+])('opens %s independently of the movie and TV library API', async (path, title) => {
+	vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 404 })))
+	showLayout(path)
+	expect(await screen.findByRole('heading', { name: title })).toBeTruthy()
+	expect(screen.queryByRole('button', { name: 'Library refresh' })).toBeNull()
+	fireEvent.click(screen.getByRole('button', { name: 'QWB navigation' }))
+	expect(screen.getByRole('link', { name: 'YouTube' }).getAttribute('href')).toBe('/library/youtube')
 })
 
 test('keeps global search in the header and local filters in the view across routes', async () => {

@@ -132,11 +132,11 @@ func TestAPIRequiresSessionOriginAndRole(t *testing.T) {
 	torrents := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusAccepted)
 	})
-	worker := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	library := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	})
 	handler, err := Handler(fstest.MapFS{"index.html": {Data: []byte("QWB")}}, Options{
-		Origin: origin, Auth: testSessions{}, Torrents: torrents, Worker: worker, MCPEnabled: true,
+		Origin: origin, Auth: testSessions{}, Torrents: torrents, Library: library, MCP: library, MCPEnabled: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -147,14 +147,15 @@ func TestAPIRequiresSessionOriginAndRole(t *testing.T) {
 		status                                        int
 	}{
 		{"anonymous sync", "GET", "/api/v2/sync/maindata", "", "", "", 401},
-		{"worker sync", "GET", "/api/v2/sync/maindata", "", "", "member", 204},
+		{"member sync", "GET", "/api/v2/sync/maindata", "", "", "member", 202},
 		{"native torrent files", "POST", "/api/v2/torrents/files", "", origin.String(), "member", 202},
 		{"member cannot delete", "POST", "/api/v2/torrents/delete", "", origin.String(), "member", 403},
 		{"admin can delete", "POST", "/api/v2/torrents/delete", "", origin.String(), "admin", 202},
 		{"member cannot read preferences", "GET", "/api/v2/app/preferences", "", "", "member", 403},
-		{"library worker", "GET", "/api/library/v1/status", "", "", "member", 204},
+		{"library status", "GET", "/api/library/v1/status", "", "", "member", 204},
 		{"library write without origin", "POST", "/api/library/v1/refresh", "", "", "admin", 403},
 		{"library write from different origin", "POST", "/api/library/v1/refresh", "", "https://other.example.test", "admin", 403},
+		{"disabled YouTube", "GET", "/api/youtube/v1/status", "", "", "member", 404},
 		{"browser cannot reach MCP", "POST", "/mcp", "", origin.String(), "admin", 404},
 		{"host mismatch", "GET", "/healthz", "other.example.test", "", "", 403},
 	} {
@@ -165,6 +166,48 @@ func TestAPIRequiresSessionOriginAndRole(t *testing.T) {
 			}
 			if tt.refererOrigin != "" {
 				r.Header.Set("Origin", tt.refererOrigin)
+			}
+			if tt.role != "" {
+				r.AddCookie(&http.Cookie{Name: "test-role", Value: tt.role})
+			}
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, r)
+			if w.Code != tt.status {
+				t.Fatalf("got status %d, want %d", w.Code, tt.status)
+			}
+		})
+	}
+}
+
+func TestYouTubeAPIRequiresSessionOriginAndAdminWrites(t *testing.T) {
+	origin, err := url.Parse("https://qwb.example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler, err := Handler(fstest.MapFS{"index.html": {Data: []byte("QWB")}}, Options{
+		Origin: origin,
+		Auth:   testSessions{},
+		YouTube: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusAccepted)
+		}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name, method, path, requestOrigin, role string
+		status                                  int
+	}{
+		{"anonymous status", "GET", "/api/youtube/v1/status", "", "", 401},
+		{"member reads sources", "GET", "/api/youtube/v1/sources", "", "member", 202},
+		{"member cannot verify", "POST", "/api/youtube/v1/sources/1/verify", origin.String(), "member", 403},
+		{"admin requires same origin", "POST", "/api/youtube/v1/import/preview", "https://other.example.test", "admin", 403},
+		{"admin verifies", "POST", "/api/youtube/v1/sources/1/verify", origin.String(), "admin", 202},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := httptest.NewRequest(tt.method, origin.String()+tt.path, nil)
+			if tt.requestOrigin != "" {
+				r.Header.Set("Origin", tt.requestOrigin)
 			}
 			if tt.role != "" {
 				r.AddCookie(&http.Cookie{Name: "test-role", Value: tt.role})
@@ -221,11 +264,11 @@ func TestMCPRequiresLoopbackOrAllowedPrivateHTTPSClient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	worker := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	mcp := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusAccepted)
 	})
 	handler, err := Handler(fstest.MapFS{"index.html": {Data: []byte("QWB")}}, Options{
-		Origin: origin, Auth: testSessions{}, Worker: worker, MCPEnabled: true,
+		Origin: origin, Auth: testSessions{}, MCP: mcp, MCPEnabled: true,
 		TrustedProxies: []netip.Prefix{netip.MustParsePrefix("192.0.2.1/32")},
 		MCPNetworks:    []netip.Prefix{netip.MustParsePrefix("192.168.10.0/24")},
 	})

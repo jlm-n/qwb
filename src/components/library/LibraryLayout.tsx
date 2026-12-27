@@ -7,6 +7,7 @@ import {
 	IconActivity,
 	IconBookmark,
 	IconBooks,
+	IconBrandYoutube,
 	IconCalendar,
 	IconCompass,
 	IconDeviceTv,
@@ -23,6 +24,7 @@ import { LibraryRefreshControls, LibraryRefreshIndicators } from './LibraryRefre
 import { useLibraryConnection } from './useLibraryConnection.ts'
 
 const discoverSection = { label: 'Discover', path: '/library/discover', icon: IconCompass }
+const youtubeSection = { label: 'YouTube', path: '/library/youtube', icon: IconBrandYoutube }
 const librarySections = [
 	{ label: 'Files', path: '/library/files', icon: IconFolders },
 	{ label: 'TV Shows', path: '/library/tv', icon: IconDeviceTv },
@@ -30,6 +32,7 @@ const librarySections = [
 	{ label: 'Calendar', path: '/library/calendar', icon: IconCalendar },
 	discoverSection,
 	{ label: 'Watchlist', path: '/library/watchlist', icon: IconBookmark },
+	youtubeSection,
 ]
 const addHistorySection = { label: 'Add history', path: '/library/add-history', icon: IconHistory }
 const libraryViews = [...librarySections, addHistorySection]
@@ -68,7 +71,7 @@ function LibraryHeader({
 			label: 'qBittorrent',
 			links: libraryAvailable ? [torrentSection, monitoringSection, addHistorySection] : [torrentSection, monitoringSection],
 		},
-		{ label: 'Media library', links: libraryAvailable ? librarySections : [librarySection, discoverSection] },
+		{ label: 'Media library', links: libraryAvailable ? librarySections : [librarySection, discoverSection, youtubeSection] },
 		{ label: 'QWB', links: [accountSection, aboutSection] },
 	]
 	return (
@@ -96,7 +99,8 @@ export function LibraryLayout() {
 	const isLibraryPage = Boolean(useMatch('/library/*'))
 	const isDiscoverPage = Boolean(useMatch(discoverSection.path))
 	const isOldDiscoverPage = Boolean(useMatch('/library/trending'))
-	const needsLibrary = isLibraryPage && !(isDiscoverPage || isOldDiscoverPage)
+	const isYouTubePage = Boolean(useMatch('/library/youtube/*'))
+	const needsLibrary = isLibraryPage && !(isDiscoverPage || isOldDiscoverPage || isYouTubePage)
 	const isTorrentPage = Boolean(useMatch('/'))
 	const pagePath = pathname.replace(trailingSlashes, '').toLowerCase()
 	const isLibraryTablePage = libraryViews.some(({ path }) => path === pagePath)
@@ -107,7 +111,8 @@ export function LibraryLayout() {
 	const isMovieDetail = Boolean(useMatch('/library/movies/:key'))
 	const { status, revision, readError, actions, refresh, retry } = useLibraryConnection(needsLibrary)
 	const context = { ...getCapabilities(status), revision } satisfies LibraryOutletContext
-	const hasContentHeading = isAboutPage || isAccountPage || isMonitoringPage || isTvShowDetail || isMovieDetail || isDiscoverPage
+	const hasContentHeading =
+		isAboutPage || isAccountPage || isMonitoringPage || isTvShowDetail || isMovieDetail || isDiscoverPage || isYouTubePage
 	const scrolls = isLibraryPage || isAboutPage || isAccountPage || isMonitoringPage
 
 	return (

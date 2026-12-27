@@ -83,6 +83,15 @@ func TestNativeServicesOnInventoryCopy(t *testing.T) {
 		TVShowsDir: "/qwb-fixture/tvshows", MoviesTorrentPath: "/movies", TVShowsTorrentPath: "/tvshows",
 		QBittorrentURL: source.URL, QBittorrentToken: "qwb-fixture", PollInterval: time.Second, IdlePollInterval: time.Minute,
 	}
+	var youtubeBaseline [4]int64
+	if _, err := os.Stat(filepath.Join(folder, "youtube.sqlite")); err == nil {
+		cfg.YouTubeEnabled = true
+		cfg.YouTubeDatabase = copyFixture(t, folder, "youtube.sqlite")
+		cfg.YouTubeYTDLPPath = filepath.Join(t.TempDir(), "disabled-yt-dlp")
+		youtubeBaseline = databaseSignatures(t, cfg.YouTubeDatabase, [4]string{"sources", "source_videos", "source_files", "jobs"})
+	} else if !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
 	baseline := inventorySignatures(t, backup)
 	services, err := openNative(context.Background(), cfg, true)
 	if err != nil {
@@ -133,6 +142,24 @@ func TestNativeServicesOnInventoryCopy(t *testing.T) {
 	if filename := os.Getenv("QWB_TEST_LEGACY_OUTPUT"); filename != "" {
 		compareLegacyReads(t, get, filename)
 	}
+	if cfg.YouTubeEnabled {
+		var sources []json.RawMessage
+		if err := json.Unmarshal(get("/api/youtube/v1/sources")["sources"], &sources); err != nil {
+			t.Fatal(err)
+		}
+		if int64(len(sources)) != youtubeBaseline[0] {
+			t.Fatalf("got %d YouTube sources, want %d", len(sources), youtubeBaseline[0])
+		}
+		status := get("/api/youtube/v1/status")
+		for _, key := range []string{"verificationAvailable", "downloadAvailable", "automaticDownloadAvailable"} {
+			if string(status[key]) != "false" {
+				t.Errorf("unexpected YouTube capability %s: %s", key, status[key])
+			}
+		}
+		if current := databaseSignatures(t, cfg.YouTubeDatabase, [4]string{"sources", "source_videos", "source_files", "jobs"}); current != youtubeBaseline {
+			t.Fatalf("YouTube inventory changed: %v vs %v", current, youtubeBaseline)
+		}
+	}
 	for _, granularity := range []string{"minute", "hour", "day"} {
 		response := get("/api/monitoring/v1?period=" + granularity)
 		if string(response["connection"]) == "null" || response["current"] == nil {
@@ -156,6 +183,11 @@ func TestNativeServicesOnInventoryCopy(t *testing.T) {
 
 func inventorySignatures(t *testing.T, filename string) [4]int64 {
 	t.Helper()
+	return databaseSignatures(t, filename, [4]string{"inventory_generations", "inventory_files", "media_matches", "media_identities"})
+}
+
+func databaseSignatures(t *testing.T, filename string, tables [4]string) [4]int64 {
+	t.Helper()
 	u := url.URL{Scheme: "file", Path: filename, RawQuery: "mode=ro"}
 	db, err := sql.Open("sqlite", u.String())
 	if err != nil {
@@ -163,7 +195,7 @@ func inventorySignatures(t *testing.T, filename string) [4]int64 {
 	}
 	defer db.Close()
 	var result [4]int64
-	for i, table := range []string{"inventory_generations", "inventory_files", "media_matches", "media_identities"} {
+	for i, table := range tables {
 		if err := db.QueryRow("SELECT count(*) FROM " + table).Scan(&result[i]); err != nil {
 			t.Fatal(err)
 		}

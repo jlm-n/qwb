@@ -17,7 +17,7 @@ export const TorrentDetails = memo(({ torrentHash, torrentComment, torrents }: T
 		aria-label="Torrent details"
 		classNames={{
 			tabWrapper: 'h-full min-h-0 min-w-0',
-			base: 'm-4 min-w-0 shrink-0',
+			base: 'mx-4 my-2 min-w-0 shrink-0',
 			tabList: 'max-w-full shadow-lg',
 			panel: 'min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain p-0',
 		}}

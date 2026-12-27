@@ -9,6 +9,8 @@ import { LibraryDiscoverPage } from '@/pages/library-discover'
 import { LibraryFilesPage } from '@/pages/library-files'
 import { LibraryMediaPage, LibraryMediaTitlePage } from '@/pages/library-media'
 import { LibraryWatchlistPage } from '@/pages/library-watchlist'
+import { LibraryYouTubePage } from '@/pages/library-youtube'
+import { LibraryYouTubeSourcePage } from '@/pages/library-youtube-source'
 import { MonitoringPage } from '@/pages/monitoring'
 import { Navigate, Route, Routes } from 'react-router-dom'
 
@@ -33,6 +35,8 @@ function App() {
 					<Route element={<LibraryDiscoverPage />} path="/library/discover" />
 					<Route element={<Navigate to="/library/discover" replace={true} />} path="/library/trending" />
 					<Route element={<LibraryWatchlistPage />} path="/library/watchlist" />
+					<Route element={<LibraryYouTubePage />} path="/library/youtube" />
+					<Route element={<LibraryYouTubeSourcePage />} path="/library/youtube/:id" />
 					<Route element={<LibraryAddHistoryPage />} path="/library/add-history" />
 				</Route>
 			</Route>

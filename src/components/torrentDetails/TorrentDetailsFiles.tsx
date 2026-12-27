@@ -46,6 +46,12 @@ const PRIORITY_TO_STRING: Record<QBittorrentFilePriority, string> = {
 }
 
 const compactColumn = 'w-px whitespace-nowrap'
+const folderBreadcrumb = {
+	base: 'min-w-0 max-w-max basis-full',
+	item: 'min-w-0',
+	separator: 'mx-0.5 shrink-0 px-0 [&>svg]:size-3',
+}
+const fileBreadcrumb = { base: 'min-w-[50%]', item: 'min-w-0 text-foreground' }
 
 const TorrentPriorityCell = memo(
 	({ torrentHash, fileId, priority }: { torrentHash?: string; fileId: string; priority: QBittorrentFilePriority }) => {
@@ -104,29 +110,17 @@ const FileNameCell = memo(
 		<Breadcrumbs classNames={{ list: 'flex-nowrap' }}>
 			{fileName.split('/').map((item, i, array) => {
 				const path = array.slice(0, i + 1).join('/')
-				if (i < array.length - 1) {
-					return (
-						<BreadcrumbItem
-							key={path}
-							onPress={(e) => {
-								onNamePressed(e.target as HTMLElement, path, fileName)
-							}}
-						>
-							{item}
-						</BreadcrumbItem>
-					)
-				}
+				const isFile = i === array.length - 1
 				return (
-					<BreadcrumbItem classNames={{ item: 'cursor-pointer' }} key={path}>
-						<Link
-							size="sm"
-							color="foreground"
-							onPress={(e) => {
-								onNamePressed(e.target as HTMLElement, fileName, fileName)
-							}}
-						>
+					<BreadcrumbItem
+						key={path}
+						isCurrent={false}
+						classNames={isFile ? fileBreadcrumb : folderBreadcrumb}
+						onPress={(e) => onNamePressed(e.target as HTMLElement, path, fileName)}
+					>
+						<span className="truncate" title={path}>
 							{item}
-						</Link>
+						</span>
 					</BreadcrumbItem>
 				)
 			})}
@@ -274,7 +268,7 @@ function TorrentFileList({
 	return (
 		<>
 			{torrentHash && files && files.length > 0 && (
-				<div className="sticky left-0 flex flex-wrap items-center gap-2 px-4 py-2">
+				<div className="sticky left-0 flex flex-wrap items-center gap-2 px-4 py-1">
 					<Button
 						size="sm"
 						variant="flat"
@@ -296,8 +290,8 @@ function TorrentFileList({
 				aria-label="Files information"
 				isHeaderSticky={true}
 				isStriped={true}
-				className="px-4"
-				classNames={{ th: 'px-2', td: 'px-2' }}
+				className="min-w-0 px-4"
+				classNames={{ table: 'w-full table-auto', th: 'px-2 first:w-px', td: 'px-2 first:w-px' }}
 				selectionMode="multiple"
 				selectionBehavior="replace"
 				showSelectionCheckboxes={true}
@@ -311,7 +305,7 @@ function TorrentFileList({
 					<TableColumn className={compactColumn} allowsSorting={true} key="index">
 						INDEX
 					</TableColumn>
-					<TableColumn className="min-w-40" allowsSorting={true} key="name">
+					<TableColumn className="w-full min-w-40" allowsSorting={true} key="name" isRowHeader={true}>
 						NAME
 					</TableColumn>
 					<TableColumn className={compactColumn} allowsSorting={true} key="size">
@@ -335,7 +329,7 @@ function TorrentFileList({
 						<TableRow key={index}>
 							<TableCell className={compactColumn}>{index}</TableCell>
 							<TableCell className="whitespace-nowrap">
-								<div className="w-0 min-w-full overflow-x-auto" title={name}>
+								<div className="w-0 min-w-full overflow-clip" title={name}>
 									<FileNameCell fileName={name} onNamePressed={onNamePressed} />
 								</div>
 							</TableCell>
