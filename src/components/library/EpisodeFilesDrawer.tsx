@@ -11,6 +11,28 @@ import { ScopedMediaInfoProgress, type ScopedMediaInfoRefresh } from './ScopedMe
 import { FileAssociation } from './folderTreeCells.tsx'
 import { type EpisodeEvidenceTab, EpisodeTorrentEvidence, episodeCode } from './mediaEvidence.tsx'
 
+export function EpisodeFileActions({
+	file,
+	onDelete,
+	onMediaInfoSaved,
+}: { file: LibraryFile; onDelete: (file: LibraryFile) => void; onMediaInfoSaved?: () => void }) {
+	const name = file.path.slice(file.path.lastIndexOf('/') + 1)
+	return (
+		<div className="flex flex-wrap justify-end gap-1 sm:flex-nowrap">
+			<MediaInfoButton target={{ kind: 'file', root: file.root, path: file.path }} fileName={name} onSaved={onMediaInfoSaved} />
+			<Button
+				size="sm"
+				color="danger"
+				variant="light"
+				aria-label={`Delete indexed file ${folderLocation(file)}`}
+				onPress={() => onDelete(file)}
+			>
+				Delete
+			</Button>
+		</div>
+	)
+}
+
 function EpisodeFileRow({
 	file,
 	onDelete,
@@ -20,7 +42,6 @@ function EpisodeFileRow({
 	const separator = file.path.lastIndexOf('/')
 	const name = file.path.slice(separator + 1)
 	const folder = folderLocation({ root: file.root, path: file.path.substring(0, separator) })
-	const location = folderLocation(file)
 
 	return (
 		<li className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-4 gap-y-2 py-3 sm:grid-cols-[minmax(0,1fr)_repeat(3,max-content)]">
@@ -36,18 +57,7 @@ function EpisodeFileRow({
 			</div>
 			<span className="whitespace-nowrap text-small tabular-nums text-default-600">{prettyBytes(file.size)}</span>
 			<FileAssociation file={file} evidenceStale={evidenceStale} />
-			<div className="flex flex-wrap justify-end gap-1 sm:flex-nowrap">
-				<MediaInfoButton target={{ kind: 'file', root: file.root, path: file.path }} fileName={name} onSaved={onMediaInfoSaved} />
-				<Button
-					size="sm"
-					color="danger"
-					variant="light"
-					aria-label={`Delete indexed file ${location}`}
-					onPress={() => onDelete(file)}
-				>
-					Delete
-				</Button>
-			</div>
+			<EpisodeFileActions file={file} onDelete={onDelete} onMediaInfoSaved={onMediaInfoSaved} />
 		</li>
 	)
 }

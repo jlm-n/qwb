@@ -19,7 +19,7 @@ export const TorrentRenameModal = memo(
 		const [name, setName] = useState<string>(currentName)
 
 		return (
-			<Modal isOpen={isOpen} onOpenChange={(isOpen) => !isOpen && onClose()}>
+			<Modal isOpen={isOpen} onOpenChange={(isOpen) => !isOpen && onClose()} scrollBehavior="inside">
 				<ModalContent>
 					{(onClose) => (
 						<>

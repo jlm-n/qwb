@@ -1,6 +1,6 @@
 import type { GlobalSearchResponse } from '@/types/global-search'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { MemoryRouter, useLocation } from 'react-router-dom'
+import { Link, MemoryRouter, useLocation } from 'react-router-dom'
 import { afterEach, expect, test, vi } from 'vitest'
 import { GlobalSearch } from './GlobalSearch.tsx'
 
@@ -102,6 +102,25 @@ test('opens with the keyboard shortcut and supports arrows, Enter, and Escape', 
 	expect(screen.getByRole('listbox')).toBeTruthy()
 	fireEvent.keyDown(input, { key: 'Escape' })
 	expect(screen.queryByRole('listbox')).toBeNull()
+})
+
+test('clears global search on navigation within the same page', async () => {
+	vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(Response.json(results)))
+	render(
+		<MemoryRouter initialEntries={['/?page=1']}>
+			<GlobalSearch />
+			<Link to="/?page=2">Second page</Link>
+			<Location />
+		</MemoryRouter>
+	)
+	const input = screen.getByRole('combobox', { name: 'Search QWB' })
+	fireEvent.change(input, { target: { value: 'Harbor' } })
+	await screen.findByRole('group', { name: 'Movies' })
+
+	fireEvent.click(screen.getByRole('link', { name: 'Second page' }))
+	expect(screen.getByLabelText('Location').textContent).toBe('/?page=2')
+	expect(screen.queryByRole('listbox')).toBeNull()
+	expect(input).toHaveProperty('value', '')
 })
 
 test('retains reachable results and ignores a superseded request', async () => {

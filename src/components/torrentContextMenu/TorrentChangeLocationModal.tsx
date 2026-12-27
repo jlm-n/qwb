@@ -38,7 +38,7 @@ export const TorrentChangeLocationModal = memo(
 		}, [currentName, torrentHashes, getTorrentFiles])
 
 		return (
-			<Modal isOpen={isOpen} onOpenChange={(isOpen) => !isOpen && onClose()}>
+			<Modal isOpen={isOpen} onOpenChange={(isOpen) => !isOpen && onClose()} scrollBehavior="inside">
 				<ModalContent>
 					{(onClose) => (
 						<>

@@ -9,6 +9,7 @@ import { IndexPage } from './index.tsx'
 const otherTorrentRow = /Fixture Other/
 const firstTorrentHash = '01'.padStart(40, 'a')
 const firstTorrentRow = /Torrent 01/
+const validAddedDateRow = /Valid added date/
 const seventhTorrentRow = /Torrent 07/
 const twelfthTorrentRow = /Torrent 12/
 const eightHundredthTorrentRow = /Torrent 800/
@@ -647,6 +648,62 @@ it('opens and focuses the exact torrent while preserving the page, filter and so
 	fireEvent.click(screen.getByRole('button', { name: 'Show bottom panel' }))
 	await waitFor(() => expect(screen.queryByRole('heading', { name: 'Torrent 01' })).toBeNull())
 	expect(torrentQuery()).toBe('?extra=keep&page=2')
+})
+
+it('refocuses the same torrent when the link switches from filtering to showing details', async () => {
+	vi.stubGlobal(
+		'fetch',
+		vi.fn(async (url: string) => (url.startsWith('/api/v2/sync/maindata') ? pagedSnapshot() : new Response(null, { status: 404 })))
+	)
+	renderTorrentPage(`/?extra=keep&page=2&torrent=${firstTorrentHash}`)
+	const heading = await screen.findByRole('heading', { name: 'Torrent 01' })
+	const table = within(screen.getByRole('grid', { name: 'Torrent list' }))
+	expect(table.getByRole('row', { name: firstTorrentRow })).toBeTruthy()
+	expect(table.queryByRole('row', { name: seventhTorrentRow })).toBeNull()
+
+	const result = screen.getByRole('button', { name: 'Open global torrent result' })
+	result.focus()
+	fireEvent.click(result)
+	expect(torrentQuery()).toBe(`?extra=keep&page=2&torrent=${firstTorrentHash}&torrentView=details`)
+	expect(document.activeElement).toBe(heading)
+	await table.findByRole('row', { name: seventhTorrentRow })
+})
+
+it('clears a linked torrent selection when replacing its filter', async () => {
+	vi.stubGlobal(
+		'fetch',
+		vi.fn(async (url: string) => (url.startsWith('/api/v2/sync/maindata') ? pagedSnapshot() : new Response(null, { status: 404 })))
+	)
+	renderTorrentPage(`/?extra=keep&torrent=${firstTorrentHash}`)
+	await screen.findByRole('heading', { name: 'Torrent 01' })
+	const actions = screen.getByRole<HTMLButtonElement>('button', { name: 'Torrent actions' })
+	expect(actions.disabled).toBe(false)
+
+	fireEvent.change(screen.getByRole('textbox', { name: 'Search torrents' }), { target: { value: 'Torrent 07' } })
+	await screen.findByRole('row', { name: seventhTorrentRow })
+	expect(torrentQuery()).toBe('?extra=keep')
+	expect(actions.disabled).toBe(true)
+})
+
+it('shows missing dates without displaying the Unix epoch or an invalid date', async () => {
+	vi.stubGlobal(
+		'fetch',
+		vi.fn(async () =>
+			Response.json({
+				rid: 1,
+				full_update: true,
+				torrents: {
+					missing: torrent('Missing added date', 0),
+					invalid: torrent('Invalid added date', Number.MAX_VALUE),
+					valid: torrent('Valid added date', 1_767_225_600),
+				},
+			})
+		)
+	)
+	renderTorrentPage('/')
+	expect(await screen.findAllByText('Unknown date')).toHaveLength(2)
+	const valid = screen.getByRole('row', { name: validAddedDateRow })
+	expect(valid.querySelector('time')?.dateTime).toBe('2026-01-01T00:00:00.000Z')
 })
 
 it('reports an unavailable linked torrent alongside the existing table', async () => {

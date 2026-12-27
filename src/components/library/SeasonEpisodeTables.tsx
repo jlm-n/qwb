@@ -2,13 +2,14 @@ import { useLibraryMediaAction } from '@/api/libraryMedia'
 import { SearchInput } from '@/components/layout/SearchInput'
 import { useLibraryTablePreference } from '@/hooks/useLibraryTablePreference'
 import { indexedFileSize } from '@/lib/libraryFileSize'
+import type { LibraryFile } from '@/types/library-inventory'
 import type { MediaEpisode, MediaTitleDetail } from '@/types/library-media'
 import { Accordion, AccordionItem, Alert, Button, type Selection } from '@heroui/react'
 import { IconRefresh } from '@tabler/icons-react'
 import prettyBytes from 'pretty-bytes'
 import { type ReactNode, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { EpisodeFilesDrawer } from './EpisodeFilesDrawer.tsx'
-import { folderLocation } from './FolderDeleteDialog.tsx'
+import { EpisodeFileActions, EpisodeFilesDrawer } from './EpisodeFilesDrawer.tsx'
+import { FolderDeleteDialog, folderLocation } from './FolderDeleteDialog.tsx'
 import { MediaFileTags } from './MediaFileTags.tsx'
 import { type MediaColumn, MediaTable, compileMediaSearch } from './MediaTable.tsx'
 import { RefreshProgress } from './RefreshStatus.tsx'
@@ -42,12 +43,17 @@ function SeasonFileSize({ episodes }: { episodes: MediaEpisode[] }) {
 
 export type EpisodeLink = { id: string; navigationKey: string }
 
-function EpisodeFileList({ id, episode }: { id: string; episode: MediaEpisode }) {
+function EpisodeFileList({
+	id,
+	episode,
+	onDelete,
+	onMediaInfoSaved,
+}: { id: string; episode: MediaEpisode; onDelete: (file: LibraryFile) => void; onMediaInfoSaved?: () => void }) {
 	return (
 		<ul id={id} aria-label={`Files for ${episodeCode(episode)}`} className="min-w-0 divide-y divide-divider px-3 text-small lg:ps-10">
 			{episode.files.map((file) => (
-				<li key={folderLocation(file)} className="flex min-w-0 items-start gap-3 py-2">
-					<div className="min-w-0 flex-1">
+				<li key={folderLocation(file)} className="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-2 py-2">
+					<div className="min-w-0 flex-1 max-sm:basis-full">
 						<p className="font-medium [overflow-wrap:anywhere]" title={folderLocation(file)}>
 							{file.path.slice(file.path.lastIndexOf('/') + 1)}
 						</p>
@@ -59,6 +65,7 @@ function EpisodeFileList({ id, episode }: { id: string; episode: MediaEpisode })
 						incomplete={file.incompleteEvidence}
 					/>
 					<span className="shrink-0 whitespace-nowrap tabular-nums text-default-600">{prettyBytes(file.size)}</span>
+					<EpisodeFileActions file={file} onDelete={onDelete} onMediaInfoSaved={onMediaInfoSaved} />
 				</li>
 			))}
 		</ul>
@@ -214,6 +221,7 @@ export function SeasonEpisodeTables({
 }) {
 	const filterId = `show-${detail.title.key}-episodes`
 	const [viewed, setViewed] = useState<{ episodeId: number; tab: EpisodeEvidenceTab }>()
+	const [fileToDelete, setFileToDelete] = useState<LibraryFile>()
 	const [expanded, setExpanded] = useState<ReadonlySet<number>>(() => new Set())
 	const fileListPrefix = useId()
 	const [search, setSearch] = useLibraryTablePreference(filterId, 'search', '', (value): value is string => typeof value === 'string')
@@ -313,7 +321,14 @@ export function SeasonEpisodeTables({
 				rows={visible}
 				rowKey={(episode) => episode.id}
 				renderRowDetails={(episode) =>
-					episode.files.length > 0 && expanded.has(episode.id) ? <EpisodeFileList id={listId(episode)} episode={episode} /> : null
+					episode.files.length > 0 && expanded.has(episode.id) ? (
+						<EpisodeFileList
+							id={listId(episode)}
+							episode={episode}
+							onDelete={setFileToDelete}
+							onMediaInfoSaved={onMediaInfoSaved}
+						/>
+					) : null
 				}
 				initialSort={{ column: 'episode', direction: 'ascending' }}
 				emptyContent={error ? null : 'No episodes match the current filters.'}
@@ -388,6 +403,17 @@ export function SeasonEpisodeTables({
 					onClose={() => setViewed(undefined)}
 					onFilesDeleted={onFilesDeleted}
 					onMediaInfoSaved={onMediaInfoSaved}
+				/>
+			)}
+			{fileToDelete && (
+				<FolderDeleteDialog
+					target={{ kind: 'file', root: fileToDelete.root, path: fileToDelete.path }}
+					onClose={() => setFileToDelete(undefined)}
+					onDeleted={(deleted) => {
+						if (deleted > 0) {
+							onFilesDeleted?.()
+						}
+					}}
 				/>
 			)}
 		</section>

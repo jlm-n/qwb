@@ -44,15 +44,15 @@ export const TorrentChangeTagsModal = memo(
 		}, [selectedTags, currentTagsArray, addTorrentTags, torrentHashes, removeTorrentTags])
 
 		return (
-			<Modal isOpen={isOpen} onOpenChange={(isOpen) => !isOpen && onClose()}>
+			<Modal isOpen={isOpen} onOpenChange={(isOpen) => !isOpen && onClose()} scrollBehavior="inside">
 				<ModalContent>
 					{(onClose) => (
 						<>
-							<ModalHeader className="flex flex-col gap-1">Set Torrent tags</ModalHeader>
+							<ModalHeader className="flex flex-col gap-1">Set torrent tags</ModalHeader>
 							<ModalBody>
 								<Select
 									label="Tags"
-									placeholder="Select an animal"
+									placeholder="Select tags"
 									selectionMode="multiple"
 									selectedKeys={selectedTags}
 									onSelectionChange={setSelectedTags}

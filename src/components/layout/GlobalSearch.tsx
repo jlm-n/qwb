@@ -169,10 +169,10 @@ function SearchFeedback({ query, state, count }: { query: string; state: SearchS
 
 export function GlobalSearch() {
 	const navigate = useNavigate()
-	const { pathname, search } = useLocation()
+	const { key: locationKey, pathname, search } = useLocation()
 	const root = useRef<HTMLDivElement>(null)
 	const input = useRef<HTMLInputElement>(null)
-	const previousPathname = useRef(pathname)
+	const previousLocation = useRef(locationKey)
 	const listId = useId()
 	const [value, setValue] = useState('')
 	const [open, setOpen] = useState(false)
@@ -187,14 +187,14 @@ export function GlobalSearch() {
 	const pending = Boolean(query && !state)
 
 	useEffect(() => {
-		if (previousPathname.current === pathname) {
+		if (previousLocation.current === locationKey) {
 			return
 		}
-		previousPathname.current = pathname
+		previousLocation.current = locationKey
 		setOpen(false)
 		setValue('')
 		setChoice(0)
-	}, [pathname])
+	}, [locationKey])
 
 	useEffect(() => {
 		function focusSearch(event: globalThis.KeyboardEvent) {

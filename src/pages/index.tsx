@@ -189,6 +189,7 @@ function useTorrentDetailsLink(
 	const linkedHash = params.get('torrent')?.toLowerCase()
 	const linkedTorrent = linkedHash ? torrents.get(linkedHash) : undefined
 	const filterLinkedTorrent = Boolean(linkedHash && params.get('torrentView') !== 'details')
+	const linkedKey = linkedHash ? `${linkedHash}:${filterLinkedTorrent}` : null
 	const focusedTorrent = filterLinkedTorrent ? linkedTorrent : undefined
 	const resolvedLink = useRef<string | null>(null)
 	const torrentDetailsTitle = useRef<HTMLHeadingElement>(null)
@@ -204,19 +205,21 @@ function useTorrentDetailsLink(
 	useEffect(() => {
 		if (!linkedHash) {
 			resolvedLink.current = null
-		} else if (linkedTorrent && linkedHash !== resolvedLink.current) {
-			resolvedLink.current = linkedHash
+			return
+		}
+		if (linkedTorrent && linkedKey !== resolvedLink.current) {
+			resolvedLink.current = linkedKey
 			openTorrent(linkedHash)
 		}
-	}, [linkedHash, linkedTorrent, openTorrent])
+	}, [linkedHash, linkedKey, linkedTorrent, openTorrent])
 
 	const openedTorrent = showBottomPanel ? linkedTorrent : undefined
-	const openedHash = openedTorrent?.hash
+	const openedLinkKey = openedTorrent ? linkedKey : null
 	useEffect(() => {
-		if (openedHash) {
+		if (openedLinkKey) {
 			torrentDetailsTitle.current?.focus({ preventScroll: true })
 		}
-	}, [openedHash])
+	}, [openedLinkKey])
 
 	return { linkedHash, linkedTorrent, focusedTorrent, filterLinkedTorrent, openedTorrent, clearTorrentLink, torrentDetailsTitle }
 }
@@ -279,6 +282,9 @@ export function IndexPage() {
 	const onSearchChange = useCallback(
 		(value?: string) => {
 			setSearchFilter(value ?? '')
+			if (filterLinkedTorrent) {
+				setSelectedTorrents(new Set())
+			}
 			scrollTorrentListToStart(virtualizedViewportRef.current)
 			updatePage(1, { clearTorrent: filterLinkedTorrent })
 		},

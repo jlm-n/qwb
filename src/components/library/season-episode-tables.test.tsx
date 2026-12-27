@@ -8,6 +8,7 @@ import { SeasonEpisodeTables } from './SeasonEpisodeTables.tsx'
 const specialsLabel = /^Specials/
 const series = { id: 12, title: 'Fixture Show', year: 2020, slug: null, aliases: [] }
 const episodeDrawerName = /^Episode details/
+const mediaInfoDialogName = /^MediaInfo/
 const seasonHeading = /^(Season \d+|Specials)/
 const tableResultCount = /^\d+ results?$/
 
@@ -25,7 +26,13 @@ function episode(season: number, number: number, title: string, localStatus: Med
 	}
 }
 
-function showEpisodes(episodes: MediaEpisode[], id = series.id, canSearch = true, onFilesDeleted?: () => void) {
+function showEpisodes(
+	episodes: MediaEpisode[],
+	id = series.id,
+	canSearch = true,
+	onFilesDeleted?: () => void,
+	onMediaInfoSaved?: () => void
+) {
 	const detail: MediaTitleDetail = {
 		title: {
 			key: `tvdb_${id}`,
@@ -44,7 +51,12 @@ function showEpisodes(episodes: MediaEpisode[], id = series.id, canSearch = true
 	}
 	const tables = (currentEpisodes: MediaEpisode[]) => (
 		<MemoryRouter>
-			<SeasonEpisodeTables detail={{ ...detail, episodes: currentEpisodes }} canSearch={canSearch} onFilesDeleted={onFilesDeleted} />
+			<SeasonEpisodeTables
+				detail={{ ...detail, episodes: currentEpisodes }}
+				canSearch={canSearch}
+				onFilesDeleted={onFilesDeleted}
+				onMediaInfoSaved={onMediaInfoSaved}
+			/>
 		</MemoryRouter>
 	)
 	const view = render(tables(episodes))
@@ -277,6 +289,50 @@ test('expands episode files inline with saved MediaInfo tags independently', () 
 	expect(seasonTable.queryByRole('list', { name: 'Files for S01E01' })).toBeNull()
 	expect(seasonTable.getByRole('list', { name: 'Files for S01E02' })).toBeTruthy()
 	expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+test('opens MediaInfo and confirms deletion for the exact expanded episode file', async () => {
+	const file: LibraryFile = {
+		root: 'tvshows',
+		path: 'Fixture Show/Season 1/first.mkv',
+		size: 1_000,
+		modifiedAt: '2020-01-01T00:00:00.000Z',
+		association: 'linked',
+		stale: false,
+		torrents: [],
+	}
+	const target = { kind: 'file', root: file.root, path: file.path }
+	const onMediaInfoSaved = vi.fn()
+	const onFilesDeleted = vi.fn()
+	const request = vi
+		.fn<typeof fetch>()
+		.mockResolvedValueOnce(Response.json({ name: 'first.mkv', text: 'Format : Matroska', saved: true }))
+		.mockResolvedValueOnce(Response.json({ ...target, id: 'preview-1', files: [file] }))
+		.mockResolvedValueOnce(Response.json({ deleted: 1, errors: [] }))
+	vi.stubGlobal('fetch', request)
+	showEpisodes([{ ...episode(1, 1, 'First', 'present'), files: [file] }], series.id, true, onFilesDeleted, onMediaInfoSaved)
+
+	fireEvent.click(screen.getByRole('button', { name: 'Show files for S01E01' }))
+	const files = within(screen.getByRole('list', { name: 'Files for S01E01' }))
+	fireEvent.click(files.getByRole('button', { name: 'MediaInfo for first.mkv' }))
+	const report = within(await screen.findByRole('dialog', { name: mediaInfoDialogName }))
+	await report.findByText('Format : Matroska')
+	expect(onMediaInfoSaved).toHaveBeenCalledTimes(1)
+	fireEvent.click(report.getByText('Close', { selector: 'button' }))
+	await waitFor(() => expect(screen.queryByRole('dialog', { name: mediaInfoDialogName })).toBeNull())
+
+	fireEvent.click(files.getByRole('button', { name: `Delete indexed file /${file.root}/${file.path}` }))
+	const confirmation = within(await screen.findByRole('dialog', { name: 'Delete indexed file' }))
+	expect(await confirmation.findByText('This file is linked to a torrent.')).toBeTruthy()
+	expect(request).toHaveBeenCalledTimes(2)
+	fireEvent.click(confirmation.getByRole('button', { name: 'Delete file' }))
+	await waitFor(() => expect(onFilesDeleted).toHaveBeenCalledTimes(1))
+
+	expect(request.mock.calls.map(([url, options]) => [new URL(String(url)).pathname, JSON.parse(String(options?.body))])).toEqual([
+		['/api/library/v1/mediainfo', { ...target, preferSaved: true }],
+		['/api/library/v1/folders/delete-preview', target],
+		['/api/library/v1/folders/delete', { id: 'preview-1' }],
+	])
 })
 
 test('shows a compact file count and keeps the file drawer open after deleting one copy', async () => {

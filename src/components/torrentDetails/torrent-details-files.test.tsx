@@ -81,6 +81,17 @@ test('reserves the same MediaInfo cell for complete and incomplete files without
 	expect(JSON.parse(String(request?.[1]?.body))).toEqual({ kind: 'torrent', hash: 'fixture', index: 0, preferSaved: true })
 })
 
+test('opens the priority editor from a native button', async () => {
+	vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(Response.json([file('episode.mkv')])))
+	render(<TorrentDetailsFiles torrentHash="fixture" />, { wrapper: SettingsProvider })
+
+	const priority = await screen.findByRole('button', { name: 'Normal' })
+	expect(priority.tagName).toBe('BUTTON')
+	fireEvent.click(priority)
+
+	expect(await screen.findByRole('button', { name: 'Save new priority' })).toBeTruthy()
+})
+
 test('ignores stale responses after a selection change and stops polling after unmount', async () => {
 	vi.useFakeTimers()
 	const refreshRate = 250

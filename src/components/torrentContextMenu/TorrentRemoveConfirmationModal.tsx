@@ -20,7 +20,7 @@ export const TorrentRemoveConfirmationModal = memo(
 		const [deleteTorrent, isDeleteTorrentLoading, error] = useDeleteTorrents()
 
 		return (
-			<Modal isOpen={isOpen} onOpenChange={(isOpen) => !isOpen && onClose()}>
+			<Modal isOpen={isOpen} onOpenChange={(isOpen) => !isOpen && onClose()} scrollBehavior="inside">
 				<ModalContent>
 					{(onClose) => (
 						<>
@@ -38,11 +38,11 @@ export const TorrentRemoveConfirmationModal = memo(
 								{error && <Alert color="danger" variant="flat" hideIcon={true} description={error.message} />}
 							</ModalBody>
 							<ModalFooter>
-								<Button color="danger" variant="light" onPress={onClose}>
+								<Button variant="light" onPress={onClose}>
 									Close
 								</Button>
 								<Button
-									color="primary"
+									color="danger"
 									isLoading={isDeleteTorrentLoading}
 									onPress={async () => {
 										if (await deleteTorrent(torrentHashes, withFiles)) {
