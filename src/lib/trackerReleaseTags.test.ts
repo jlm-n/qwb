@@ -45,6 +45,10 @@ describe('tracker release tags', () => {
 		['Film.1080p.WEB- [DL].torrent', undefined],
 		['Film.1080p-WEB_RIP', undefined],
 		['Film.1080p-WebDLRip', undefined],
+		['Film.1080p.WEB-DLMux', undefined],
+		['Film.1080p-WEB', undefined],
+		['Film.1080p-NetflixUHD', undefined],
+		['Film.1080p-3D-BD', undefined],
 		['Film.1080p-[REMUX].mkv', undefined],
 		['Film.1080p-[Encode].mkv', undefined],
 		['Film.1080p.WEB-DL-Team_Remux', 'Team_Remux'],
@@ -63,6 +67,8 @@ describe('tracker release tags', () => {
 		['Film (2160p WEB-DL - [AV1]).mkv', undefined],
 		['Film.1080p-Team_AV1', 'Team_AV1'],
 		['Film.2160p-HDR10P', undefined],
+		['Film.2160p-HDR10PLUS', undefined],
+		['Film.2160p-Dolby_Vision', undefined],
 		['Film.2160p-[DoVi].mkv', undefined],
 		['Film.2160p-[DVP8].mkv', undefined],
 		['Film.2024-1080p', undefined],
@@ -76,6 +82,8 @@ describe('tracker release tags', () => {
 		['Film.2160p.DV.HEVC-Group', ['dolby-vision']],
 		['Film 2160p [dVi]-Group', ['dolby-vision']],
 		['Film.2160p.DoVi-GROUP', ['dolby-vision']],
+		['Film.2160p.Dolby.Vision-Group', ['dolby-vision']],
+		['Film.2160p-Dolby_Vision', ['dolby-vision']],
 		['Aladdin 1992 2160p UHD BluRay REMUX DVP8 HDR HEVC TrueHD 7.1 Atmos-FraMeSToR', ['dolby-vision', 'hdr']],
 		['Film.2160p.[dVp8]-Group', ['dolby-vision']],
 		['Film.2160p.DVP80-DVP8Group', []],
@@ -83,6 +91,9 @@ describe('tracker release tags', () => {
 		['Film.2160p.hdr10-Group', ['hdr']],
 		['Film.2160p.HDR10+-Group', ['hdr']],
 		['Film.2160p-HDR10P', ['hdr']],
+		['Film.2160p-HDR10PLUS', ['hdr']],
+		['Film.2160p.HLG-Group', ['hdr']],
+		['Film.2160p.PQ-Group', ['hdr']],
 		['Film.2160p.HDR10P.DV.DoVi-Group', ['dolby-vision', 'hdr']],
 		['Film.1080p.DVDRip.DVDr.HDRip.DViX-HDR10PGroup', []],
 	])('tags the video formats in %s', (name, expected) => {
@@ -102,7 +113,9 @@ describe('tracker release tags', () => {
 		['Film.2160p-H264_HEVC', ['h264', 'h265']],
 		['Film.2160p.H265-Team_X264', ['h265']],
 		['Film.1080p-[Team_HEVC]', []],
-		['Film.1080p.AVC1.H.2640.X2650.H2650.HEVCC.éAVC-Team', []],
+		['Film.1080p.AVC1X.H.2640.X2650.H2650.HEVCC.éAVC-Team', []],
+		['Film.1080p-AVC1', ['h264']],
+		['Film.2160p-HEVC10', ['h265']],
 		['Film [1080p] [aV01]-Group', ['av1']],
 		['Film.2160p.av1.AV01-Group', ['av1']],
 		['Film.2160p-AV01', ['av1']],
@@ -122,11 +135,17 @@ describe('tracker release tags', () => {
 		['Movie.1080p.WEB_DL.x264-Team_Remux', 'web-dl'],
 		['Movie (1080p WEB-DL - Team_Remux).mkv', 'web-dl'],
 		['Movie.1080p.WEBDL-Group', 'web-dl'],
+		['Movie.1080p.WEB-DLMux.x264-Group', 'web-dl'],
+		['Movie.1080p.NF.WEB.x265-Group', 'web-dl'],
+		['Movie.1080p-WEB', 'web-dl'],
+		['Movie.1080p-NetflixUHD', 'web-dl'],
 		['Movie.1080p.WEB [DL]-Group', 'web-dl'],
 		['Movie.1080p.Web.DL.WEBRip-Group', 'web-dl'],
 		['Movie.1080p.WEBRip.HEVC-Group', 'webrip'],
 		['Movie.1080p.Web-Rip.x265-Group', 'webrip'],
 		['Movie.1080p.Web-DLRip-Group', 'webrip'],
+		['Movie.1080p.Web-DL.Rip-Group', 'webrip'],
+		['Movie.1080p.WEBMux.x264-Group', 'webrip'],
 		['Movie.1080p-[Encode].mkv', 'encode'],
 		['Movie.1080p.BluRay.x264-Group', 'encode'],
 		['Movie.2160p.BluRay-x_265.torrent', 'encode'],
@@ -138,6 +157,11 @@ describe('tracker release tags', () => {
 		['Movie.1080p.BluRay.x264-BD50', 'full-disc'],
 		['Movie.1080p.x264-Group.iso', 'full-disc'],
 		['Movie.1080p.x264-Group.ISO.torrent', 'full-disc'],
+		['Movie.1080p.BluRay.AVC-Group', 'full-disc'],
+		['Movie.1080p.BluRay.AVC-Group.mkv', undefined],
+		['Movie.1080p.BluRay.HEVC-Group', undefined],
+		['Movie.1080p-3D-BD', 'full-disc'],
+		['Movie.1080p.BR-DISK-Group', 'full-disc'],
 		['Movie.NTSC.4xDVD9.DD.5.1-Group', 'full-disc'],
 		['Movie.PAL.VIDEO_TS-Group', 'full-disc'],
 		['Movie.480p.DVDRip-Group', 'encode'],
@@ -156,6 +180,18 @@ describe('tracker release tags', () => {
 		expect(trackerReleaseType({ ...result, releaseType: 'Custom tracker type' })).toBe('web-dl')
 		expect(trackerReleaseResolution({ ...result, resolution: 'Unspecified' })).toBe('2160p')
 		expect(trackerReleaseExactResolution({ ...result, resolution: '1080i' })).toBe('1080i')
+	})
+
+	it.each([
+		['Film.1080p.AMZN.WEB-DL.x264-Group', 'web-dl'],
+		['Film.1080p.ATVP.WEB.x265-Group', 'web-dl'],
+		['Film.1080p.WEBRip.x265-Group', 'webrip'],
+		['Film.1080p.BluRay.x264-Team_WEB_DL', 'encode'],
+		['Film.1080p.BluRay.x264-Group', 'encode'],
+	])('lets a specific web source in %s override a generic tracker Encode label', (name, expected) => {
+		const result = { ...release('encoded', 'Blutopia', name, 50), releaseType: 'Encode' }
+		expect(trackerReleaseType(result)).toBe(expected)
+		expect(trackerReleaseMedium(result)).toBe(expected === 'encode' ? 'Blu-ray' : 'Web')
 	})
 
 	it('distinguishes the medium from the release type', () => {

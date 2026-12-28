@@ -103,17 +103,36 @@ async function openFinder(
 
 test('shows reported audio track counts and subtitle languages on the matching release', async () => {
 	const releases = [
-		{ ...release, id: 'media-report', name: 'Reported streams', audioTrackCount: 3, subtitleLanguages: ['en', 'fr-CA'] },
+		{
+			...release,
+			id: 'media-report',
+			name: 'Reported streams',
+			audioTrackCount: 3,
+			subtitleLanguages: ['es', 'eng', 'fr-CA', 'pt-BR', 'ja', 'ES'],
+		},
 		{ ...release, id: 'no-subtitles', name: 'Without subtitles', audioTrackCount: 1, subtitleLanguages: [] },
 		{ ...release, id: 'no-report', name: 'Unreported streams' },
 	]
-	const { panel } = await openFinder(episodeTarget, stopped, releases)
+	const { panel, sent } = await openFinder(episodeTarget, stopped, releases)
 	const releaseRow = (title: string) => within(panel.getByRole('rowheader', { name: (name) => name.startsWith(title) }))
 	const reported = releaseRow('Reported streams')
 	expect(reported.getByText('3 audio tracks')).toBeTruthy()
 	const subtitles = within(reported.getByRole('list', { name: 'Subtitle languages' }))
-	expect(subtitles.getByText('EN')).toBeTruthy()
-	expect(subtitles.getByText('FR-CA')).toBeTruthy()
+	const [french, english] = subtitles.getAllByRole('listitem')
+	expect(within(french).getByText('FR-CA')).toBeTruthy()
+	expect(within(english).getByText('EN')).toBeTruthy()
+	const more = subtitles.getByRole('button', { name: 'Show 3 more subtitle languages', expanded: false })
+	expect(more.textContent).toBe('+3')
+	expect(reported.queryByRole('list', { name: 'Other subtitle languages' })).toBeNull()
+	fireEvent.click(more)
+	const others = within(reported.getByRole('list', { name: 'Other subtitle languages' }))
+	expect(others.getAllByRole('listitem')).toHaveLength(3)
+	for (const language of ['ES', 'PT-BR', 'JA']) {
+		expect(others.getByText(language)).toBeTruthy()
+	}
+	fireEvent.click(subtitles.getByRole('button', { name: 'Hide 3 more subtitle languages', expanded: true }))
+	expect(reported.queryByRole('list', { name: 'Other subtitle languages' })).toBeNull()
+	expect(sent()).toEqual([])
 	const noSubtitles = releaseRow('Without subtitles')
 	expect(noSubtitles.getByText('1 audio track')).toBeTruthy()
 	expect(noSubtitles.getByText('No subtitles')).toBeTruthy()
@@ -292,12 +311,14 @@ test('loads omitted Blutopia tracks on demand', async () => {
 	const row = within(panel.getByRole('rowheader', { name: (name) => name.startsWith(blutopia.name) }))
 	expect(row.queryByText('1 audio track')).toBeNull()
 	expect(sent()).toEqual([])
-	requests.mockResolvedValueOnce(Response.json({ available: true, audioTrackCount: 1, subtitleLanguages: ['fr', 'en'] }))
+	requests.mockResolvedValueOnce(Response.json({ available: true, audioTrackCount: 1, subtitleLanguages: ['ja', 'en', 'fr'] }))
 	const action = row.getByRole('button', { name: 'MediaInfo for Blutopia release' })
 	fireEvent.click(action)
 	const languages = within(await row.findByRole('list', { name: 'Subtitle languages' }))
 	expect(languages.getByText('FR')).toBeTruthy()
 	expect(languages.getByText('EN')).toBeTruthy()
+	fireEvent.click(languages.getByRole('button', { name: 'Show 1 more subtitle language' }))
+	expect(within(row.getByRole('list', { name: 'Other subtitle languages' })).getByText('JA')).toBeTruthy()
 	expect(row.getByText('1 audio track')).toBeTruthy()
 	expect(readPriority()).toBeGreaterThan(initialScore)
 	fireEvent.click(action)

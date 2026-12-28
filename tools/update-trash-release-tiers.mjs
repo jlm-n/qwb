@@ -108,6 +108,6 @@ await Promise.all([
 	writeFile(new URL('../src/lib/trashReleaseTiers.json', import.meta.url), `${JSON.stringify(tiers, null, '\t')}\n`),
 	writeFile(
 		new URL('trash-guides.txt', licenseDirectory),
-		`TRaSH Guides release group tier data, normalized for QWB.\nhttps://github.com/${repository}/tree/${revision}\n\n${license.trimEnd()}\n`
+		`TRaSH Guides release group tiers and custom format rules, adapted for QWB.\nhttps://github.com/${repository}/tree/${revision}\n\n${license.trimEnd()}\n`
 	),
 ])

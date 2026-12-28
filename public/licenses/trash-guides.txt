@@ -1,4 +1,4 @@
-TRaSH Guides release group tier data, normalized for QWB.
+TRaSH Guides release group tiers and custom format rules, adapted for QWB.
 https://github.com/TRaSH-Guides/Guides/tree/51ee0123f6375f2fcf4d2eaf87441bcce6cf08ae
 
 MIT License

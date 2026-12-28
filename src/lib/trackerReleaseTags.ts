@@ -19,39 +19,45 @@ const knownHyphenatedGroups = [
 	.join('|')
 const KNOWN_HYPHENATED_SUFFIX = knownHyphenatedGroups ? new RegExp(groupSuffixPattern(knownHyphenatedGroups), 'iu') : undefined
 const TECHNICAL_TOKEN =
-	/^(?:\d+|\d{3,4}[pi]|[48]k|uhd|(?:proper|repack|rerip)\d*|s\d{1,3}(?:e\d{1,4})?|(?:bd|uhd|bluray)?remux|encoded?|web_*(?:dl|rip|dlrip)|hdtv|blu_?ray|bdmv|bdiso|bd_?(?:25|50|66|100)|(?:\d+x)?dvd_?[59]|dvd|dvdiso|video_ts|(?:full|complete)_?(?:disc|disk)|(?:dvd|bd|br)_?rip)$/i
-const CODEC_SUFFIX = /^(?:[hx]_?26[45]|avc|hevc|av0?1)(?:_(?:[hx]_?26[45]|avc|hevc|av0?1))*$/i
-const TECHNICAL_SUFFIX = /(?:^|[^\p{L}\p{N}])(?:blu-ray|dts-hd(?:-ma)?|h-26[45]|x-26[45])(?:\s*\))?$/iu
-const WEB_SUFFIX_TOKEN = /^(?:dl|rip|dlrip)$/i
+	/^(?:\d+|\d{3,4}[pi]|[48]k|uhd|(?:proper|repack|rerip)\d*|s\d{1,3}(?:e\d{1,4})?|(?:bd|uhd|bluray)?remux|encoded?|web_*(?:dl(?:_?(?:mux|rip))?|rip|mux|hd)|hdtv|blu_?ray|bdmv|bdiso|br_?disk|(?:bd|uhd)_?(?:25|50|66|100)|(?:\d+x)?dvd_?[59]|dvd|dvdiso|video_ts|(?:full|complete)_?(?:disc|disk)|(?:dvd|bd|br)_?rip)$/i
+const CODEC_SUFFIX = /^(?:[hx]_?26[45]|avc\d*|hevc\d*|av0?1)(?:_(?:[hx]_?26[45]|avc\d*|hevc\d*|av0?1))*$/i
+const TECHNICAL_SUFFIX = /(?:^|[^\p{L}\p{N}])(?:blu-ray|br-disk|dts-hd(?:-ma)?|h-26[45]|x-26[45])(?:\s*\))?$/iu
+const WEB_SUFFIX_TOKEN = /^(?:dl(?:_?(?:mux|rip))?|rip|mux)$/i
 const WEB_SUFFIX_PREFIX = /(?:^|[^\p{L}\p{N}])web[^\p{L}\p{N}]*$/iu
-const REMUX = / (?:bd|uhd|bluray)?remux /
-const WEB_DL = / web ?dl /
-const WEB_RIP = / web ?(?:rip|dlrip) /
-const ENCODE = / (?:encoded?|(?:dvd|bd|br) ?rip) /
+// TRaSH WEB tiers use the source parsed by Sonarr/Radarr. Test explicit sources before the bare WEB aliases.
+const WEB_DL = / web ?dl(?: ?mux)? (?!rip )/
+const WEB_RIP = / web ?(?:rip|dl ?rip|mux) /
+const WEB_SERVICE = / (?:amazon(?:hd|sd)|ituneshd|maxdomehd|netflixu?hd|webhd|hbomaxhd|disneyhd) /
+const WEB_CONTEXT = / (?:(?:\d{3,4}[pi](?: hybrid)?|amzn|atvp|dp|nf|dsnp) web|web (?:\d{3,4}[pi]|[xh] ?26[45]|avc|hevc|eac3)) /
+const REMUX = / (?:(?:bd|uhd|blu ?ray) ?)?remux /
+const ENCODE = / (?:encoded?|(?:dvd|bd|br|uhdbd) ?rip|bdlight) /
 const ENCODE_CODEC = / x ?26[45] /
-const H264_CODEC = / (?:[hx] ?264|avc) /
-const H265_CODEC = / (?:[hx] ?265|hevc) /
+// TRaSH Guides title rules (MIT), revision 51ee0123f6375f2fcf4d2eaf87441bcce6cf08ae.
+// Adapted for QWB's normalized title tokens. Keep the existing AV01, DVi and DVP8 aliases.
+// docs/json/radarr/cf/{x264,x265,av1,dv-boost,hdr,hdr10plus-boost,br-disk}.json
+const H264_CODEC = / (?:[hx] ?264|avc\d*) /
+const H265_CODEC = / (?:[hx] ?265|hevc\d*) /
 const AV1_CODEC = / av0?1 /
+const DOLBY_VISION = / (?:dv|dovi|dvi|dvp8|dolby ?v(?:ision)?) /
+const HDR = / (?:hdr(?:10(?:p(?:lus)?)?)?|hlg|pq) /
+const FORMAT_SUFFIX = /^(?:dv|dovi|dvi|dvp8|dolby_?v(?:ision)?|hdr(?:10(?:p(?:lus)?)?)?|hlg|pq)$/i
 const FULL_DISC =
-	/ (?:bdmv|bdiso|bd ?(?:25|50|66|100)|(?:\d+x)?dvd ?[59]|dvdiso|video ts|(?:full|complete) (?:uhd )?(?:blu ?ray|dvd|disc|disk)|(?:blu ?ray|dvd) (?:full|complete|disc|disk)) /
-const BLU_RAY = / (?:blu ?ray|bdmv|bdiso|bdremux|(?:bd|br) ?rip|bd ?(?:25|50|66|100)) /
+	/ (?:bdmv|bdiso|br ?disk|3d ?bd|(?:bd|uhd) ?(?:25|50|66|100|iso)|(?:\d+x)?dvd ?[59]|dvdiso|video ts|(?:full|complete) (?:uhd )?(?:blu ?ray|hd ?dvd|dvd|disc|disk)|(?:blu ?ray|dvd) (?:full|complete|disc|disk)) /
+const DISC_SOURCE = / (?:blu ?ray|bd|hd ?dvd) /
+const DISC_CODEC = / (?:avc|hevc|vc ?1|mvc|mpeg ?2) /
+const DISC_EXCLUSION = / (?:[hx] ?26[45]|xvid|wmv|d3g) |^(?=.* 1080p )(?=.* hevc )/
+const BLU_RAY = / (?:blu ?ray|bdmv|bdiso|br ?disk|3d ?bd|bdremux|(?:bd|br) ?rip|(?:bd|uhd) ?(?:25|50|66|100)) /
 const DVD = / (?:dvd|dvd ?rip|dvdiso|video ts|(?:\d+x)?dvd ?[59]) /
 const HDTV = / hdtv /
 const DISC_IMAGE_EXTENSION = /\.iso$/i
 export const trackerReleaseTypeOrder = ['full-disc', 'remux', 'encode', 'web-dl', 'webrip', 'hdtv', 'other'] as const
-const VIDEO_FORMATS = ['dolby-vision', 'hdr'] as const
-const VIDEO_FORMAT_BY_TOKEN = new Map<string, TrackerReleaseVideoFormat>([
-	['dv', 'dolby-vision'],
-	['dvi', 'dolby-vision'],
-	['dovi', 'dolby-vision'],
-	['dvp8', 'dolby-vision'],
-	['hdr', 'hdr'],
-	['hdr10', 'hdr'],
-	['hdr10p', 'hdr'],
-])
+const VIDEO_FORMATS = [
+	['dolby-vision', DOLBY_VISION],
+	['hdr', HDR],
+] as const
 
 export type TrackerReleaseResolution = '2160p' | '1080p' | '720p' | 'other'
-export type TrackerReleaseVideoFormat = (typeof VIDEO_FORMATS)[number]
+export type TrackerReleaseVideoFormat = (typeof VIDEO_FORMATS)[number][0]
 export type TrackerReleaseType = (typeof trackerReleaseTypeOrder)[number]
 export type TrackerReleaseCodec = 'h264' | 'h265' | 'av1'
 type ReleaseNameAndMetadata = string | Pick<TrackerRelease, 'name' | 'releaseType' | 'resolution'>
@@ -100,11 +106,16 @@ function releaseGroupSuffix(stem: string) {
 		return
 	}
 	const { index } = match
-	const isWebMarker = WEB_SUFFIX_TOKEN.test(group) && WEB_SUFFIX_PREFIX.test(stem.slice(0, index))
+	const isWebMarker =
+		(WEB_SUFFIX_TOKEN.test(group) && WEB_SUFFIX_PREFIX.test(stem.slice(0, index))) ||
+		WEB_SERVICE.test(` ${group.toLowerCase()} `) ||
+		(group.toLowerCase() === 'web' && WEB_CONTEXT.test(normalizedTitle(stem)))
+	const isDiscMarker = group.toLowerCase() === 'bd' && normalizedTitle(stem.slice(0, index)).endsWith(' 3d ')
 	if (
 		!(
 			isWebMarker ||
-			VIDEO_FORMAT_BY_TOKEN.has(group.toLowerCase()) ||
+			isDiscMarker ||
+			FORMAT_SUFFIX.test(group) ||
 			TECHNICAL_TOKEN.test(group) ||
 			CODEC_SUFFIX.test(group) ||
 			TECHNICAL_SUFFIX.test(stem)
@@ -120,7 +131,11 @@ export function trackerReleaseGroup(name: string): string | undefined {
 
 function releaseTagTokens(stem: string) {
 	const suffix = releaseGroupSuffix(stem)
-	return ` ${stem.slice(0, suffix?.index).toLowerCase().split(TOKEN_SEPARATOR).filter(Boolean).join(' ')} `
+	return normalizedTitle(stem.slice(0, suffix?.index))
+}
+
+function normalizedTitle(title: string) {
+	return ` ${title.toLowerCase().split(TOKEN_SEPARATOR).filter(Boolean).join(' ')} `
 }
 
 const reportedReleaseTypes = new Map<string, TrackerReleaseType>([
@@ -148,37 +163,56 @@ const reportedReleaseTypes = new Map<string, TrackerReleaseType>([
 	['brrip', 'encode'],
 	['dvdrip', 'encode'],
 	['webdl', 'web-dl'],
+	['webdlmux', 'web-dl'],
 	['webrip', 'webrip'],
 	['webdlrip', 'webrip'],
+	['webmux', 'webrip'],
 	['hdtv', 'hdtv'],
 ])
 
 export function trackerReleaseType(release: ReleaseNameAndMetadata): TrackerReleaseType | undefined {
-	if (typeof release !== 'string' && release.releaseType) {
-		const reported = reportedReleaseTypes.get(release.releaseType.toLowerCase().split(TOKEN_SEPARATOR).join(''))
-		if (reported) {
-			return reported
-		}
+	const reported =
+		typeof release === 'string'
+			? undefined
+			: reportedReleaseTypes.get(release.releaseType?.toLowerCase().split(TOKEN_SEPARATOR).join('') ?? '')
+	if (reported && reported !== 'encode') {
+		return reported
 	}
 	const filename = releaseName(release).trim().replace(TORRENT_EXTENSION, '')
 	const tokens = releaseTagTokens(filename.replace(FILE_EXTENSION, ''))
+	if (reported === 'encode') {
+		return webReleaseType(tokens) ?? reported
+	}
 	if (FULL_DISC.test(tokens) || DISC_IMAGE_EXTENSION.test(filename)) {
 		return 'full-disc'
 	}
 	if (REMUX.test(tokens)) {
 		return 'remux'
 	}
-	if (WEB_DL.test(tokens)) {
-		return 'web-dl'
-	}
-	if (WEB_RIP.test(tokens)) {
-		return 'webrip'
+	const web = webReleaseType(tokens)
+	if (web) {
+		return web
 	}
 	if (HDTV.test(tokens)) {
 		return 'hdtv'
 	}
 	if (ENCODE.test(tokens) || ENCODE_CODEC.test(tokens)) {
 		return 'encode'
+	}
+	if (DISC_SOURCE.test(tokens) && DISC_CODEC.test(tokens) && !DISC_EXCLUSION.test(tokens) && !FILE_EXTENSION.test(filename)) {
+		return 'full-disc'
+	}
+}
+
+function webReleaseType(tokens: string): 'web-dl' | 'webrip' | undefined {
+	if (WEB_DL.test(tokens)) {
+		return 'web-dl'
+	}
+	if (WEB_RIP.test(tokens)) {
+		return 'webrip'
+	}
+	if (WEB_CONTEXT.test(tokens) || WEB_SERVICE.test(tokens)) {
+		return 'web-dl'
 	}
 }
 
@@ -196,7 +230,7 @@ export function trackerReleaseMedium(release: ReleaseNameAndMetadata): 'Blu-ray'
 	const mediums = [
 		['Blu-ray', BLU_RAY.test(tokens) || BLU_RAY.test(metadata)],
 		['DVD', DVD.test(tokens) || DVD.test(metadata)],
-		['Web', metadata === ' web ' || WEB_DL.test(tokens) || WEB_RIP.test(tokens)],
+		['Web', metadata === ' web ' || webReleaseType(tokens) !== undefined],
 		['HDTV', HDTV.test(tokens)],
 	] as const
 	const matches = mediums.filter(([, found]) => found)
@@ -221,14 +255,8 @@ export function trackerReleaseCodecs(name: string): TrackerReleaseCodec[] {
 }
 
 export function trackerReleaseVideoFormats(name: string): TrackerReleaseVideoFormat[] {
-	const found = new Set<TrackerReleaseVideoFormat>()
-	for (const token of releaseTagTokens(name.trim().replace(FILE_EXTENSION, '')).split(' ')) {
-		const format = VIDEO_FORMAT_BY_TOKEN.get(token)
-		if (format) {
-			found.add(format)
-		}
-	}
-	return VIDEO_FORMATS.filter((format) => found.has(format))
+	const tokens = releaseTagTokens(name.trim().replace(FILE_EXTENSION, ''))
+	return VIDEO_FORMATS.flatMap(([format, expression]) => (expression.test(tokens) ? [format] : []))
 }
 
 function validSize(size: number | null): size is number {

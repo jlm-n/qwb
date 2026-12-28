@@ -56,7 +56,7 @@ import clsx from 'clsx'
 import prettyBytes from 'pretty-bytes'
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { TrackLanguages } from './MediaFileTags.tsx'
+import { ReleaseSubtitleLanguages } from './MediaFileTags.tsx'
 import { type MediaColumn, MediaTable } from './MediaTable.tsx'
 import { type ReleaseTag, ReleaseTagChip } from './ReleaseTagChip.tsx'
 import { TrackerPriorityScore } from './TrackerPriorityScore.tsx'
@@ -226,7 +226,7 @@ function ReleaseTracks({ tracks }: { tracks: TrackerReleaseTracks }) {
 					No subtitles
 				</span>
 			)}
-			{subtitleLanguages && <TrackLanguages codes={subtitleLanguages} kind="subtitles" />}
+			{subtitleLanguages && <ReleaseSubtitleLanguages codes={subtitleLanguages} />}
 		</div>
 	)
 }
