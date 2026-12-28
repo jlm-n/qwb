@@ -61,6 +61,17 @@ In this example, mount the source folder at `/data/downloads` in QWB. Hardlink a
 | `QWB_YOUTUBE_MEDIA_DIR` | Optional root for YouTube local folders. Mount the YouTube share at this path, e.g. `/youtube`. Enable write access for individual downloads. |
 | `QWB_YOUTUBE_DOWNLOAD_CONCURRENCY` | Global number of simultaneous YouTube downloads. Accepts `1` to `8` and defaults to `1`. Each job downloads one video. |
 
+## Patreon sources
+
+| Setting | Purpose |
+| --- | --- |
+| `QWB_PATREON_ENABLED` | Set to `1` to enable Patreon creator sources and downloads. Defaults to `0`. |
+| `QWB_PATREON_DATABASE` | Creator subscriptions and post catalog. Defaults to `/data/patreon.sqlite` in Docker. Queue state is stored in `QWB_YOUTUBE_DATABASE` for both providers. |
+| `QWB_PATREON_COOKIES_FILE` | Path to a private Netscape-format file for the authorized Patreon session. Give the QWB user read access and mount the directory read-only in Docker. |
+| `QWB_PATREON_MEDIA_DIR` | Writable root for Patreon creator folders, for example `/patreon`. |
+| `QWB_PATREON_YTDLP_PATH` | Optional path to yt-dlp. The Docker image includes yt-dlp on `PATH`. |
+| `QWB_PATREON_DOWNLOAD_CONCURRENCY` | Maximum simultaneous Patreon downloads, from `1` to `8`. Defaults to `1`. |
+
 Open **Media library → YouTube** to add channels and playlists, preview an import, or verify a source. All imported sources start paused. Choose **Table** or **Posters** and open a source to see its episodes grouped by publication year. **Refresh YouTube** verifies all sources, including paused ones, and scans their assigned folders. This manual action updates the episode list without starting downloads.
 
 QWB reads original channel, playlist and episode titles from YouTube’s public feed, oEmbed or the video’s watch page. If YouTube does not provide an original title, QWB keeps the saved title or displays the video ID for a new episode.

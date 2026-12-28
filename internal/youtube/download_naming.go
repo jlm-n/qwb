@@ -15,6 +15,8 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
+const maxDailyEpisodeIndex = 999999
+
 // Freeze only the publishing episode's slot. The catalog supplies the ordering
 // of all other known episodes that day, independently of download completion.
 func reserveEpisodeIndex(ctx context.Context, tx *sql.Tx, sourceID int64, video Video, day string) (int, error) {
@@ -54,6 +56,9 @@ func reserveEpisodeIndex(ctx context.Context, tx *sql.Tx, sourceID int64, video 
 			break
 		}
 		next++
+	}
+	if index > maxDailyEpisodeIndex {
+		return 0, errors.New("No YouTube episode numbers are available for this date.")
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO source_episode_numbers(source_id, air_date, video_id, episode_index)
 		VALUES (?,?,?,?)`, sourceID, day, video.ID, index)
@@ -118,7 +123,7 @@ func unassignedEpisodes(ctx context.Context, tx *sql.Tx, sourceID int64, target 
 }
 
 func preferredEpisodeIndex(video Video, day string) (int, int) {
-	if video.YouTubeIndex > 0 {
+	if video.YouTubeIndex > 0 && video.YouTubeIndex <= maxDailyEpisodeIndex {
 		return video.YouTubeIndex, 0
 	}
 	if video.PublishedTimestamp > 0 {

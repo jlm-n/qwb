@@ -126,14 +126,15 @@ func TestV5MigrationAddsDownloadSettingsWithoutChangingSource(t *testing.T) {
 	}
 	defer s.Close()
 	var version, pending int
-	if err := s.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 8 {
-		t.Fatalf("expected version 6, got %d: %v", version, err)
+	if err := s.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 9 {
+		t.Fatalf("expected version 9, got %d: %v", version, err)
 	}
 	if err := s.db.QueryRow("SELECT count(*) FROM automatic_pending").Scan(&pending); err != nil || pending != 1 {
 		t.Fatalf("expected pending download to survive migration, got %d: %v", pending, err)
 	}
 	source := request[Source](t, s.Handler(), http.MethodGet, "/sources/1", nil, http.StatusOK)
-	if !source.Paused || source.LocalFolder != "Fixture" || source.Limit != 12 || source.IntervalSeconds != 900 || source.VideoCount != 1 {
+	if !source.Paused || source.LocalFolder != "Fixture" || source.Limit != 12 || source.IntervalSeconds != 900 || source.VideoCount != 1 ||
+		source.SyncMode != syncAll || source.PlaylistURLs == nil || len(source.PlaylistURLs) != 0 {
 		t.Fatalf("source changed during migration: %+v", source)
 	}
 	view := request[downloadSettingsView](t, s.Handler(), http.MethodGet, "/sources/1/download-settings", nil, http.StatusOK)

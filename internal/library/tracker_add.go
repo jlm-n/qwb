@@ -199,9 +199,13 @@ func (adder *trackerAdder) savePath(target TrackerTarget, manifest qbittorrent.T
 			}
 		}
 	case "file", "folder":
-		if target.Root == "tvshows" {
-			root = adder.roots.TVShows
+		if !target.NormalizeLocation {
+			if target.Root == "tvshows" {
+				root = adder.roots.TVShows
+			}
+			break
 		}
+		fallthrough
 	case "torrent":
 		technical := newTVRelease.FindStringSubmatch(normalizeReleaseFolder(name))
 		if technical == nil {

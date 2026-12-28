@@ -81,7 +81,7 @@ If `sqlite3` is available, check a copy extracted to a test directory with `sqli
 
 ## Status and logs
 
-In the library, open **Refresh** to see when each source last refreshed, whether the data is stale, and which actions you can trigger manually. Running refreshes show progress. File, torrent, and MediaInfo refreshes show counts when the total is known. The thresholds are one hour for files, 15 minutes for torrents, and six hours by default for metadata. An error can mark data as stale sooner. QWB reuses the most recent saved results when possible.
+In the library, open **Refresh** to see when each source last refreshed, whether the data is stale, and which actions you can trigger manually. Running refreshes show progress. File, torrent, and MediaInfo refreshes show counts when the total is known. The age warning appears once the time since the last successful refresh exceeds twice the configured interval for that source. With automatic refresh disabled, QWB keeps saved data without an age warning. Failed or incomplete refreshes can still raise a warning immediately.
 
 **Refresh movie files** and **Refresh TV show files** scan their respective roots. **Refresh torrent state** updates links from the saved inventory. **Refresh TMDB metadata**, **Refresh TVDB metadata**, and **Scan MediaInfo** also use the existing inventory without rescanning the directory tree. To check a single title after a change on disk, refresh its files from the title page.
 

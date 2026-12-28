@@ -104,6 +104,30 @@ test('opens with the keyboard shortcut and supports arrows, Enter, and Escape', 
 	expect(screen.queryByRole('listbox')).toBeNull()
 })
 
+test('scrolls active options inside the list while keeping focus on search', async () => {
+	vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(Response.json(results)))
+	const input = mount()
+	fireEvent.keyDown(document.body, { key: 'k', metaKey: true })
+	fireEvent.change(input, { target: { value: 'Harbor' } })
+	const list = screen.getByRole('listbox', { name: 'Search results' })
+	const [first, second] = await within(list).findAllByRole('option')
+	list.getBoundingClientRect = () => new DOMRect(0, 72, 320, 80)
+	first.getBoundingClientRect = () => new DOMRect(0, 72 - list.scrollTop, 320, 40)
+	second.getBoundingClientRect = () => new DOMRect(0, 130 - list.scrollTop, 320, 40)
+	const scrollPage = vi.fn()
+	first.scrollIntoView = scrollPage
+	second.scrollIntoView = scrollPage
+
+	fireEvent.keyDown(input, { key: 'ArrowDown' })
+	expect(list.scrollTop).toBe(18)
+	expect(screen.getByRole('option', { selected: true })).toBe(second)
+	fireEvent.keyDown(input, { key: 'ArrowUp' })
+	expect(list.scrollTop).toBe(0)
+	expect(screen.getByRole('option', { selected: true })).toBe(first)
+	expect(scrollPage).not.toHaveBeenCalled()
+	expect(document.activeElement).toBe(input)
+})
+
 test('clears global search on navigation within the same page', async () => {
 	vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(Response.json(results)))
 	render(

@@ -128,7 +128,7 @@ func recordAutomaticVerification(ctx context.Context, tx *sql.Tx, id int64, vide
 }
 
 func (s *Service) dispatchAutomaticDownloads(ctx context.Context, now time.Time) {
-	if !s.downloads.canQueueAutomatic() {
+	if !s.downloads.canQueueAutomatic(ctx) {
 		return
 	}
 	ids, err := automaticSourceIDs(ctx, s.db, `SELECT s.id FROM sources s JOIN automatic_pending p ON p.source_id=s.id
@@ -140,22 +140,13 @@ func (s *Service) dispatchAutomaticDownloads(ctx context.Context, now time.Time)
 		return
 	}
 	for _, id := range ids {
-		if !s.downloads.canQueueAutomatic() {
+		if !s.downloads.canQueueAutomatic(ctx) {
 			break
 		}
 		if err := s.dispatchAutomaticSource(ctx, id, now); err != nil {
 			s.logAutomaticError("Could not queue automatic YouTube downloads", err, "source", id)
 		}
 	}
-}
-
-func (q *downloadQueue) canQueueAutomatic() bool {
-	if q == nil {
-		return false
-	}
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	return len(q.queued) < maxDownloadQueue
 }
 
 func (s *Service) dispatchAutomaticSource(ctx context.Context, id int64, now time.Time) error {
@@ -182,7 +173,7 @@ func (s *Service) dispatchAutomaticSource(ctx context.Context, id int64, now tim
 	for _, videoID := range videos {
 		_, err := s.queueAutomaticDownload(ctx, id, videoID, source.folderRevision)
 		if err != nil {
-			releaseErr := s.releaseAutomaticDownload(ctx, id, videoID, source.folderRevision, err, now)
+			releaseErr := releaseAutomaticPending(ctx, s.db, id, videoID, source.folderRevision, err, now)
 			if releaseErr != nil {
 				s.logAutomaticError("Could not release automatic YouTube download", releaseErr, "source", id)
 			}
@@ -236,32 +227,45 @@ func (s *Service) autoDownloadAllowed(ctx context.Context, sourceID int64, video
 	return allowed, err
 }
 
-func (s *Service) finishAutomaticDownload(job DownloadJob, failure error) {
-	if failure != nil && s.ctx.Err() != nil {
-		return
+func (s *Service) automaticDownloadAttempts(ctx context.Context, sourceID int64, videoID string) (int, error) {
+	var attempts int
+	err := s.db.QueryRowContext(ctx, `SELECT attempts FROM automatic_pending WHERE source_id=? AND video_id=?`, sourceID, videoID).Scan(&attempts)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = errAutomaticDisabled
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if err := s.releaseAutomaticDownload(ctx, job.SourceID, job.VideoID, job.folderRevision, failure, time.Now()); err != nil {
-		slog.Error("Could not record automatic YouTube download result", "source", job.SourceID, "job", job.ID, "error", err)
-	}
+	return attempts, err
 }
 
-func (s *Service) releaseAutomaticDownload(ctx context.Context, sourceID int64, videoID string, revision int64, failure error, now time.Time) error {
+func (s *Service) finishPersistentAutomaticDownload(ctx context.Context, tx *sql.Tx, job DownloadJob, failure error) error {
+	var ytDLPError *ytDLPDownloadError
+	if errors.As(failure, &ytDLPError) {
+		// Only terminal outcomes reach this hook. The persistent queue handles
+		// the yt-dlp retry delay and budget while the producer lease stays held.
+		failure = nil
+	}
+	return releaseAutomaticPending(ctx, tx, job.SourceID, job.VideoID, job.folderRevision, failure, time.Now())
+}
+
+type automaticPendingWriter interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}
+
+func releaseAutomaticPending(ctx context.Context, db automaticPendingWriter, sourceID int64, videoID string, revision int64, failure error, now time.Time) error {
 	if failure == nil || errors.Is(failure, errAutomaticSatisfied) {
-		_, err := s.db.ExecContext(ctx, "DELETE FROM automatic_pending WHERE source_id=? AND video_id=? AND leased_folder_revision=?",
+		_, err := db.ExecContext(ctx, "DELETE FROM automatic_pending WHERE source_id=? AND video_id=? AND leased_folder_revision=?",
 			sourceID, videoID, revision)
 		return err
 	}
 	if errors.Is(failure, errAutomaticBusy) || errors.Is(failure, errDownloadQueueFull) ||
 		errors.Is(failure, errAutomaticDisabled) || errors.Is(failure, errLocalFolderChanged) {
-		_, err := s.db.ExecContext(ctx, `UPDATE automatic_pending SET leased_folder_revision=NULL, not_before=?
+		_, err := db.ExecContext(ctx, `UPDATE automatic_pending SET leased_folder_revision=NULL, not_before=?
 			WHERE source_id=? AND video_id=? AND leased_folder_revision=?`,
 			now.Add(automaticBusyRetry).Unix(), sourceID, videoID, revision)
 		return err
 	}
-	// Use a bounded exponential delay (one minute through six hours) for actual failures.
-	_, err := s.db.ExecContext(ctx, `UPDATE automatic_pending SET leased_folder_revision=NULL,
+	// A storage or bookkeeping failure gives the producer time to recover before
+	// submitting the item again. yt-dlp failures are handled by the queue itself.
+	_, err := db.ExecContext(ctx, `UPDATE automatic_pending SET leased_folder_revision=NULL,
 		not_before=?+min(60 << min(attempts, 9), 21600), attempts=attempts+1
 		WHERE source_id=? AND video_id=? AND leased_folder_revision=?`, now.Unix(), sourceID, videoID, revision)
 	return err

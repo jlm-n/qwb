@@ -1,6 +1,10 @@
 package monitoring
 
-import "time"
+import (
+	"time"
+
+	"github.com/jlm-n/qwb/internal/library"
+)
 
 // Options controls the monitoring database and its read-only inventory and mount sources.
 type Options struct {
@@ -11,6 +15,9 @@ type Options struct {
 	MountsJSON    string
 	MaxSampleGap  time.Duration
 	Now           func() time.Time
+
+	// InventoryRefresh controls the age at which saved inventory counts become stale.
+	InventoryRefresh library.InventoryRefreshIntervals
 
 	// QBittorrentURL is the WebUI base used to validate saved torrent associations.
 	QBittorrentURL string

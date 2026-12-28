@@ -476,7 +476,7 @@ const releaseTableId: Record<TrackerTargetRef['kind'], string> = {
 	torrent: 'torrent-tracker-releases',
 }
 const compactDrawerStyles = {
-	base: 'max-md:h-[100dvh] max-md:max-h-[100dvh] max-md:rounded-none',
+	base: 'max-md:h-full max-md:max-h-full max-md:rounded-none',
 	closeButton: 'max-md:right-1 max-md:top-[max(0.25rem,env(safe-area-inset-top))] max-md:grid max-md:size-11 max-md:place-items-center',
 	header: 'max-md:px-3 max-md:pb-2 max-md:pr-14 max-md:pt-[max(0.75rem,env(safe-area-inset-top))]',
 	label: 'max-md:line-clamp-2 max-md:break-words [overflow-wrap:anywhere]',
@@ -572,11 +572,11 @@ function useTrackerSources(tableId: string, availableTrackers: string[] | undefi
 	return { initial, selected, change, submit, changed: selection !== savedTrackers }
 }
 
-function useTrackerQuery(tableId: string, sourceName?: string) {
+function useTrackerQuery(tableId: string, initialQuery?: string, submitInitialQuery = false) {
 	const [lookupQuery, setLookupQuery] = useState<string>()
 	const [pattern, setPattern] = useLibraryTablePreference(tableId, 'trackerPattern', '', isTrackerPattern)
-	const initialQuery = sourceName === undefined ? undefined : normalizeTorrentSearchPrefill(sourceName)
 	const activePattern = initialQuery === undefined || lookupQuery !== undefined ? pattern : ''
+	const defaultLookup = submitInitialQuery ? initialTrackerLookup(initialQuery) : undefined
 
 	function change(value: string) {
 		const nextPattern = value.startsWith('/') ? value : ''
@@ -588,7 +588,7 @@ function useTrackerQuery(tableId: string, sourceName?: string) {
 
 	return {
 		value: activePattern || (lookupQuery ?? initialQuery ?? ''),
-		submitted: lookupQuery === undefined ? initialTrackerLookup(initialQuery) : lookupQuery.trim() || undefined,
+		submitted: (lookupQuery?.trim() ?? defaultLookup) || undefined,
 		regex: compileSearchPattern(activePattern),
 		change,
 	}
@@ -597,11 +597,13 @@ function useTrackerQuery(tableId: string, sourceName?: string) {
 function TrackerResults({
 	target,
 	label,
+	initialQuery,
 	hidden,
 	onPreviewCrossSeed,
 }: {
 	target: TrackerTargetRef
 	label: string
+	initialQuery?: string
 	hidden: boolean
 	onPreviewCrossSeed?: ReleaseActions['onPreviewCrossSeed']
 }) {
@@ -627,7 +629,7 @@ function TrackerResults({
 		submit: submitTrackers,
 		changed: trackerSelectionChanged,
 	} = useTrackerSources(tableId, availableTrackers)
-	const query = useTrackerQuery(tableId, manualSearch ? label : undefined)
+	const query = useTrackerQuery(tableId, manualSearch ? normalizeTorrentSearchPrefill(label) : initialQuery, manualSearch)
 	const { regex } = query
 	const waitingForSearch = manualSearch && !search.pending && !search.data && !search.error
 	const { invalid: invalidCriteria, criteria } = readTrackerCriteria(criteriaDraft)
@@ -740,7 +742,12 @@ function TrackerResults({
 	)
 }
 
-export function TrackerSearchDialog({ target, label, onClose }: SearchProps & { onClose: () => void }) {
+export function TrackerSearchDialog({
+	target,
+	label,
+	initialQuery,
+	onClose,
+}: SearchProps & { initialQuery?: string; onClose: () => void }) {
 	const preview = useLibraryMediaAction<TorrentAddPreview>()
 	const add = useLibraryMediaAction<TorrentAddOutcome>()
 	const { data: previewData } = preview
@@ -777,7 +784,7 @@ export function TrackerSearchDialog({ target, label, onClose }: SearchProps & { 
 			onClose={onClose}
 			placement="bottom"
 			classNames={{
-				base: clsx('w-full max-h-[85dvh]', !selection && 'h-[85dvh]', compactDrawerStyles.base),
+				base: clsx('w-full max-h-[85%]', !selection && 'h-[85%]', compactDrawerStyles.base),
 				closeButton: compactDrawerStyles.closeButton,
 			}}
 			scrollBehavior="inside"
@@ -800,6 +807,7 @@ export function TrackerSearchDialog({ target, label, onClose }: SearchProps & { 
 						key={JSON.stringify(target)}
 						target={target}
 						label={label}
+						initialQuery={initialQuery}
 						hidden={Boolean(selection)}
 						onPreviewCrossSeed={crossSeed ? selectRelease : undefined}
 					/>

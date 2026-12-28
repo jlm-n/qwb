@@ -189,7 +189,7 @@ test.each<TrackerTargetRef>([episodeTarget, { kind: 'cross-seed', hash: 'b'.repe
 		const table = panel.getByRole('grid', { name: 'Tracker releases' })
 		const body = table.closest('[data-library-table-fill]')
 		const moreButton = panel.getByRole('button', { name: 'More from Aither' })
-		expect(drawer.classList.contains('h-[85dvh]')).toBe(true)
+		expect(drawer.classList.contains('h-[85%]')).toBe(true)
 		expect(table.parentElement?.classList.contains('overflow-auto')).toBe(true)
 		expect(body).toBeTruthy()
 		expect(body?.lastElementChild).toBe(pager)
@@ -201,7 +201,7 @@ test.each<TrackerTargetRef>([episodeTarget, { kind: 'cross-seed', hash: 'b'.repe
 		fireEvent.change(panel.getByLabelText('Tracker search query'), { target: { value: '/not found/' } })
 		expect(panel.getByText('No releases found.')).toBeTruthy()
 		expect(body?.lastElementChild).toBe(pager)
-		expect(drawer.classList.contains('h-[85dvh]')).toBe(true)
+		expect(drawer.classList.contains('h-[85%]')).toBe(true)
 	}
 )
 
@@ -230,7 +230,7 @@ test.each<TrackerTargetRef>([episodeTarget, { kind: 'movie', tmdbId: 7 }])(
 		const smaller = { ...release, id: 'small-release', name: 'Smaller Release', size: 1024, completed: 1 }
 		const { panel, drawer, sent } = await openFinder(target, stopped, [release, smaller])
 		const trackerLinks = () => panel.getAllByRole('link', { name: viewTrackerRelease }).map((link) => link.getAttribute('aria-label'))
-		expect(drawer.classList.contains('max-md:h-[100dvh]')).toBe(true)
+		expect(drawer.classList.contains('max-md:h-full')).toBe(true)
 		expect(trackerLinks()).toEqual([`View ${release.name} on Aither`, `View ${smaller.name} on Aither`])
 
 		fireEvent.keyDown(panel.getByRole('button', { name: 'Sort tracker releases' }), { key: 'ArrowDown' })
@@ -708,7 +708,7 @@ test('shows progress only on the chosen add and keeps its result status when fil
 	expect(download.getAttribute('aria-busy')).toBe('true')
 	expect(other.getAttribute('aria-busy')).toBe('false')
 	expect(panel.getByRole('navigation', { name: 'Tracker releases pages' })).toBeTruthy()
-	expect(drawer.classList.contains('h-[85dvh]')).toBe(true)
+	expect(drawer.classList.contains('h-[85%]')).toBe(true)
 
 	const filter = panel.getByRole('textbox', { name: 'Filter releases' })
 	fireEvent.change(filter, { target: { value: 'S01E03' } })
@@ -778,7 +778,7 @@ const fileSearchTargets: TrackerTargetRef[] = [
 test.each(fileSearchTargets)('searches by $kind and shows the stopped status on the Add stopped button', async (target) => {
 	const outcome = { ...stopped, savePath: '/downloads' }
 	const { drawer, panel, requests, sent } = await openFinder(target, outcome)
-	expect(drawer.classList.contains('max-md:h-[100dvh]')).toBe(true)
+	expect(drawer.classList.contains('max-md:h-full')).toBe(true)
 	expect(panel.getByRole('button', { name: 'Sort tracker releases' })).toBeTruthy()
 	expect(JSON.parse(String(requests.mock.calls[0][1]?.body))).toEqual({ target })
 	expect(panel.getByRole('link', { name: `View ${release.name} on Aither` }).getAttribute('href')).toBe(release.detailsUrl)
@@ -806,7 +806,7 @@ test('continues to require preview and confirmation to recheck a cross-seed', as
 		},
 		[{ ...release, sizeDifference: 0 }]
 	)
-	expect(drawer.classList.contains('max-md:h-[100dvh]')).toBe(true)
+	expect(drawer.classList.contains('max-md:h-full')).toBe(true)
 	const sizeCell = panel.getByText('Exact size').closest('td')
 	expect(sizeCell?.textContent).toContain('Size difference')
 	const headers = panel.getAllByRole('columnheader').map((header) => header.textContent)

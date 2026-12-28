@@ -115,9 +115,10 @@ type mediaGroup struct {
 }
 
 type catalog struct {
-	groups  map[string]*mediaGroup
-	aliases map[string]string
-	state   inventoryState
+	groups               map[string]*mediaGroup
+	aliases              map[string]string
+	state                inventoryState
+	showStatusMaximumAge time.Duration
 }
 
 var (
@@ -389,7 +390,10 @@ func (s *Service) loadCatalog(ctx context.Context, kind string, projection catal
 	if err := tx.Commit(); err != nil {
 		return empty, err
 	}
-	result := catalog{state: state, groups: make(map[string]*mediaGroup), aliases: make(map[string]string)}
+	result := catalog{
+		state: state, groups: make(map[string]*mediaGroup), aliases: make(map[string]string),
+		showStatusMaximumAge: s.providerWarningAge("tvdb"),
+	}
 	result.build(kind, files, matches, identities, removed)
 	owners := result.preferredShowFolders()
 	if projection == searchCatalog {
@@ -633,7 +637,7 @@ func fileEvidence(files []File, links []TorrentLink, rootHealthy bool, state inv
 		result.TorrentStatus = "none"
 	}
 	if result.TorrentStatus != "unknown" {
-		result.TorrentEvidenceStale = refresh(state.TorrentRefreshed, state.TorrentError, 15*time.Minute).Stale
+		result.TorrentEvidenceStale = refresh(state.TorrentRefreshed, state.TorrentError, state.TorrentMaximumAge).Stale
 	}
 	return result
 }
@@ -738,7 +742,7 @@ func (c catalog) detail(key string, group *mediaGroup, day string, providers map
 		}
 		title.ShowStatus = meta.ShowStatus
 		if group.kind == "show" && meta.ShowStatus != "" && meta.ShowStatus != "unknown" {
-			title.ShowStatusStale = group.match.CheckedAt == 0 || time.Since(time.UnixMilli(group.match.CheckedAt)) >= metadataTTL
+			title.ShowStatusStale = group.match.CheckedAt <= 0 || refreshExpired(time.Now(), time.UnixMilli(group.match.CheckedAt), c.showStatusMaximumAge)
 		}
 	} else if len(group.match.Candidates) > 0 || (len(group.match.Review) > 0 && string(group.match.Review) != "null") {
 		title.MatchStatus = "needs-review"

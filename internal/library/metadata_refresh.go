@@ -53,8 +53,8 @@ func (s *Service) StartMetadataRefresh() {
 			return
 		}
 		for provider, interval := range map[string]time.Duration{
-			"tmdb": s.opts.TMDBRefreshInterval,
-			"tvdb": s.opts.TVDBRefreshInterval,
+			"tmdb": s.providerRefreshInterval("tmdb"),
+			"tvdb": s.providerRefreshInterval("tvdb"),
 		} {
 			if interval <= 0 || !s.canUseProvider(providerKind(provider)) {
 				continue
@@ -96,15 +96,22 @@ func providerKind(provider string) string {
 	return "show"
 }
 
-func (s *Service) providerRefreshAge(provider string) time.Duration {
-	configured := s.opts.TVDBRefreshInterval
+func (s *Service) providerRefreshInterval(provider string) time.Duration {
 	if provider == "tmdb" {
-		configured = s.opts.TMDBRefreshInterval
+		return s.opts.TMDBRefreshInterval
 	}
-	if configured > 0 {
-		return configured
+	return s.opts.TVDBRefreshInterval
+}
+
+func (s *Service) providerRefreshAge(provider string) time.Duration {
+	if interval := s.providerRefreshInterval(provider); interval > 0 {
+		return interval
 	}
 	return metadataTTL
+}
+
+func (s *Service) providerWarningAge(provider string) time.Duration {
+	return refreshWarningAge(s.providerRefreshInterval(provider))
 }
 
 func (s *Service) beginMetadataRefresh(provider string, force bool) {

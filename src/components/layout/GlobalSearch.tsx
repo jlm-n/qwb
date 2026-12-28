@@ -14,6 +14,8 @@ import { useLocation, useNavigate } from 'react-router-dom'
 const groupNames = { movie: 'Movies', show: 'TV Shows', episode: 'Episodes', torrent: 'Torrents' }
 const sourceNames = { library: 'Library', torrents: 'qBittorrent' }
 const maxQueryLength = 200
+const popupMaxHeight =
+	'min(60dvh, 32rem, max(0px, calc(var(--qwb-keyboard-height, 100dvh) - 4rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))))'
 const editable = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])'
 const resultOption = { role: 'option', type: 'button', tabIndex: -1 } as const
 const navigationKeys: Record<string, number | undefined> = { ArrowDown: 1, ArrowUp: -1 }
@@ -233,10 +235,21 @@ export function GlobalSearch() {
 	}, [open])
 
 	useEffect(() => {
-		if (open && activeId) {
-			document.getElementById(activeId)?.scrollIntoView?.({ block: 'nearest' })
+		const option = open && activeId ? document.getElementById(activeId) : null
+		const list = document.getElementById(listId)
+		if (!(option && list)) {
+			return
 		}
-	}, [activeId, open])
+
+		// Scroll only the listbox so selecting an option cannot pan the focused input out of view.
+		const optionBounds = option.getBoundingClientRect()
+		const listBounds = list.getBoundingClientRect()
+		if (optionBounds.top < listBounds.top) {
+			list.scrollTop += optionBounds.top - listBounds.top
+		} else if (optionBounds.bottom > listBounds.bottom) {
+			list.scrollTop += optionBounds.bottom - listBounds.bottom
+		}
+	}, [activeId, listId, open])
 
 	function goTo(path: string) {
 		setOpen(false)
@@ -333,7 +346,10 @@ export function GlobalSearch() {
 				onKeyDown={onKeyDown}
 			/>
 			{open && (
-				<div className="absolute inset-x-3 top-full z-50 mt-1 flex max-h-[min(60dvh,32rem)] flex-col overflow-hidden rounded-medium border border-divider bg-content1 shadow-medium sm:left-0 sm:right-auto sm:w-full sm:max-w-2xl">
+				<div
+					className="absolute inset-x-3 top-full z-50 mt-1 flex flex-col overflow-hidden rounded-medium border border-divider bg-content1 shadow-medium sm:left-0 sm:right-auto sm:w-full sm:max-w-2xl"
+					style={{ maxHeight: popupMaxHeight }}
+				>
 					<SearchResults groups={groups} paths={paths} listId={listId} activeId={activeId} pending={pending} onSelect={goTo} />
 					<SearchFeedback query={query} state={state} count={paths.length} />
 				</div>

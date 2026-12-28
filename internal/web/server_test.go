@@ -206,7 +206,7 @@ func TestAPIRequiresSessionOriginAndRole(t *testing.T) {
 	}
 }
 
-func TestYouTubeAPIRequiresSessionOriginAndAdminWrites(t *testing.T) {
+func TestMediaDownloadsRequireSessionOriginAndAdminWrites(t *testing.T) {
 	origin, err := url.Parse("https://qwb.example.test")
 	if err != nil {
 		t.Fatal(err)
@@ -215,6 +215,12 @@ func TestYouTubeAPIRequiresSessionOriginAndAdminWrites(t *testing.T) {
 		Origin: origin,
 		Auth:   testSessions{},
 		YouTube: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusAccepted)
+		}),
+		Patreon: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusAccepted)
+		}),
+		Downloads: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusAccepted)
 		}),
 	})
@@ -230,6 +236,16 @@ func TestYouTubeAPIRequiresSessionOriginAndAdminWrites(t *testing.T) {
 		{"member cannot verify", "POST", "/api/youtube/v1/sources/1/verify", origin.String(), "member", 403},
 		{"admin requires same origin", "POST", "/api/youtube/v1/import/preview", "https://other.example.test", "admin", 403},
 		{"admin verifies", "POST", "/api/youtube/v1/sources/1/verify", origin.String(), "admin", 202},
+		{"anonymous queue", "GET", "/api/downloads/v1/queue", "", "", 401},
+		{"member reads queue", "GET", "/api/downloads/v1/queue", "", "member", 202},
+		{"member cannot pause queue", "PATCH", "/api/downloads/v1/queue", origin.String(), "member", 403},
+		{"admin cancellation requires same origin", "POST", "/api/downloads/v1/jobs/1/cancel", "https://other.example.test", "admin", 403},
+		{"admin pauses queue", "PATCH", "/api/downloads/v1/queue", origin.String(), "admin", 202},
+		{"anonymous Patreon status", "GET", "/api/patreon/v1/status", "", "", 401},
+		{"member reads Patreon posts", "GET", "/api/patreon/v1/sources/1/posts", "", "member", 202},
+		{"member cannot refresh Patreon", "POST", "/api/patreon/v1/sources/1/refresh", origin.String(), "member", 403},
+		{"admin Patreon download requires same origin", "POST", "/api/patreon/v1/sources/1/posts/42/download", "https://other.example.test", "admin", 403},
+		{"admin can queue Patreon download", "POST", "/api/patreon/v1/sources/1/posts/42/download", origin.String(), "admin", 202},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			r := httptest.NewRequest(tt.method, origin.String()+tt.path, nil)

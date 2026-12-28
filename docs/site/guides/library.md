@@ -45,16 +45,16 @@ Each source has its own timestamp. **Stale data** marks information from the las
 
 ## Browse folders and associations
 
-In **Files**, click the arrow beside a folder name to expand it. Expand any subfolders the same way. **Files** counts indexed files in a folder and its subfolders. **Size** adds their file sizes. **Torrent association** summarizes the links.
+In **Files**, click the arrow beside a folder name to expand it. Expand any subfolders the same way. **Files** counts indexed files in a folder and its subfolders. **Size** adds their file sizes. **Links** shows the torrent association. Click the link icon on a file to open its linked torrents, including the tracker, progress and how the file was matched.
 
 - **Linked** identifies folders whose files are linked to torrents.
-- **Unassociated** identifies folders whose files have no identified torrent links.
+- **Unlinked** identifies folders or files with no identified torrent links. Use **Unassociated** in the association filter to find them.
 - **Unknown** identifies folders with insufficient data to establish an association.
 - **Mixed** indicates more than one association status. Check the breakdown counts or expand the folder to review its files.
 
 **Search files** searches paths, torrent names, and hashes. Start with `/` to use a regular expression. Narrow the results with **Library root** and **File type**. The main library tables remember their sort order, filters, and rows per page. **Auto** adjusts page size to the available height.
 
-Use the checkboxes to select visible rows and **Clear selection** to clear them. Choose **Search for torrent** on a folder or file to look for a release. To remove an item, choose **Delete** on its row and check the paths listed in the confirmation. The operation targets the indexed files listed in the dialog.
+Choose **Search for torrent** on a folder or file to look for a release. To remove an item, choose **Delete** on its row and check the paths listed in the confirmation. The operation targets the indexed files listed in the dialog.
 
 ## Match movies and series to provider records
 

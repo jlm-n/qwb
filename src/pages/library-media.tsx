@@ -4,7 +4,6 @@ import { DeleteMediaTitleDialog } from '@/components/library/DeleteMediaTitleDia
 import { FolderDeleteDialog, folderLocation } from '@/components/library/FolderDeleteDialog'
 import { LibraryTablePage, useLibraryCapabilities, useLibraryRefreshes } from '@/components/library/LibraryLayout'
 import { LibraryPosterCard, LibraryPresentationSwitch, useLibraryPresentation } from '@/components/library/LibraryPresentation'
-import { MediaBatchActions } from '@/components/library/MediaBatchActions'
 import { MediaDetailsHeader } from '@/components/library/MediaDetailsHeader'
 import { MediaFileTags } from '@/components/library/MediaFileTags'
 import { MediaInfoButton } from '@/components/library/MediaInfoButton'
@@ -41,7 +40,7 @@ import {
 import { useLibraryTablePreference } from '@/hooks/useLibraryTablePreference'
 import type { LibraryFile } from '@/types/library-inventory'
 import type { MediaKind, MediaTitle, MediaTitleDetail, MediaTitlesResponse, ShowFilesystemRefreshResult } from '@/types/library-media'
-import { Button, ButtonGroup, Dropdown, DropdownItem, DropdownMenu, DropdownTrigger, type Selection, Spinner } from '@heroui/react'
+import { Button, ButtonGroup, Dropdown, DropdownItem, DropdownMenu, DropdownTrigger, Spinner } from '@heroui/react'
 import {
 	IconBroadcast,
 	IconCalendarTime,
@@ -536,40 +535,6 @@ function TitlePosterCard({ title, actions }: { title: MediaTitle; actions?: Reac
 	)
 }
 
-function useMediaTableSelection(titles: MediaTitle[] = []) {
-	const [keys, setKeys] = useState<Set<string>>(() => new Set())
-	function onChange(selection: Selection, pageKeys: (string | number)[]) {
-		setKeys((previous) => {
-			const next = new Set(previous)
-			for (const key of pageKeys) {
-				next.delete(String(key))
-			}
-			for (const key of selection === 'all' ? pageKeys : selection) {
-				next.add(String(key))
-			}
-			return next
-		})
-	}
-	function update(updatedKeys: ReadonlyMap<string, string | null>) {
-		setKeys((previous) => {
-			const next = new Set<string>()
-			for (const key of previous) {
-				const updatedKey = updatedKeys.has(key) ? updatedKeys.get(key) : key
-				if (updatedKey) {
-					next.add(updatedKey)
-				}
-			}
-			return next
-		})
-	}
-	return {
-		selected: titles.filter(({ key }) => keys.has(key)),
-		rowSelection: { keys, onChange, isSelectable: () => true },
-		update,
-		clear: () => setKeys(new Set()),
-	}
-}
-
 export function LibraryMediaPage({ kind }: { kind: MediaKind }) {
 	const [revision, setRevision] = useState(0)
 	const [menuKey, setMenuKey] = useState<string>()
@@ -596,14 +561,9 @@ export function LibraryMediaPage({ kind }: { kind: MediaKind }) {
 	const provider = kind === 'movie' ? 'tmdb' : 'tvdb'
 	const path = kind === 'show' ? `titles?kind=show&today=${localDateKey()}` : 'titles?kind=movie'
 	const { data, error, loading } = useLibraryMedia<MediaTitlesResponse>(path, revision + refreshRevision)
-	const selection = useMediaTableSelection(data?.titles)
 	const label = libraryLabel[kind]
 	const canMatch = capabilities.status ? capabilities[provider] : data?.providers[provider] === true
 	const rows = (data?.titles ?? []).filter(matchesFilters)
-	function refreshTitles(updatedKeys: ReadonlyMap<string, string | null>) {
-		selection.update(updatedKeys)
-		setRevision((value) => value + 1)
-	}
 	function openMatch(title: MediaTitle) {
 		setMenuKey(undefined)
 		setMatchTitle(title)
@@ -662,7 +622,6 @@ export function LibraryMediaPage({ kind }: { kind: MediaKind }) {
 				columns={columns}
 				rows={rows}
 				rowKey={(row) => row.key}
-				rowSelection={selection.rowSelection}
 				searchLabel={libraryFilterLabel[kind]}
 				searchFields={(row) => [
 					row.title,
@@ -711,14 +670,6 @@ export function LibraryMediaPage({ kind }: { kind: MediaKind }) {
 								<ShowStatusDropdown value={showStatus} counts={counts?.statuses} onChange={setShowStatus} />
 							)}
 							<LibraryPresentationSwitch value={presentation} onChange={setPresentation} />
-							<MediaBatchActions
-								kind={kind}
-								titles={selection.selected}
-								visible={presentation === 'table'}
-								canMatch={canMatch}
-								onClear={selection.clear}
-								onSettled={refreshTitles}
-							/>
 						</div>
 					)
 				}}

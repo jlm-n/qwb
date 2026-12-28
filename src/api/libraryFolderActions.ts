@@ -1,10 +1,5 @@
 import { qwbFetch } from './qwbFetch.ts'
-import type {
-	LibraryFolderBatchDeletePreview,
-	LibraryFolderDeletePreview,
-	LibraryFolderDeleteResult,
-	LibraryFolderRef,
-} from '@/types/library-folder-actions'
+import type { LibraryFolderDeletePreview, LibraryFolderDeleteResult, LibraryFolderRef } from '@/types/library-folder-actions'
 
 async function requestFolder<Result>(action: string, signal: AbortSignal, init?: RequestInit): Promise<Result> {
 	const url = new URL(`api/library/v1/folders/${action}`, document.baseURI)
@@ -16,11 +11,7 @@ async function requestFolder<Result>(action: string, signal: AbortSignal, init?:
 	return result as Result
 }
 
-function submitFolderAction<Result>(
-	action: string,
-	value: LibraryFolderRef | { id: string } | { targets: LibraryFolderRef[] },
-	signal: AbortSignal
-) {
+function submitFolderAction<Result>(action: string, value: LibraryFolderRef | { id: string }, signal: AbortSignal) {
 	return requestFolder<Result>(action, signal, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
@@ -34,12 +25,4 @@ export function previewLibraryFolderDelete(folder: LibraryFolderRef, signal: Abo
 
 export function deleteLibraryFolder(id: string, signal: AbortSignal) {
 	return submitFolderAction<LibraryFolderDeleteResult>('delete', { id }, signal)
-}
-
-export function previewLibraryFolderBatchDelete(targets: LibraryFolderRef[], signal: AbortSignal) {
-	return submitFolderAction<LibraryFolderBatchDeletePreview>('batch-delete-preview', { targets }, signal)
-}
-
-export function deleteLibraryFolderBatch(id: string, signal: AbortSignal) {
-	return submitFolderAction<LibraryFolderDeleteResult>('batch-delete', { id }, signal)
 }

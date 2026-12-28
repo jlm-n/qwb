@@ -34,7 +34,7 @@ for arg do
     --no-playlist) seen_no_playlist=true ;;
     --ignore-config) seen_no_config=true ;;
     'after_move:QWB_DATE %(release_date,release_timestamp>%Y%m%d,upload_date,timestamp>%Y%m%d)j') seen_date_template=true ;;
-    --yes-playlist|--write-thumbnail|--exec|--cookies|--download-archive) exit 7 ;;
+    --yes-playlist|--exec|--cookies|--download-archive) exit 7 ;;
   esac
 done
 [ "$seen_watch" = true ]
@@ -50,6 +50,9 @@ printf '%s\n' 'QWB_DATE "20231231"'
 printf '%s\n' 'QWB_INDEX 7' 'QWB_TIMESTAMP 1704033000'
 `
 	root, handler, source := downloadFixture(t, builder)
+	settings := defaultDownloadSettings()
+	settings.Container = "mp4"
+	request[any](t, handler, http.MethodPut, "/download-settings", map[string]any{"settings": settings}, http.StatusOK)
 	if err := os.Remove(filepath.Join(root, source.LocalFolder)); err != nil {
 		t.Fatal(err)
 	}
@@ -78,16 +81,19 @@ printf '%s\n' 'QWB_INDEX 7' 'QWB_TIMESTAMP 1704033000'
 		t.Fatalf("missing final progress: %+v", job)
 	}
 	season := filepath.Join(root, "Example", "Season.2023")
-	files, err := os.ReadDir(season)
+	files, err := filepath.Glob(filepath.Join(season, "*.mp4"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(files) != 1 || files[0].Name() != "Example.S2023E20231231000007.Manual.Fixture.53D827AA.mp4" {
+	if len(files) != 1 || filepath.Base(files[0]) != "Example.S2023E20231231000007.Manual.Fixture.53D827AA.mp4" {
 		t.Fatalf("unexpected season files: %v", files)
 	}
-	body, err := os.ReadFile(filepath.Join(season, files[0].Name()))
+	body, err := os.ReadFile(files[0])
 	if err != nil || string(body) != "synthetic video bytes\n" {
 		t.Fatalf("publication did not preserve the synthetic payload: %v", err)
+	}
+	if data, err := os.ReadFile(strings.TrimSuffix(files[0], ".mp4") + ".nfo"); err != nil || !strings.Contains(string(data), "<episode>1231000007</episode>") {
+		t.Fatalf("missing MP4 sidecar or unexpected number: %q, %v", data, err)
 	}
 	videos := request[struct {
 		Videos []Video `json:"videos"`
@@ -214,6 +220,10 @@ func TestRecoverLinkedDownloadFromPublicationIntent(t *testing.T) {
 	if err := savePublicationIntent(ctx, tx, source.ID, intent); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO source_episode_numbers(source_id, air_date, video_id, episode_index)
+		VALUES (?, ?, ?, 1)`, source.ID, intent.airDate, sampleID); err != nil {
+		t.Fatal(err)
+	}
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
@@ -224,6 +234,9 @@ func TestRecoverLinkedDownloadFromPublicationIntent(t *testing.T) {
 	defer folder.Close()
 	if recovered, err := store.recoverDownload(ctx, source, folder, sampleID); err != nil || !recovered {
 		t.Fatalf("expected the completed file to be reused before retrying yt-dlp: %v, %v", recovered, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(root, strings.TrimSuffix(rel, ".mkv")+".nfo")); err != nil || !strings.Contains(string(data), "<episode>1231000001</episode>") {
+		t.Fatalf("recovery lost the published episode number: %q, %v", data, err)
 	}
 	if _, err := store.scanLocal(ctx, source.ID); err != nil {
 		t.Fatal(err)
@@ -332,9 +345,9 @@ func TestAutomaticDownloadCreatesMissingSourceFolder(t *testing.T) {
 	if err := store.dispatchAutomaticSource(ctx, source.ID, time.Now().Add(2*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	jobs := store.downloads.recentForSource(source.ID)
-	if len(jobs) != 1 || !jobs[0].Automatic {
-		t.Fatalf("expected one automatic download: %+v", jobs)
+	jobs, err := store.recentDownloads(ctx, source.ID)
+	if err != nil || len(jobs) != 1 || !jobs[0].Automatic {
+		t.Fatalf("expected one automatic download: %+v, %v", jobs, err)
 	}
 	waitForDownload(t, store.Handler(), jobs[0].ID, func(job DownloadJob) bool { return job.Status == "succeeded" })
 	if _, err := os.Stat(filepath.Join(folder, "Season.2023", "Example.S2023E20231231000001.Automatic.Fixture.BA5176D0.mp4")); err != nil {

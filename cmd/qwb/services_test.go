@@ -49,6 +49,33 @@ func copyFixture(t *testing.T, folder, name string) string {
 	return target
 }
 
+func TestPatreonOnlyUsesTheSharedDownloadQueue(t *testing.T) {
+	root := t.TempDir()
+	services, err := openNative(t.Context(), config.Config{
+		PatreonEnabled: true, PatreonDatabase: filepath.Join(root, "patreon.sqlite"),
+		PatreonYTDLPPath: filepath.Join(root, "disabled-yt-dlp"), YouTubeDatabase: filepath.Join(root, "youtube.sqlite"),
+	}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer services.close()
+	if services.options.Patreon == nil || services.options.Downloads == nil || services.options.YouTube != nil {
+		t.Fatal("Patreon-only startup did not expose the expected APIs")
+	}
+	status := httptest.NewRecorder()
+	services.options.Patreon.ServeHTTP(status, httptest.NewRequest(http.MethodGet, "/api/patreon/v1/status", nil))
+	var capability map[string]bool
+	if err := json.Unmarshal(status.Body.Bytes(), &capability); err != nil || status.Code != http.StatusOK ||
+		!capability["available"] || capability["downloadAvailable"] {
+		t.Fatalf("unexpected Patreon status with no cookie or executable: %d %v %v", status.Code, capability, err)
+	}
+	queue := httptest.NewRecorder()
+	services.options.Downloads.ServeHTTP(queue, httptest.NewRequest(http.MethodGet, "/api/downloads/v1/queue", nil))
+	if queue.Code != http.StatusOK || !strings.Contains(queue.Body.String(), `"jobs":[]`) {
+		t.Fatalf("Patreon-only startup could not read the shared queue: %d %s", queue.Code, queue.Body.String())
+	}
+}
+
 // The opt-in fixture directory must contain closed SQLite backups, without
 // pending WAL transactions. Its contents are only ever opened in read mode.
 func TestNativeServicesOnInventoryCopy(t *testing.T) {

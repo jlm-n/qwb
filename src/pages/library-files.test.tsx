@@ -25,40 +25,13 @@ const showFolder: LibraryFolder = {
 	counts: { linked: 1, unassociated: 1, unknown: 1 },
 }
 
-const selectedFile: LibraryFile = {
-	root: 'tvshows',
-	path: 'Example Show/Episode.mkv',
-	size: 1_000,
-	modifiedAt,
-	association: 'linked',
-	stale: false,
-	torrents: [],
-}
-const movieFolder: LibraryFolder = { ...showFolder, root: 'movies', path: 'Movie' }
-const batchTargets = [
-	{ root: showFolder.root, path: showFolder.path },
-	{ root: selectedFile.root, path: selectedFile.path, kind: 'file' },
-	{ root: movieFolder.root, path: movieFolder.path },
-]
-
-async function openBatchMenu() {
-	openFiles()
-	const show = await screen.findByRole('button', { name: 'Expand /tvshows/Example Show' })
-	fireEvent.click(show)
-	for (const element of [show, await screen.findByText('Episode.mkv'), await screen.findByText('Movie')]) {
-		fireEvent.click(within(element.closest('tr') as HTMLTableRowElement).getByRole('checkbox'))
-	}
-	fireEvent.keyDown(screen.getByRole('button', { name: 'Batch actions' }), { key: 'Enter' })
-	return within(await screen.findByRole('menu', { name: 'Batch actions' }))
-}
-
 afterEach(() => {
 	cleanup()
 	vi.unstubAllGlobals()
 	localStorage.clear()
 })
 
-test('keeps the Auto page and Shift range when the selection controls change the available height', async () => {
+test('sizes Auto pages to the available height and does not render bulk controls', async () => {
 	const folders = Array.from({ length: 10 }, (_, index) => ({ ...showFolder, path: `Folder ${index + 1}` }))
 	const pageRequests = vi.fn<(limit: number) => void>()
 	let wrapperHeight = 260
@@ -74,40 +47,20 @@ test('keeps the Auto page and Shift range when the selection controls change the
 			return Promise.resolve(Response.json({ folders: folders.slice(0, limit), total: folders.length }))
 		})
 	)
-	const row = (index: number) => screen.getByText(`Folder ${index}`).closest('tr') as HTMLTableRowElement
-	function pressRow(index: number, shiftKey = false) {
-		const cell = within(row(index)).getByRole('rowheader')
-		const pointer = { pointerType: 'mouse', pointerId: 1, button: 0, shiftKey }
-		fireEvent.pointerDown(cell, pointer)
-		fireEvent.pointerUp(cell, pointer)
-		fireEvent.click(cell, { shiftKey, detail: 1 })
-	}
 	try {
 		openFiles()
 		await screen.findByText('Folder 5')
 		expect(pageRequests).toHaveBeenLastCalledWith(5)
-		const batchButton = screen.getByRole<HTMLButtonElement>('button', { name: 'Batch actions' })
-		expect(batchButton.disabled).toBe(true)
+		const table = within(screen.getByRole('grid', { name: 'Library folders' }))
+		expect(table.queryByRole('checkbox')).toBeNull()
+		expect(screen.queryByRole('button', { name: 'Batch actions' })).toBeNull()
+		expect(screen.getByText('10 folders')).toBeTruthy()
 		pageRequests.mockClear()
 
-		fireEvent.click(within(row(1)).getByRole('checkbox'))
 		wrapperHeight = 220
 		fireEvent.resize(window)
-		fireEvent.click(within(row(5)).getByRole('checkbox'))
-		expect(screen.getByText('2 selected')).toBeTruthy()
-		expect(batchButton.disabled).toBe(false)
-		expect(pageRequests).not.toHaveBeenCalled()
-
-		pressRow(1)
-		pressRow(5, true)
-		expect(screen.getByText('5 selected')).toBeTruthy()
-		pressRow(3, true)
-		expect(screen.getByText('3 selected')).toBeTruthy()
-		expect(within(row(5)).getByRole<HTMLInputElement>('checkbox').checked).toBe(false)
-
-		fireEvent.click(screen.getByRole('button', { name: 'Clear selection' }))
 		await waitFor(() => expect(pageRequests).toHaveBeenCalledExactlyOnceWith(4))
-		expect(screen.getByText('0 selected')).toBeTruthy()
+		await waitFor(() => expect(table.queryByText('Folder 5')).toBeNull())
 	} finally {
 		geometry.mockRestore()
 	}
@@ -174,13 +127,9 @@ test('pages the cached folder inventory and restores its sorting and filters on 
 	await expectQuery('path', 'asc', '0', '50')
 	await screen.findByText('Film 50')
 
-	const firstFilm = within(screen.getByText('Film 01').closest('tr') as HTMLTableRowElement)
-	fireEvent.click(await firstFilm.findByRole('checkbox'))
-	expect(screen.getByText('1 selected')).toBeTruthy()
 	fireEvent.click(await screen.findByRole('button', { name: 'next page button' }))
 	await screen.findByText('Film 51')
 	await expectQuery('path', 'asc', '50', '50')
-	expect(screen.getByText('0 selected')).toBeTruthy()
 
 	fireEvent.click(table.getByRole('columnheader', { name: 'Size' }))
 	await expectQuery('size', 'asc', '0', '50')
@@ -202,9 +151,9 @@ test('pages the cached folder inventory and restores its sorting and filters on 
 
 	fireEvent.click(table.getByRole('columnheader', { name: 'Modified' }))
 	await expectQuery('modified', 'asc', '0', '5')
-	fireEvent.click(table.getByRole('columnheader', { name: 'Torrent association' }))
+	fireEvent.click(table.getByRole('columnheader', { name: 'Links' }))
 	await expectQuery('association', 'asc', '0', '5')
-	fireEvent.click(table.getByRole('columnheader', { name: 'Torrent association' }))
+	fireEvent.click(table.getByRole('columnheader', { name: 'Links' }))
 	await expectQuery('association', 'desc', '0', '5')
 	fireEvent.click(screen.getByRole('button', { name: 'next page button' }))
 	await expectQuery('association', 'desc', '5', '5')
@@ -338,7 +287,7 @@ test('opens the Library torrent search drawer for a folder', async () => {
 	const row = (await screen.findByText('Example Show')).closest('tr') as HTMLTableRowElement
 	const table = within(screen.getByRole('grid', { name: 'Library folders' }))
 	expect(table.getByRole('columnheader', { name: 'Name' }).classList.contains('w-px')).toBe(false)
-	for (const name of ['Files', 'Size', 'Modified', 'Torrent association', 'Actions']) {
+	for (const name of ['Files', 'Size', 'Modified', 'Links', 'Actions']) {
 		const { classList } = table.getByRole('columnheader', { name })
 		expect(classList.contains('w-px')).toBe(true)
 		expect(classList.contains('whitespace-nowrap')).toBe(true)
@@ -348,18 +297,23 @@ test('opens the Library torrent search drawer for a folder', async () => {
 	expect(within(row).getByRole('gridcell', { name: '3' })).toBeTruthy()
 	expect(within(row).getByText('3 kB')).toBeTruthy()
 	expect(within(row).getByText('Mixed')).toBeTruthy()
-	expect(within(row).getByText('1 linked')).toBeTruthy()
-	expect(within(row).getByText('1 unassociated')).toBeTruthy()
-	expect(within(row).getByText('1 unknown')).toBeTruthy()
+	const counts = within(within(row).getByRole('list', { name: 'Association breakdown' })).getAllByRole('listitem')
+	expect(counts).toHaveLength(3)
+	for (const [index, association] of ['linked', 'unassociated', 'unknown'].entries()) {
+		const count = within(counts[index])
+		expect(count.getByText('1')).toBeTruthy()
+		expect(count.getByText(`1 ${association}`).classList.contains('sr-only')).toBe(true)
+	}
 	const rootRow = (await screen.findByText('Root files (Movies)')).closest('tr') as HTMLTableRowElement
 	expect(within(rootRow).queryByText('/movies')).toBeNull()
+	expect(within(rootRow).getByText('Mixed').classList.contains('sr-only')).toBe(false)
 	expect(within(rootRow).getByText('Mixed (last known)').classList.contains('sr-only')).toBe(true)
 
 	fireEvent.click(within(row).getByRole('button', { name: 'Search trackers for /tvshows/Example Show' }))
 	const dialog = within(await screen.findByRole('dialog'))
 	expect(dialog.getByText('Find torrents')).toBeTruthy()
 	expect(await dialog.findByText('No releases found.')).toBeTruthy()
-	expect(search).toHaveBeenCalledWith({ target: { kind: 'folder', root: 'tvshows', path: 'Example Show' } })
+	expect(search).toHaveBeenCalledWith({ target: { kind: 'folder', root: 'tvshows', path: 'Example Show', normalizeLocation: true } })
 })
 
 test('expands, paginates, and reuses cached folder branches recursively', async () => {
@@ -426,32 +380,38 @@ test('expands, paginates, and reuses cached folder branches recursively', async 
 	fireEvent.click(expandSeason)
 
 	const first = within((await screen.findByText('Episode 01.mkv')).closest('tr') as HTMLTableRowElement)
-	expect(first.queryByText('/tvshows/Example Show/Season 1/Episode 01.mkv')).toBeNull()
-	expect(first.getByText('Linked')).toBeTruthy()
+	const location = '/tvshows/Example Show/Season 1/Episode 01.mkv'
+	expect(first.queryByText(location)).toBeNull()
+	const viewLinks = first.getByRole('button', { name: `View 1 torrent link for ${location}` })
+	expect(viewLinks.getAttribute('aria-description')).toBe('Linked')
+	expect(viewLinks.getAttribute('aria-haspopup')).toBe('dialog')
 	expect(within(first.getByRole('list', { name: 'Video formats' })).getByText('AV1')).toBeTruthy()
 	expect(within(first.getByRole('list', { name: 'Video formats' })).getByText('HDR10+')).toBeTruthy()
 	expect(within(first.getByRole('list', { name: 'Audio languages' })).getByText('EN')).toBeTruthy()
 	expect(within(first.getByRole('list', { name: 'Subtitle languages' })).getByText('🇫🇷')).toBeTruthy()
-	fireEvent.click(first.getByText('1 torrent link'))
-	const links = within(await first.findByRole('list', { name: 'Torrent links for Example Show/Season 1/Episode 01.mkv' }))
+	expect(first.queryByText('Example Show S01E01')).toBeNull()
+	fireEvent.click(viewLinks)
+	const drawer = within(await screen.findByRole('dialog'))
+	expect(drawer.getByText('Linked torrents')).toBeTruthy()
+	expect(drawer.getByText(location)).toBeTruthy()
+	const links = within(drawer.getByRole('list', { name: 'Torrent links for Example Show/Season 1/Episode 01.mkv' }))
 	expect(links.getByText('Example Show S01E01')).toBeTruthy()
+	expect(links.getByText('a'.repeat(40))).toBeTruthy()
 	expect(links.getByText('Path match')).toBeTruthy()
 	expect(links.getByText('Complete').classList.contains('sr-only')).toBe(true)
 	expect(links.getByText('100%')).toBeTruthy()
+	expect(first.queryByText('Example Show S01E01')).toBeNull()
+	fireEvent.click(drawer.getByText('Close'))
+	await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+	const unlinked = within((await screen.findByText('Episode 02.mkv')).closest('tr') as HTMLTableRowElement)
+	const unlinkedStatus = within(unlinked.getByRole('gridcell', { name: 'Unassociated' }))
+	expect(unlinkedStatus.getByText('Unlinked')).toBeTruthy()
+	expect(unlinkedStatus.queryByRole('button')).toBeNull()
 	expect(Object.fromEntries(requests[0])).toEqual({ root: folder.root, path: folder.path, offset: '0', limit: '50' })
 	expect(Object.fromEntries(requests[1])).toEqual({ root: season.root, path: season.path, offset: '0', limit: '50' })
 
-	const loadMore = screen.getByRole('button', { name: 'Load more items in /tvshows/Example Show/Season 1' })
-	const loadMoreRow = within(loadMore.closest('tr') as HTMLTableRowElement)
-	expect(loadMoreRow.getByRole<HTMLInputElement>('checkbox').disabled).toBe(true)
-	fireEvent.click(screen.getByRole('checkbox', { name: 'Select All' }))
-	expect(screen.getByText('52 selected')).toBeTruthy()
-	fireEvent.click(screen.getByRole('button', { name: 'Clear selection' }))
-	expect(screen.getByText('0 selected')).toBeTruthy()
-	const show = within(expandShow.closest('tr') as HTMLTableRowElement)
-	fireEvent.click(show.getByRole('checkbox'))
-	fireEvent.click(first.getByRole('checkbox'))
-	expect(screen.getByText('2 selected')).toBeTruthy()
+	expect(first.queryByRole('checkbox')).toBeNull()
+	expect(screen.getByRole('button', { name: 'Load more items in /tvshows/Example Show/Season 1' })).toBeTruthy()
 
 	fireEvent.click(screen.getByRole('button', { name: 'Expand /tvshows/Example Show/Season 1/Extras' }))
 	await waitFor(() => expect(screen.getAllByText('Episode 01.mkv')).toHaveLength(2))
@@ -459,7 +419,6 @@ test('expands, paginates, and reuses cached folder branches recursively', async 
 
 	fireEvent.click(screen.getByRole('button', { name: 'Collapse /tvshows/Example Show' }))
 	expect(screen.queryByText('Episode 01.mkv')).toBeNull()
-	expect(screen.getByText('1 selected')).toBeTruthy()
 	fireEvent.click(screen.getByRole('button', { name: 'Expand /tvshows/Example Show' }))
 	expect(screen.getAllByText('Episode 01.mkv')).toHaveLength(2)
 	expect(requests).toHaveLength(3)
@@ -533,6 +492,7 @@ test('reviews exact files before confirming a deletion and reloads the folder li
 })
 
 test('searches and deletes an individual file without targeting its folder or sibling', async () => {
+	localStorage.setItem('library.trackerPattern.file-tracker-releases', JSON.stringify('/^other file$/'))
 	const file: LibraryFile = {
 		root: showFolder.root,
 		path: `${showFolder.path}/Episode 1.mkv`,
@@ -583,7 +543,19 @@ test('searches and deletes an individual file without targeting its folder or si
 	fireEvent.click(row.getByRole('button', { name: `Search trackers for ${location}` }))
 	const trackerDialog = within(await screen.findByRole('dialog'))
 	expect(await trackerDialog.findByText('No releases found.')).toBeTruthy()
-	expect(search).toHaveBeenCalledExactlyOnceWith({ target })
+	const trackerTarget = { ...target, normalizeLocation: true }
+	expect(search).toHaveBeenCalledExactlyOnceWith({ target: trackerTarget })
+	const query = trackerDialog.getByLabelText<HTMLInputElement>('Tracker search query')
+	expect(query.value).toBe('Episode 1.mkv')
+
+	fireEvent.click(trackerDialog.getByRole('button', { name: 'Search' }))
+	await waitFor(() => expect(search).toHaveBeenCalledTimes(2))
+	expect(search).toHaveBeenLastCalledWith({ target: trackerTarget })
+	await trackerDialog.findByText('No releases found.')
+
+	fireEvent.change(query, { target: { value: 'Episode 1 1080p' } })
+	fireEvent.click(trackerDialog.getByRole('button', { name: 'Search' }))
+	await waitFor(() => expect(search).toHaveBeenLastCalledWith({ target: trackerTarget, query: 'Episode 1 1080p' }))
 	fireEvent.click(trackerDialog.getByText('Close'))
 	await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 
@@ -600,92 +572,4 @@ test('searches and deletes an individual file without targeting its folder or si
 	expect(remove).toHaveBeenCalledExactlyOnceWith({ id: 'preview-1' })
 	expect(await screen.findByText('Episode 2.mkv')).toBeTruthy()
 	expect(screen.queryByText('Episode 1.mkv')).toBeNull()
-})
-
-test('previews a mixed batch across roots and confirms it in one request', async () => {
-	const preview = vi.fn()
-	const remove = vi.fn()
-	const movieFile = { root: 'movies', path: 'Movie/Film.mkv', size: 2_000, association: 'unassociated' }
-	vi.stubGlobal(
-		'fetch',
-		vi.fn<typeof fetch>().mockImplementation((input, options) => {
-			switch (new URL(String(input)).pathname) {
-				case '/api/library/v1/folders':
-					return Promise.resolve(Response.json({ folders: [showFolder, movieFolder], total: 2 }))
-				case '/api/library/v1/folders/children':
-					return Promise.resolve(Response.json({ entries: [{ kind: 'file', file: selectedFile }], total: 1 }))
-				case '/api/library/v1/folders/batch-delete-preview': {
-					preview(JSON.parse(String(options?.body)))
-					return Promise.resolve(Response.json({ id: 'batch', files: [selectedFile, movieFile] }))
-				}
-				case '/api/library/v1/folders/batch-delete': {
-					remove(JSON.parse(String(options?.body)))
-					return Promise.resolve(
-						Response.json({ deleted: 1, errors: [{ path: '/movies/Movie/Film.mkv', message: 'File changed' }] })
-					)
-				}
-				default:
-					throw new Error(`Unexpected request ${String(input)}`)
-			}
-		})
-	)
-	const menu = await openBatchMenu()
-	fireEvent.click(menu.getByRole('menuitem', { name: 'Delete' }))
-	const dialog = within(await screen.findByRole('dialog'))
-	const files = await dialog.findByRole('list', { name: 'Files to delete' })
-	expect([...files.children].map((item) => item.textContent)).toEqual(['/tvshows/Example Show/Episode.mkv', '/movies/Movie/Film.mkv'])
-	expect(dialog.getByText('1 of these files is linked to a torrent.')).toBeTruthy()
-	expect(preview).toHaveBeenCalledExactlyOnceWith({ targets: batchTargets })
-	expect(remove).not.toHaveBeenCalled()
-
-	fireEvent.click(dialog.getByRole('button', { name: 'Delete files' }))
-	expect(await dialog.findByText('File changed')).toBeTruthy()
-	expect(remove).toHaveBeenCalledExactlyOnceWith({ id: 'batch' })
-	fireEvent.click(dialog.getByText('Close'))
-	expect(await screen.findByText('Deleted 1 file.')).toBeTruthy()
-})
-
-test('scans only the selected inventory targets for MediaInfo and displays progress', async () => {
-	const start = vi.fn()
-	const folderList = vi.fn()
-	const base = { scanning: false, lastScanAt: null, roots: [], torrentInventory: 'ready' }
-	const progress = {
-		running: true,
-		root: null,
-		processed: 1,
-		total: 2,
-		failed: 0,
-		skipped: 0,
-		startedAt: modifiedAt,
-		lastRefreshedAt: null,
-		error: null,
-	}
-	vi.stubGlobal(
-		'fetch',
-		vi.fn<typeof fetch>().mockImplementation((input, options) => {
-			switch (new URL(String(input)).pathname) {
-				case '/api/library/v1/folders': {
-					folderList()
-					return Promise.resolve(Response.json({ folders: [showFolder, movieFolder], total: 2 }))
-				}
-				case '/api/library/v1/folders/children':
-					return Promise.resolve(Response.json({ entries: [{ kind: 'file', file: selectedFile }], total: 1 }))
-				case '/api/library/v1/refresh/mediainfo': {
-					start(JSON.parse(String(options?.body)))
-					return Promise.resolve(Response.json({ ...base, mediainfo: progress }))
-				}
-				case '/api/library/v1/status':
-					return Promise.resolve(Response.json({ ...base, mediainfo: { ...progress, running: false, processed: 2 } }))
-				default:
-					throw new Error(`Unexpected request ${String(input)}`)
-			}
-		})
-	)
-	const menu = await openBatchMenu()
-	fireEvent.click(menu.getByRole('menuitem', { name: 'Scan MediaInfo' }))
-	const bar = await screen.findByRole('progressbar', { name: 'Refreshing MediaInfo · Selected files and folders' })
-	await waitFor(() => expect(bar.getAttribute('aria-valuenow')).toBe('1'))
-	expect(start).toHaveBeenCalledExactlyOnceWith({ targets: batchTargets })
-	expect(await screen.findByText('MediaInfo · Selected files and folders · 2 analyzed · 0 skipped')).toBeTruthy()
-	await waitFor(() => expect(folderList).toHaveBeenCalledTimes(2))
 })

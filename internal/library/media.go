@@ -72,20 +72,20 @@ func metadataFreshness(ms *int64, message string, maximumAge time.Duration) fres
 func (s *Service) metadataStatus(ctx context.Context) map[string]freshness {
 	snapshot, _ := s.cachedMetadataRefresh(ctx)
 	failures := snapshot.providerErrors()
-	result := map[string]freshness{
-		"metadata": metadataFreshness(snapshot.LastRefreshedAt, strings.TrimSpace(failures["tmdb"]+" "+failures["tvdb"]), metadataTTL),
-	}
+	result := make(map[string]freshness, 3)
+	combined := metadataFreshness(snapshot.LastRefreshedAt, strings.TrimSpace(failures["tmdb"]+" "+failures["tvdb"]), 0)
+	providers := s.providers()
 	for _, key := range []string{"tmdb", "tvdb"} {
 		value := snapshot.LastRefreshedAt
 		if snapshot.ProviderRefreshedAt != nil {
 			value = snapshot.ProviderRefreshedAt[key]
 		}
-		status := metadataFreshness(value, failures[key], s.providerRefreshAge(key))
+		status := metadataFreshness(value, failures[key], s.providerWarningAge(key))
 		status.MetadataProgress = s.metadataProgress(key)
 		status.Running = status.MetadataProgress != nil
 		result[key] = status
+		combined.Stale = combined.Stale || (providers[key] && status.Stale)
 	}
-	combined := result["metadata"]
 	combined.MetadataProgress = s.metadataProgress("")
 	combined.Running = combined.MetadataProgress != nil
 	result["metadata"] = combined
@@ -158,7 +158,7 @@ func (s *Service) titles(r *http.Request) (any, error) {
 		title := catalog.detail(key, group, day, providers).Title
 		if header, found := headers[key]; found && (title.ShowStatus == "" || title.ShowStatus == "unknown" || header.checked >= group.match.CheckedAt) {
 			title.ShowStatus = header.Status
-			title.ShowStatusStale = time.Since(time.UnixMilli(header.checked)) >= metadataTTL
+			title.ShowStatusStale = header.checked <= 0 || refreshExpired(time.Now(), time.UnixMilli(header.checked), catalog.showStatusMaximumAge)
 		}
 		if title.ShowStatus == "" && kind == "show" && title.Metadata != nil {
 			title.ShowStatus = "unknown"

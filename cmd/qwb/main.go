@@ -229,7 +229,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 	}
 }
 
-var version = "1.3.4"
+var version = "1.3.5"
 
 func serveMCP(ctx context.Context, cfg config.Config, output io.Writer) error {
 	services, err := openNative(ctx, cfg, false)

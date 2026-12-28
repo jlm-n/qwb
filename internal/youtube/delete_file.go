@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"strconv"
 	"strings"
 	"time"
 
@@ -69,7 +70,11 @@ func (s *Service) deleteSourceFile(ctx context.Context, id int64, filePath strin
 	if err != nil {
 		return err
 	}
-	if s.downloads.hasActiveDownload(id, file.videoID) {
+	queueActive, err := s.queue.HasActive(ctx, youtubeDownloadProvider, strconv.FormatInt(id, 10), file.videoID)
+	if err != nil {
+		return err
+	}
+	if queueActive {
 		return errEpisodeDownloadActive
 	}
 	folder, err := s.openMediaFolder(source)

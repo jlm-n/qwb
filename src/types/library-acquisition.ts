@@ -10,8 +10,8 @@ export type TrackerTargetRef =
 	| { kind: 'season'; showKey: string; season: number }
 	| { kind: 'torrent'; hash: string }
 	| { kind: 'cross-seed'; hash: string }
-	| { kind: 'folder'; root: LibraryRootId; path: string }
-	| { kind: 'file'; root: LibraryRootId; path: string }
+	| { kind: 'folder'; root: LibraryRootId; path: string; normalizeLocation?: boolean }
+	| { kind: 'file'; root: LibraryRootId; path: string; normalizeLocation?: boolean }
 
 export type TrackerMetadataMatch =
 	| { kind: 'movie'; tmdbId: number }

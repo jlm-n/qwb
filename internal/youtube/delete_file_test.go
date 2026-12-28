@@ -105,9 +105,11 @@ func TestDeleteYouTubeFileRejectsUnindexedChangedAndActiveFiles(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, unindexed)); err != nil {
 		t.Fatalf("unindexed file was changed: %v", err)
 	}
-	service.downloads = &downloadQueue{jobs: map[int64]DownloadJob{1: {SourceID: source.ID, VideoID: sampleID, Status: "running"}}}
+	job := queuedDeletionFixture(t, service, source.ID)
 	requestDelete(local, http.StatusConflict)
-	service.downloads.finish(1, nil)
+	if _, err := service.queue.Cancel(t.Context(), job.ID); err != nil {
+		t.Fatal(err)
+	}
 	modified := time.Now().Add(time.Hour)
 	if err := os.Chtimes(fullPath, modified, modified); err != nil {
 		t.Fatal(err)

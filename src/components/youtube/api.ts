@@ -20,12 +20,21 @@ export interface YouTubeTVDBMatch {
 	posterUrl?: string | null
 }
 
+export type YouTubeSyncMode = 'all' | 'playlists'
+
+export interface YouTubePlaylist {
+	url: string
+	title: string
+}
+
 export interface YouTubeSourceInput {
 	url: string
 	label: string
 	paused: boolean
 	limit: number
 	intervalSeconds?: number
+	syncMode?: YouTubeSyncMode
+	playlistUrls?: string[]
 }
 
 export interface YouTubeSource extends YouTubeSourceInput {
@@ -92,12 +101,15 @@ export interface YouTubeDownloadJob {
 	id: number
 	sourceId: number
 	videoId: string
-	status: YouTubeJob['status']
+	status: YouTubeJob['status'] | 'retrying' | 'cancelled'
 	phase?: 'download' | 'postprocess' | 'publish'
 	progress?: number
 	error?: string
 	automatic?: boolean
 	skipped?: boolean
+	attempt?: number
+	maxAttempts?: number
+	retryAt?: string
 }
 
 export interface YouTubeDownloadSettings {
@@ -185,6 +197,17 @@ export async function requestYouTube<Result>(path: string, method: Method, signa
 
 export function youTubeSourceName(source: Pick<YouTubeSource, 'label' | 'title' | 'url' | 'tvdbMatch'>) {
 	return source.label || source.tvdbMatch?.title || source.title || source.url
+}
+
+export function youTubeSyncScopeLabel(source: Pick<YouTubeSource, 'kind' | 'syncMode' | 'playlistUrls'>) {
+	if (source.kind === 'playlist') {
+		return 'Standalone playlist'
+	}
+	if (source.syncMode !== 'playlists') {
+		return 'All channel videos'
+	}
+	const count = source.playlistUrls?.length ?? 0
+	return `${count} ${count === 1 ? 'playlist' : 'playlists'}`
 }
 
 export function youTubeSourcePath(id: number) {

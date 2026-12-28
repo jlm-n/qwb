@@ -112,33 +112,70 @@ function emptySeasonMessage(source: YouTubeSource, count: number) {
 	return 'Verify this source to discover episodes.'
 }
 
+function DownloadError({ message }: { message?: string }) {
+	return message ? (
+		<output className="max-w-full text-tiny text-danger [overflow-wrap:anywhere] lg:max-w-52" title={message}>
+			{message}
+		</output>
+	) : null
+}
+
+function DownloadRetry({ job, attempt }: { job: DownloadState; attempt?: string }) {
+	return (
+		<div className="flex min-w-0 flex-col items-start gap-1">
+			<output className="text-tiny text-default-600">
+				<span>{job.automatic ? 'Automatic · Retry scheduled' : 'Retry scheduled'}</span>
+				{job.retryAt && (
+					<>
+						{' · '}
+						<time dateTime={job.retryAt}>{new Date(job.retryAt).toLocaleString()}</time>
+					</>
+				)}
+				{attempt && <span className="block">{attempt} failed</span>}
+			</output>
+			<DownloadError message={job.error} />
+		</div>
+	)
+}
+
+function DownloadProgress({ job, title, attempt }: { job: DownloadState; title: string; attempt?: string }) {
+	const phase = job.status === 'running' ? downloadPhases[job.phase ?? 'download'] : 'Queued'
+	return (
+		<div className="min-w-24">
+			<span className="text-tiny text-default-600">{job.automatic ? `Automatic · ${phase}` : phase}</span>
+			{job.status === 'running' && (job.attempt ?? 0) > 1 && <div className="text-tiny text-default-600">{attempt}</div>}
+			<Progress
+				aria-label={`Downloading ${title}`}
+				size="sm"
+				value={job.progress ?? 0}
+				isIndeterminate={job.progress === undefined}
+				showValueLabel={job.progress !== undefined}
+			/>
+		</div>
+	)
+}
+
 function DownloadCell({
 	title,
 	job,
+	watchAutomatic,
 	onDownload,
 	disabledReason,
 	redownload,
 }: {
 	title: string
 	job?: DownloadState
+	watchAutomatic: boolean
 	onDownload: () => void
 	disabledReason?: string
 	redownload: boolean
 }) {
+	const attempt = job?.attempt && job.maxAttempts ? `Attempt ${job.attempt} of ${job.maxAttempts}` : undefined
+	if (job?.status === 'retrying' || (job?.automatic && job.status === 'failed' && job.retryAt && watchAutomatic)) {
+		return <DownloadRetry job={job} attempt={attempt} />
+	}
 	if (job && downloadRunning(job)) {
-		const phase = job.status === 'running' ? downloadPhases[job.phase ?? 'download'] : 'Queued'
-		return (
-			<div className="min-w-24">
-				<span className="text-tiny text-default-600">{job.automatic ? `Automatic · ${phase}` : phase}</span>
-				<Progress
-					aria-label={`Downloading ${title}`}
-					size="sm"
-					value={job.progress ?? 0}
-					isIndeterminate={job.progress === undefined}
-					showValueLabel={job.progress !== undefined}
-				/>
-			</div>
-		)
+		return <DownloadProgress job={job} title={title} attempt={attempt} />
 	}
 	const action = redownload ? 'Re-download' : 'Download'
 	return (
@@ -158,11 +195,8 @@ function DownloadCell({
 					{job?.status === 'failed' ? 'Retry download' : action}
 				</Button>
 			</div>
-			{job?.error && (
-				<output className="max-w-full text-tiny text-danger [overflow-wrap:anywhere] lg:max-w-52" title={job.error}>
-					{job.error}
-				</output>
-			)}
+			{job?.status === 'failed' && attempt && <span className="text-tiny text-default-600">{attempt} failed</span>}
+			<DownloadError message={job?.error} />
 		</div>
 	)
 }
@@ -316,6 +350,7 @@ export function YouTubeEpisodeSeasons({
 						<DownloadCell
 							title={video.title}
 							job={job}
+							watchAutomatic={watchAutomatic}
 							disabledReason={downloadDisabled}
 							redownload={redownload}
 							onDownload={() => download(video.id, redownload)}

@@ -10,6 +10,7 @@ import (
 )
 
 const basePath = "/api/youtube/v1"
+const maxSourceRequestBytes = 32 << 10
 
 func (s *Service) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -22,6 +23,7 @@ func (s *Service) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET "+basePath+"/sources", s.serveSources)
 	mux.HandleFunc("POST "+basePath+"/sources", s.serveAddSource)
+	mux.HandleFunc("POST "+basePath+"/playlists", s.serveChannelPlaylists)
 	mux.HandleFunc("GET "+basePath+"/sources/{id}", s.serveSource)
 	mux.HandleFunc("PATCH "+basePath+"/sources/{id}", s.serveEditSource)
 	mux.HandleFunc("DELETE "+basePath+"/sources/{id}", s.serveDeleteSource)
@@ -71,7 +73,7 @@ func (s *Service) serveSource(w http.ResponseWriter, r *http.Request) {
 
 func (s *Service) serveAddSource(w http.ResponseWriter, r *http.Request) {
 	var input sourceInput
-	if !decodeBody(w, r, &input, 8192) {
+	if !decodeBody(w, r, &input, maxSourceRequestBytes) {
 		return
 	}
 	source, err := s.addSource(r.Context(), input)
@@ -84,7 +86,7 @@ func (s *Service) serveEditSource(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input sourceInput
-	if !decodeBody(w, r, &input, 8192) {
+	if !decodeBody(w, r, &input, maxSourceRequestBytes) {
 		return
 	}
 	source, err := s.editSource(r.Context(), id, input)
@@ -195,7 +197,8 @@ func writeError(w http.ResponseWriter, err error) {
 	var clientError interface{ HTTPStatus() int }
 	switch {
 	case errors.Is(err, errInvalidSource), errors.Is(err, errUnsupported), errors.Is(err, errInvalidLimit), errors.Is(err, errInvalidLabel),
-		errors.Is(err, errInterval), errors.Is(err, errImportEmpty), errors.Is(err, errImportSize), errors.Is(err, errTVDBQuery), errors.Is(err, errTVDBID),
+		errors.Is(err, errInterval), errors.Is(err, errSyncMode), errors.Is(err, errSyncPlaylists), errors.Is(err, errLegacyPlaylistConversion),
+		errors.Is(err, errImportEmpty), errors.Is(err, errImportSize), errors.Is(err, errTVDBQuery), errors.Is(err, errTVDBID),
 		errors.Is(err, errScanUnavailable), errors.Is(err, errInvalidLocalFolder), errors.Is(err, errNoLocalFolder), errors.Is(err, errInvalidSourceFile):
 		status, message = http.StatusBadRequest, err.Error()
 	case errors.Is(err, errNotFound), errors.Is(err, errTVDBNotFound), errors.Is(err, errSourceFileNotFound):

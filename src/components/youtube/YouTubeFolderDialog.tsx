@@ -49,6 +49,7 @@ export function YouTubeFolderDialog({
 		<Modal
 			isOpen={true}
 			onClose={onClose}
+			scrollBehavior="inside"
 			isDismissable={!save.pending}
 			hideCloseButton={save.pending}
 			isKeyboardDismissDisabled={save.pending}
@@ -56,13 +57,13 @@ export function YouTubeFolderDialog({
 			<ModalContent>
 				<ModalHeader>YouTube folder</ModalHeader>
 				<Form
-					className="w-full"
+					className="min-h-0 w-full flex-1"
 					onSubmit={(event) => {
 						event.preventDefault()
 						submit()
 					}}
 				>
-					<ModalBody className="w-full">
+					<ModalBody className="min-h-0 w-full">
 						<Input
 							label="Local folder"
 							placeholder="Channel or playlist folder"
@@ -81,7 +82,7 @@ export function YouTubeFolderDialog({
 						)}
 						<MediaError message={save.error} />
 					</ModalBody>
-					<ModalFooter className="w-full">
+					<ModalFooter className="w-full shrink-0">
 						<Button variant="flat" onPress={onClose} isDisabled={save.pending}>
 							Cancel
 						</Button>

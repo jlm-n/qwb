@@ -105,6 +105,8 @@ test.each(['movie', 'show'] as const)('shows and sorts the indexed total sizes i
 	expect(within(rowFor(screen.getByRole('link', { name: small.title }))).getByText('800 kB')).toBeTruthy()
 	fireEvent.click(screen.getByRole('columnheader', { name: 'Total size' }))
 	const table = within(screen.getByRole('grid', { name: kind === 'movie' ? 'Movies' : 'TV Shows' }))
+	expect(table.queryByRole('checkbox')).toBeNull()
+	expect(screen.queryByRole('button', { name: 'Batch actions' })).toBeNull()
 	expect(table.getAllByRole('link').map((entry) => entry.textContent)).toEqual([small.title, large.title])
 })
 
@@ -549,143 +551,6 @@ test.each(['desktop', 'compact'] as const)('virtualizes the large All Movies lis
 		rowHeight.mockRestore()
 	}
 })
-
-const batchLibraries = [
-	{
-		kind: 'movie',
-		tableId: 'movies',
-		plural: 'movies',
-		deleteListLabel: 'Movies to delete',
-		matchedHref: '/library/movies/tmdb_12',
-		matchedKey: 'tmdb_12',
-		folderError: 'This movie has no dedicated indexed folder to refresh.',
-	},
-	{
-		kind: 'show',
-		tableId: 'tv-shows',
-		plural: 'TV shows',
-		deleteListLabel: 'TV shows to delete',
-		matchedHref: '/library/tv/tvdb_12',
-		matchedKey: 'tvdb_12',
-		folderError: 'This TV show has no indexed folder to refresh.',
-	},
-] as const
-
-function selectTitle(title: string) {
-	fireEvent.click(within(rowFor(screen.getByRole('link', { name: title }))).getByRole('checkbox'))
-}
-
-async function chooseBatchAction(name: string) {
-	fireEvent.keyDown(screen.getByRole('button', { name: 'Batch actions' }), { key: 'Enter' })
-	const menu = within(await screen.findByRole('menu', { name: 'Batch actions' }))
-	fireEvent.click(menu.getByRole('menuitem', { name }))
-}
-
-test.each(batchLibraries)(
-	'selects $plural across pages and confirms catalog-only deletion',
-	async ({ kind, tableId, plural, deleteListLabel }) => {
-		localStorage.setItem(`library.rowsPerPage.${tableId}`, JSON.stringify('5'))
-		let titles = Array.from({ length: 7 }, (_, index) => mediaTitle(kind, `feature-${index + 1}`, `Feature ${index + 1}`))
-		const deleted: string[] = []
-		showLibrary(kind, (url, init) => {
-			if (init?.method === 'DELETE') {
-				deleted.push(url.pathname)
-				titles = titles.filter(({ key }) => !url.pathname.endsWith(`/${key}`))
-				return Response.json({ deleted: true })
-			}
-			expect(url.pathname).toBe(`${api}/titles`)
-			return titlesResponse(titles)
-		})
-		await screen.findByRole('link', { name: 'Feature 1' })
-		fireEvent.click(screen.getByRole('checkbox', { name: 'Select All' }))
-		expect(screen.getByText('5 selected')).toBeTruthy()
-		fireEvent.click(screen.getByRole('button', { name: 'next page button' }))
-		selectTitle('Feature 7')
-		expect(screen.getByText('6 selected')).toBeTruthy()
-
-		await chooseBatchAction('Delete')
-		const dialog = within(await screen.findByRole('dialog', { name: `Delete 6 ${plural}?` }))
-		const confirmation = within(dialog.getByRole('list', { name: deleteListLabel }))
-		expect(confirmation.getAllByRole('listitem')).toHaveLength(6)
-		expect(confirmation.queryByText('Feature 6 (2024)')).toBeNull()
-		expect(deleted).toEqual([])
-		fireEvent.click(dialog.getByRole('button', { name: 'Delete from library' }))
-		await screen.findByText('Delete · 6 completed')
-		expect(deleted).toEqual([1, 2, 3, 4, 5, 7].map((id) => `${api}/titles/feature-${id}`))
-		expect(await screen.findByRole('link', { name: 'Feature 6' })).toBeTruthy()
-		expect(screen.queryByRole('button', { name: 'Batch actions' })).toBeNull()
-	}
-)
-
-test.each(batchLibraries)('refreshes only matched $plural and shows batch progress', async ({ kind }) => {
-	const feature = mediaTitle(kind, 'feature', 'A Feature', candidate(12, 'A Feature'))
-	const unmatched = mediaTitle(kind, 'unmatched', 'Unmatched Feature')
-	const unresolved = { ...mediaTitle(kind, 'review', 'Needs review Feature'), matchStatus: 'needs-review' as const }
-	const refresh = vi.fn<(response: Response) => void>()
-	const metadata = new Promise<Response>((resolve) => refresh.mockImplementation(resolve))
-	const calls: string[] = []
-	showLibrary(kind, (url, init) => {
-		if (init?.method === 'POST') {
-			calls.push(url.pathname)
-			return metadata
-		}
-		return titlesResponse([feature, unmatched, unresolved])
-	})
-	await screen.findByRole('link', { name: feature.title })
-	selectTitle(feature.title)
-	selectTitle(unmatched.title)
-	selectTitle(unresolved.title)
-	await chooseBatchAction('Refresh metadata')
-	const progress = await screen.findByRole('progressbar', { name: 'Refresh metadata progress' })
-	expect(progress.getAttribute('aria-valuemax')).toBe('3')
-	expect(calls).toEqual([`${api}/titles/feature/refresh-metadata`])
-	refresh(Response.json({ title: feature }))
-	await screen.findByText('Refresh metadata · 1 completed · 2 skipped (unmatched)')
-	expect(calls).toHaveLength(1)
-})
-
-test.each(batchLibraries)(
-	'rescans $plural one at a time and keeps results selected',
-	async ({ kind, matchedKey, matchedHref, folderError }) => {
-		const broken = mediaTitle(kind, 'broken', 'A Broken Feature')
-		const feature = mediaTitle(kind, 'feature', 'The Feature')
-		const matched = mediaTitle(kind, matchedKey, feature.title, candidate(12, feature.title))
-		const other = mediaTitle(kind, 'untouched', 'Untouched Feature')
-		const fail = vi.fn<(response: Response) => void>()
-		const firstRequest = new Promise<Response>((resolve) => fail.mockImplementation(resolve))
-		let titles = [broken, feature, other]
-		const calls: string[] = []
-		showLibrary(kind, (url, init) => {
-			if (init?.method === 'POST') {
-				calls.push(url.pathname)
-				if (url.pathname === `${api}/titles/broken/rescan-match`) {
-					return firstRequest
-				}
-				expect(url.pathname).toBe(`${api}/titles/feature/rescan-match`)
-				titles = [broken, matched, other]
-				return Response.json({ title: matched })
-			}
-			return titlesResponse(titles)
-		})
-		await screen.findByRole('link', { name: feature.title })
-		selectTitle(feature.title)
-		selectTitle(broken.title)
-		await chooseBatchAction('Re-scan & match')
-		await screen.findByRole('progressbar', { name: 'Re-scan & match progress' })
-		expect(calls).toEqual([`${api}/titles/broken/rescan-match`])
-		fail(Response.json({ error: folderError }, { status: 409 }))
-		await screen.findByText('Re-scan & match · 1 completed · 1 failed')
-		expect(calls).toEqual([`${api}/titles/broken/rescan-match`, `${api}/titles/feature/rescan-match`])
-		expect(screen.getByRole('alert').textContent).toContain(`${broken.title} · ${folderError}`)
-		await waitFor(() => {
-			const link = screen.getByRole('link', { name: feature.title })
-			expect(link.getAttribute('href')).toBe(matchedHref)
-			expect(within(rowFor(link)).getByRole<HTMLInputElement>('checkbox').checked).toBe(true)
-			const failedLink = screen.getByRole('link', { name: broken.title })
-			expect(within(rowFor(failedLink)).getByRole<HTMLInputElement>('checkbox').checked).toBe(true)
-		})
-	}
-)
 
 test('remembers separate rows-per-page preferences when Library tables remount', async () => {
 	async function open(kind: MediaKind) {

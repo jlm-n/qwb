@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jlm-n/qwb/internal/library"
 	"github.com/jlm-n/qwb/internal/qbittorrent"
 )
 
@@ -321,7 +322,10 @@ func TestMonitorReadsOnlyActiveInventoryAndMarksStaleEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	clock := clockAt(sampleStart)
-	options := Options{DatabasePath: ":memory:", InventoryPath: path, QBittorrentURL: "http://QBIT.EXAMPLE:80/", Now: clock.now}
+	options := Options{
+		DatabasePath: ":memory:", InventoryPath: path, QBittorrentURL: "http://QBIT.EXAMPLE:80/", Now: clock.now,
+		InventoryRefresh: library.InventoryRefreshIntervals{Movies: 2 * time.Hour, TVShows: 2 * time.Hour, Torrents: 5 * time.Minute},
+	}
 	service := openTestMonitoring(t, options)
 	usage := readReport(t, service, "").Unassociated
 	if usage == nil || usage.Bytes != 42 || usage.FileCount != 2 || usage.Stale ||
@@ -335,6 +339,31 @@ func TestMonitorReadsOnlyActiveInventoryAndMarksStaleEvidence(t *testing.T) {
 	if usage := readReport(t, service, "").Unassociated; usage == nil || !usage.Stale {
 		t.Fatal("unassociated total was not flagged stale")
 	}
+
+	t.Run("uses the configured refresh intervals", func(t *testing.T) {
+		boundary := sampleStart.Add(4*time.Hour - 35*time.Minute)
+		options := options
+		options.Now = func() time.Time { return boundary }
+		options.InventoryRefresh = library.InventoryRefreshIntervals{Movies: 2 * time.Hour, TVShows: 3 * time.Hour, Torrents: 4 * time.Hour}
+		service := openTestMonitoring(t, options)
+		if usage := readReport(t, service, "").Unassociated; usage == nil || usage.Stale {
+			t.Fatalf("inventory is stale exactly two movie refresh intervals after the last scan: %+v", usage)
+		}
+		usage, err := service.inventory.read(context.Background(), boundary.Add(time.Millisecond))
+		if err != nil || usage == nil || !usage.Stale {
+			t.Fatalf("inventory is fresh past two movie refresh intervals: %+v, %v", usage, err)
+		}
+	})
+	t.Run("keeps a valid manual inventory fresh", func(t *testing.T) {
+		options := options
+		options.Now = func() time.Time { return sampleStart.Add(24 * time.Hour) }
+		options.InventoryRefresh = library.InventoryRefreshIntervals{}
+		service := openTestMonitoring(t, options)
+		if usage := readReport(t, service, "").Unassociated; usage == nil || usage.Stale {
+			t.Fatalf("manual inventory is stale because of its age: %+v", usage)
+		}
+	})
+
 	options.QBittorrentURL = "http://different.example/"
 	other := openTestMonitoring(t, options)
 	if usage := readReport(t, other, "").Unassociated; usage != nil {

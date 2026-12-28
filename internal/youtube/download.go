@@ -18,19 +18,16 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
+	"github.com/jlm-n/qwb/internal/downloadqueue"
 	"github.com/jlm-n/qwb/internal/mediaanalysis"
 )
 
 const (
-	maxDownloadQueue   = 16
-	maxDownloadHistory = 100
 	maxDownloadWorkers = 8
 	downloadTimeout    = 6 * time.Hour
 	maxDownloadLine    = 16 << 10
@@ -47,38 +44,22 @@ var (
 )
 
 type DownloadJob struct {
-	ID        int64    `json:"id"`
-	SourceID  int64    `json:"sourceId"`
-	VideoID   string   `json:"videoId"`
-	Status    string   `json:"status"`
-	Phase     string   `json:"phase,omitempty"`
-	Progress  *float64 `json:"progress,omitempty"`
-	Error     string   `json:"error,omitempty"`
-	Automatic bool     `json:"automatic,omitempty"`
-	Skipped   bool     `json:"skipped,omitempty"`
+	ID          int64      `json:"id"`
+	SourceID    int64      `json:"sourceId"`
+	VideoID     string     `json:"videoId"`
+	Status      string     `json:"status"`
+	Phase       string     `json:"phase,omitempty"`
+	Progress    *float64   `json:"progress,omitempty"`
+	Error       string     `json:"error,omitempty"`
+	Automatic   bool       `json:"automatic,omitempty"`
+	Skipped     bool       `json:"skipped,omitempty"`
+	Attempt     int        `json:"attempt"`
+	MaxAttempts int        `json:"maxAttempts"`
+	RetryAt     *time.Time `json:"retryAt,omitempty"`
 
 	folderRevision    int64
 	automaticRevision int64
 	redownload        bool
-}
-
-type downloadQueue struct {
-	binary string
-	wake   chan struct{}
-	mu     sync.Mutex
-	nextID int64
-	jobs   map[int64]DownloadJob
-	queued []int64
-}
-
-func (s *Service) initDownloads(binary string, concurrency int) {
-	if binary == "" || s.mediaRoot == "" {
-		return
-	}
-	s.downloads = &downloadQueue{binary: binary, wake: make(chan struct{}, maxDownloadQueue), jobs: make(map[int64]DownloadJob)}
-	for range min(max(concurrency, 1), maxDownloadWorkers) {
-		s.worker.Go(s.runDownloads)
-	}
 }
 
 func (s *Service) serveDownload(w http.ResponseWriter, r *http.Request) {
@@ -108,18 +89,16 @@ func (s *Service) serveDownloadJob(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if s.downloads == nil {
-		writeError(w, errNotFound)
+	record, err := s.queue.Get(r.Context(), id)
+	if errors.Is(err, downloadqueue.ErrNotFound) || (err == nil && record.Provider != youtubeDownloadProvider) {
+		err = errNotFound
+	}
+	if err != nil {
+		writeError(w, err)
 		return
 	}
-	s.downloads.mu.Lock()
-	job, found := s.downloads.jobs[id]
-	s.downloads.mu.Unlock()
-	if !found {
-		writeError(w, errNotFound)
-		return
-	}
-	writeJSON(w, http.StatusOK, job)
+	job, err := youtubeDownloadJob(record)
+	respond(w, http.StatusOK, job, err)
 }
 
 func (s *Service) serveSourceDownloads(w http.ResponseWriter, r *http.Request) {
@@ -131,28 +110,8 @@ func (s *Service) serveSourceDownloads(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	jobs := []DownloadJob{}
-	if s.downloads != nil {
-		jobs = s.downloads.recentForSource(id)
-	}
-	writeJSON(w, http.StatusOK, map[string][]DownloadJob{"jobs": jobs})
-}
-
-func (q *downloadQueue) recentForSource(id int64) []DownloadJob {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	latest := make(map[string]DownloadJob)
-	for _, job := range q.jobs {
-		if job.SourceID == id && job.ID > latest[job.VideoID].ID {
-			latest[job.VideoID] = job
-		}
-	}
-	jobs := make([]DownloadJob, 0, len(latest))
-	for _, job := range latest {
-		jobs = append(jobs, job)
-	}
-	sort.Slice(jobs, func(i, j int) bool { return jobs[i].ID > jobs[j].ID })
-	return jobs
+	jobs, err := s.recentDownloads(r.Context(), id)
+	respond(w, http.StatusOK, map[string][]DownloadJob{"jobs": jobs}, err)
 }
 
 func validDownloadID(id string) bool { return videoID.MatchString(id) }
@@ -189,51 +148,40 @@ func (s *Service) enqueueDownload(ctx context.Context, id int64, videoID string,
 	if expectedRevision != nil && source.folderRevision != *expectedRevision {
 		return DownloadJob{}, errLocalFolderChanged
 	}
-	// Other enqueues hold mediaMutation. An active job may finish while checking
-	// the inventory, but a second job cannot be added for this video in that gap.
-	q.mu.Lock()
-	var active DownloadJob
-	for _, job := range q.jobs {
-		if job.VideoID != videoID || (job.Status != "queued" && job.Status != "running") {
-			continue
-		}
-		active = job
-		break
+	if record, err := s.queue.Active(ctx, youtubeDownloadProvider, videoID); err == nil {
+		return matchingYouTubeJob(record, id, automatic, redownload)
+	} else if !errors.Is(err, downloadqueue.ErrNotFound) {
+		return DownloadJob{}, err
 	}
-	q.mu.Unlock()
-	if active.ID != 0 {
-		if active.SourceID == id && (!automatic || active.Automatic) && (!redownload || active.redownload) {
-			return active, nil
-		}
-		return DownloadJob{}, errAutomaticBusy
-	}
+	attempts := 0
 	if automatic {
 		if err := s.checkAutomaticDownload(ctx, id, videoID); err != nil {
+			return DownloadJob{}, err
+		}
+		attempts, err = s.automaticDownloadAttempts(ctx, id, videoID)
+		if err != nil {
 			return DownloadJob{}, err
 		}
 	} else if !redownload && len(video.LocalFiles) != 0 {
 		return DownloadJob{}, errVideoOnDisk
 	}
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	if len(q.queued) >= maxDownloadQueue {
+	payload, err := json.Marshal(youtubeDownloadOptions{FolderRevision: source.folderRevision, AutomaticRevision: source.automaticRevision, Redownload: redownload})
+	if err != nil {
+		return DownloadJob{}, err
+	}
+	record, err := s.queue.Enqueue(ctx, downloadqueue.Job{
+		Provider: youtubeDownloadProvider, SourceKey: strconv.FormatInt(id, 10), ItemID: videoID,
+		Title: video.Title, SourceTitle: downloadSourceTitle(source), Automatic: automatic, Payload: payload,
+		Attempt: min(attempts, maxYtDLPAttempts-1), MaxAttempts: maxYtDLPAttempts,
+	})
+	if errors.Is(err, downloadqueue.ErrFull) {
 		return DownloadJob{}, errDownloadQueueFull
 	}
-	q.nextID++
-	job := DownloadJob{
-		ID: q.nextID, SourceID: id, VideoID: videoID, Status: "queued", Automatic: automatic,
-		folderRevision: source.folderRevision, automaticRevision: source.automaticRevision, redownload: redownload,
+	if err != nil {
+		return DownloadJob{}, err
 	}
-	q.jobs[job.ID] = job
-	q.queued = append(q.queued, job.ID)
-	for id, previous := range q.jobs {
-		if id <= q.nextID-maxDownloadHistory && (previous.Status == "failed" || previous.Status == "succeeded") {
-			delete(q.jobs, id)
-		}
-	}
-	// Each queue slot contributes one signal. Workers take one FIFO job per signal.
-	q.wake <- struct{}{}
-	return job, nil
+	q.wakeWorkers()
+	return matchingYouTubeJob(record, id, automatic, redownload)
 }
 
 func (s *Service) checkAutomaticDownload(ctx context.Context, sourceID int64, videoID string) error {
@@ -260,72 +208,6 @@ func checkAutomaticDuplicate(ctx context.Context, db sourceReader, videoID strin
 		return errAutomaticSatisfied
 	}
 	return nil
-}
-
-func (q *downloadQueue) next() (DownloadJob, bool) {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	if len(q.queued) == 0 {
-		return DownloadJob{}, false
-	}
-	id := q.queued[0]
-	q.queued = q.queued[1:]
-	job := q.jobs[id]
-	job.Status, job.Phase = "running", "download"
-	q.jobs[id] = job
-	return job, true
-}
-
-func (q *downloadQueue) progress(id int64, phase string, value *float64) {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	job := q.jobs[id]
-	job.Phase = phase
-	if value != nil && (job.Progress == nil || *job.Progress < *value) {
-		job.Progress = value
-	}
-	q.jobs[id] = job
-}
-
-func (q *downloadQueue) finish(id int64, err error) {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	job := q.jobs[id]
-	job.Phase = ""
-	if job.Automatic && (errors.Is(err, errAutomaticSatisfied) || errors.Is(err, errAutomaticDisabled) || errors.Is(err, errLocalFolderChanged)) {
-		job.Status, job.Skipped = "succeeded", true
-	} else if err != nil {
-		job.Status, job.Error = "failed", compactError(err.Error())
-	} else {
-		done := float64(100)
-		job.Status, job.Progress = "succeeded", &done
-	}
-	q.jobs[id] = job
-}
-
-func (s *Service) runDownloads() {
-	q := s.downloads
-	for {
-		select {
-		case <-s.ctx.Done():
-			return
-		case <-q.wake:
-			if s.ctx.Err() != nil {
-				return
-			}
-			job, ok := q.next()
-			if !ok {
-				continue
-			}
-			ctx, cancel := context.WithTimeout(s.ctx, downloadTimeout)
-			err := s.executeDownload(ctx, job)
-			cancel()
-			q.finish(job.ID, err)
-			if job.Automatic {
-				s.finishAutomaticDownload(job, err)
-			}
-		}
-	}
 }
 
 func (s *Service) checkAutomaticRevision(source Source, job DownloadJob) error {
@@ -401,6 +283,7 @@ func downloadArgs(id string, settings DownloadSettings) []string {
 	if settings.EmbedMetadata {
 		args = append(args, "--embed-metadata", "--embed-chapters", "--no-embed-info-json")
 	}
+	args = append(args, "--write-thumbnail")
 	if settings.EmbedThumbnail {
 		args = append(args, "--embed-thumbnail")
 	}
@@ -560,7 +443,7 @@ func (s *Service) downloadVideo(ctx context.Context, job DownloadJob) error {
 		return errors.New("Could not resolve the temporary YouTube download folder.")
 	}
 	output := downloadOutput{progress: func(phase string, value *float64) {
-		s.downloads.progress(job.ID, phase, value)
+		s.queue.Progress(job.ID, phase, value)
 	}}
 	cmd := exec.CommandContext(ctx, s.downloads.binary, downloadArgs(video.ID, settings)...)
 	configureDownloadProcess(cmd)
@@ -571,13 +454,14 @@ func (s *Service) downloadVideo(ctx context.Context, job DownloadJob) error {
 		output.flush()
 		switch {
 		case errors.Is(ctx.Err(), context.DeadlineExceeded):
-			return errors.New("The YouTube download timed out.")
+			return &ytDLPDownloadError{message: "The YouTube download timed out.", retryable: true}
 		case ctx.Err() != nil:
 			return errors.New("The YouTube download was interrupted.")
 		case output.diagnostic != "":
-			return errors.New(strings.ReplaceAll(output.diagnostic, staging, "[temporary folder]"))
+			message := strings.ReplaceAll(output.diagnostic, staging, "[temporary folder]")
+			return &ytDLPDownloadError{message: message, retryable: ytDLPCanRetry(message)}
 		default:
-			return errors.New("yt-dlp could not download this video.")
+			return &ytDLPDownloadError{message: "yt-dlp could not download this video."}
 		}
 	}
 	output.flush()
@@ -613,7 +497,7 @@ func (s *Service) downloadVideo(ctx context.Context, job DownloadJob) error {
 		return err
 	}
 	defer season.Close()
-	s.downloads.progress(job.ID, "publish", nil)
+	s.queue.Progress(job.ID, "publish", nil)
 	pending, checksum, err := copyDownload(ctx, season, movie, destination)
 	if err != nil {
 		return err
@@ -628,8 +512,13 @@ func (s *Service) downloadVideo(ctx context.Context, job DownloadJob) error {
 	if namingDate == "" && !video.DateApproximate {
 		namingDate = downloadAirDate(strings.ReplaceAll(seasonDate, "-", ""))
 	}
+	thumbnail, err := loadEpisodeThumbnail(ctx, staging)
+	if err != nil {
+		slog.Warn("Could not prepare YouTube episode thumbnail", "video", video.ID, "error", err)
+	}
 	return s.publishDownload(ctx, job, source, folder, season, seasonName, stagedDownload{
 		video: video, pending: pending, extension: ext, namingDate: namingDate, exactDate: exactDate, checksum: checksum,
+		thumbnail: thumbnail,
 	})
 }
 
@@ -831,6 +720,7 @@ type stagedDownload struct {
 	namingDate string
 	exactDate  string
 	checksum   uint32
+	thumbnail  []byte
 }
 
 func (s *Service) publishDownload(ctx context.Context, job DownloadJob, source Source, folder, season *os.Root, seasonName string, staged stagedDownload) error {
@@ -855,10 +745,12 @@ func (s *Service) publishDownload(ctx context.Context, job DownloadJob, source S
 	if err != nil {
 		return err
 	}
+	if err := ctx.Err(); err != nil && !recovered {
+		return err
+	}
+	// Make local metadata visible before the video can trigger a Plex scan.
+	publishEpisodeAssets(season, file, staged.thumbnail)
 	if !recovered {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
 		if err := season.Link(staged.pending, path.Base(file.Path)); err != nil {
 			if errors.Is(err, fs.ErrExist) {
 				return errVideoOnDisk
@@ -866,7 +758,6 @@ func (s *Service) publishDownload(ctx context.Context, job DownloadJob, source S
 			return downloadWriteError("publish the video", path.Join(source.LocalFolder, seasonName), err)
 		}
 	}
-
 	// The path-to-ID intent was committed before linking the file, so a later
 	// folder scan can recover the inventory and archive if this write fails.
 	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -911,6 +802,7 @@ func (s *Service) preparePublication(ctx context.Context, source Source, season 
 	}, checksum: staged.checksum}
 	file.identity, _ = mediaanalysis.Identity(info)
 	file.seasonYear, _ = strconv.Atoi(strings.TrimPrefix(seasonName, "Season."))
+	file.episodeIndex = index
 	if existing, err := season.Lstat(final); err == nil {
 		known, err := scanPublishedVideo(tx.QueryRowContext(ctx, `SELECT `+publishedVideoColumns+` FROM source_download_paths
 			WHERE source_id=? AND path=?`, source.ID, file.Path))
@@ -930,6 +822,7 @@ func (s *Service) preparePublication(ctx context.Context, source Source, season 
 		if !valid {
 			return publishedVideo{}, false, errVideoOnDisk
 		}
+		known.episodeIndex = index
 		return known, true, nil
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return publishedVideo{}, false, errLocalFolderChanged

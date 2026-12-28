@@ -115,14 +115,15 @@ func TestV1UpgradePreservesSourcesArchiveAndSnapshots(t *testing.T) {
 	}
 	defer service.Close()
 	var version int
-	if err := service.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 8 {
+	if err := service.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 9 {
 		t.Fatalf("unexpected database version %d: %v", version, err)
 	}
 	handler := service.Handler()
 	thumbnail := "https://i.ytimg.com/vi/AbCdEfGhIj0/mqdefault.jpg"
 	sources := request[struct{ Sources []Source }](t, handler, http.MethodGet, "/sources", nil, http.StatusOK).Sources
 	if len(sources) != 1 || !sources[0].Paused || sources[0].Label != "My list" || sources[0].Title != "" ||
-		sources[0].ThumbnailURL != thumbnail || sources[0].LastSuccessfulAt == nil || sources[0].VideoCount != 1 {
+		sources[0].ThumbnailURL != thumbnail || sources[0].LastSuccessfulAt == nil || sources[0].VideoCount != 1 ||
+		sources[0].SyncMode != syncPlaylists || len(sources[0].PlaylistURLs) != 1 || sources[0].PlaylistURLs[0] != sources[0].URL {
 		t.Fatalf("source metadata changed during migration: %+v", sources)
 	}
 	videos := request[struct{ Videos []Video }](t, handler, http.MethodGet, "/sources/1/videos", nil, http.StatusOK).Videos

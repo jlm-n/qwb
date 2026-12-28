@@ -11,23 +11,32 @@ import (
 const defaultLimit = 3
 const maxLimit = 100
 const maxSources = 1000
+const maxSourcePlaylists = 10
+
+const syncAll = "all"
+const syncPlaylists = "playlists"
 
 var (
-	errInvalidSource = errors.New("Enter an HTTPS YouTube channel or playlist URL.")
-	errUnsupported   = errors.New("This source is outside the YouTube import.")
-	errInvalidLimit  = errors.New("The source limit must be between 1 and 100.")
-	errInvalidLabel  = errors.New("The source label must be at most 200 bytes.")
-	errInterval      = errors.New("The source interval must be between 0 and 31536000 seconds.")
-	channelAlias     = regexp.MustCompile("^[\\pL\\pM\\pN._-]{1,120}$")
-	channelID        = regexp.MustCompile("^[A-Za-z0-9_-]{3,100}$")
-	playlistID       = regexp.MustCompile("^[A-Za-z0-9_-]{2,100}$")
-	videoID          = regexp.MustCompile("^[A-Za-z0-9_-]{11}$")
+	errInvalidSource            = errors.New("Enter an HTTPS YouTube channel or playlist URL.")
+	errUnsupported              = errors.New("This source is outside the YouTube import.")
+	errInvalidLimit             = errors.New("The source limit must be between 1 and 100.")
+	errInvalidLabel             = errors.New("The source label must be at most 200 bytes.")
+	errInterval                 = errors.New("The source interval must be between 0 and 31536000 seconds.")
+	errSyncMode                 = errors.New("Choose all channel videos or selected playlists.")
+	errSyncPlaylists            = errors.New("Select between 1 and 10 valid HTTPS YouTube playlist URLs.")
+	errLegacyPlaylistConversion = errors.New("Keep the existing playlist selected when linking it to a channel.")
+	channelAlias                = regexp.MustCompile("^[\\pL\\pM\\pN._-]{1,120}$")
+	channelID                   = regexp.MustCompile("^[A-Za-z0-9_-]{3,100}$")
+	playlistID                  = regexp.MustCompile("^[A-Za-z0-9_-]{2,100}$")
+	videoID                     = regexp.MustCompile("^[A-Za-z0-9_-]{11}$")
 )
 
 type Source struct {
 	ID                   int64      `json:"id"`
 	URL                  string     `json:"url"`
 	Kind                 string     `json:"kind"`
+	SyncMode             string     `json:"syncMode"`
+	PlaylistURLs         []string   `json:"playlistUrls"`
 	Label                string     `json:"label"`
 	Title                string     `json:"title,omitempty"`
 	ThumbnailURL         string     `json:"thumbnailUrl,omitempty"`
@@ -72,11 +81,13 @@ func (source *Source) setAutomaticDates() {
 }
 
 type sourceInput struct {
-	URL             *string `json:"url"`
-	Label           *string `json:"label"`
-	Paused          *bool   `json:"paused"`
-	Limit           *int    `json:"limit"`
-	IntervalSeconds *int    `json:"intervalSeconds"`
+	URL             *string   `json:"url"`
+	Label           *string   `json:"label"`
+	Paused          *bool     `json:"paused"`
+	Limit           *int      `json:"limit"`
+	IntervalSeconds *int      `json:"intervalSeconds"`
+	SyncMode        *string   `json:"syncMode"`
+	PlaylistURLs    *[]string `json:"playlistUrls"`
 }
 
 type Video struct {
@@ -122,7 +133,11 @@ func normalizeSource(raw string) (canonical, kind string, err error) {
 		return result.String(), "playlist", nil
 	}
 
-	parts := strings.Split(strings.TrimSuffix(path, "/videos"), "/")
+	channelPath, hasVideosTab := strings.CutSuffix(path, "/videos")
+	if !hasVideosTab {
+		channelPath = strings.TrimSuffix(channelPath, "/playlists")
+	}
+	parts := strings.Split(channelPath, "/")
 	switch {
 	case len(parts) == 1 && strings.HasPrefix(parts[0], "@"):
 		if !validAlias(parts[0][1:]) {
@@ -153,7 +168,7 @@ func validAlias(value string) bool {
 
 func validLegacyPath(value string) bool {
 	switch strings.ToLower(value) {
-	case "account", "channel", "c", "user", "playlist", "watch", "shorts", "live", "feed", "results", "redirect", "embed", "oembed", "attribution_link":
+	case "account", "channel", "c", "user", "playlist", "playlists", "watch", "shorts", "live", "feed", "results", "redirect", "embed", "oembed", "attribution_link":
 		return false
 	default:
 		return true
@@ -161,6 +176,7 @@ func validLegacyPath(value string) bool {
 }
 
 func updatedSource(source Source, input sourceInput) (Source, error) {
+	oldURL := source.URL
 	if input.URL != nil {
 		var err error
 		source.URL, source.Kind, err = normalizeSource(*input.URL)
@@ -170,6 +186,12 @@ func updatedSource(source Source, input sourceInput) (Source, error) {
 	}
 	if source.URL == "" {
 		return source, errInvalidSource
+	}
+	if oldURL != source.URL || source.SyncMode == "" {
+		source.setDefaultSyncMode()
+	}
+	if err := source.updateSyncMode(input); err != nil {
+		return source, err
 	}
 	if input.Label != nil {
 		source.Label = strings.TrimSpace(*input.Label)
@@ -193,6 +215,52 @@ func updatedSource(source Source, input sourceInput) (Source, error) {
 		}
 	}
 	return source, nil
+}
+
+func (source *Source) setDefaultSyncMode() {
+	source.SyncMode, source.PlaylistURLs = syncAll, []string{}
+	if source.Kind == "playlist" {
+		source.SyncMode, source.PlaylistURLs = syncPlaylists, []string{source.URL}
+	}
+}
+
+func (source *Source) updateSyncMode(input sourceInput) error {
+	if input.SyncMode != nil {
+		source.SyncMode = *input.SyncMode
+	}
+	switch source.SyncMode {
+	case syncAll:
+		if source.Kind != "channel" || (input.PlaylistURLs != nil && len(*input.PlaylistURLs) != 0) {
+			return errSyncMode
+		}
+		source.PlaylistURLs = []string{}
+	case syncPlaylists:
+		urls := source.PlaylistURLs
+		if input.PlaylistURLs != nil {
+			urls = *input.PlaylistURLs
+		}
+		if len(urls) < 1 || len(urls) > maxSourcePlaylists {
+			return errSyncPlaylists
+		}
+		selected, seen := make([]string, 0, len(urls)), make(map[string]bool, len(urls))
+		for _, raw := range urls {
+			canonical, kind, err := normalizeSource(raw)
+			if err != nil || kind != "playlist" {
+				return errSyncPlaylists
+			}
+			if !seen[canonical] {
+				seen[canonical] = true
+				selected = append(selected, canonical)
+			}
+		}
+		if source.Kind == "playlist" && (len(selected) != 1 || selected[0] != source.URL) {
+			return errSyncMode
+		}
+		source.PlaylistURLs = selected
+	default:
+		return errSyncMode
+	}
+	return nil
 }
 
 func watchURL(id string) string {

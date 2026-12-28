@@ -107,12 +107,10 @@ function tableLayout(fillViewport: boolean, paginate: boolean, viewportHeight: n
 	}
 }
 
-function compactTableClasses(slots: ReturnType<typeof tableLayout>['slots'], selectable: boolean) {
-	const checkbox = 'max-lg:relative max-lg:[&>td:first-child]:absolute max-lg:[&>td:first-child]:start-2 max-lg:[&>td:first-child]:top-2'
+function compactTableClasses(slots: ReturnType<typeof tableLayout>['slots']) {
 	return {
 		...slots,
 		...compactTableSlots,
-		tr: selectable ? `${compactTableSlots.tr} ${checkbox} max-lg:[&>[role=rowheader]]:ps-8` : compactTableSlots.tr,
 		td: `${slots.td} ${compactTableSlots.td}`,
 		wrapper: `${slots.wrapper} max-lg:border-0 max-lg:bg-transparent max-lg:p-0`,
 	}
@@ -322,39 +320,6 @@ function CompactTableSort<Row>({
 	)
 }
 
-type RowSelection<Row> = {
-	keys: ReadonlySet<Key> & { anchorKey?: Key | null; currentKey?: Key | null }
-	onChange: (selection: Selection, pageKeys: Key[]) => void
-	isSelectable: (row: Row) => boolean
-}
-
-function tableSelection<Row>(selection: RowSelection<Row> | undefined, items: Row[], rowKey: (row: Row) => Key) {
-	if (!selection) {
-		return undefined
-	}
-	const pageKeys: Key[] = []
-	const disabledKeys: Key[] = []
-	const { keys: selectedKeys } = selection
-	for (const item of items) {
-		const keys = selection.isSelectable(item) ? pageKeys : disabledKeys
-		keys.push(rowKey(item))
-	}
-	const pageSelection = pageKeys.filter((key) => selectedKeys.has(key))
-	const { anchorKey, currentKey } = selectedKeys
-	const rangeOutsidePage = [anchorKey, currentKey].some((key) => key != null && !pageKeys.includes(key))
-	return {
-		selectionMode: 'multiple' as const,
-		selectionBehavior: 'replace' as const,
-		allowDuplicateSelectionEvents: true,
-		showSelectionCheckboxes: true,
-		disabledBehavior: 'selection' as const,
-		// React Stately stores the range anchor on its selection object.
-		selectedKeys: pageSelection.length === selectedKeys.size && !rangeOutsidePage ? selectedKeys : pageSelection,
-		disabledKeys,
-		onSelectionChange: (keys: Selection) => selection.onChange(keys, pageKeys),
-	}
-}
-
 type MediaTableProps<Row> = {
 	label: string
 	columns: MediaColumn<Row>[]
@@ -373,7 +338,6 @@ type MediaTableProps<Row> = {
 	emptyContent: ReactNode
 	controls?: ReactNode | ((filterRowsBySearch: (rows: Row[]) => Row[]) => ReactNode)
 	summary?: ReactNode
-	rowSelection?: RowSelection<Row>
 	onRowContextMenu?: (row: Row, event: MouseEvent<HTMLElement>) => void
 } & (
 	| {
@@ -438,7 +402,6 @@ function NativeMediaTable<Row>({
 	classNames,
 	sortDescriptor,
 	onSortChange,
-	selection,
 }: Pick<
 	MediaTableProps<Row>,
 	| 'label'
@@ -457,7 +420,6 @@ function NativeMediaTable<Row>({
 	classNames: TableProps['classNames']
 	sortDescriptor: SortDescriptor | undefined
 	onSortChange: (sort: SortDescriptor) => void
-	selection: ReturnType<typeof tableSelection<Row>>
 }) {
 	return (
 		<Table
@@ -469,7 +431,6 @@ function NativeMediaTable<Row>({
 			classNames={classNames}
 			sortDescriptor={sortDescriptor}
 			onSortChange={onSortChange}
-			{...selection}
 		>
 			<TableHeader>
 				{columns.map((column) => (
@@ -543,7 +504,6 @@ export function MediaTable<Row>({
 	emptyContent,
 	controls,
 	summary,
-	rowSelection,
 	onRowContextMenu,
 }: MediaTableProps<Row>) {
 	const [search, setSearch] = useLibraryTablePreference(tableId, 'search', '', isSearch)
@@ -572,10 +532,9 @@ export function MediaTable<Row>({
 	)
 	const layout = tableLayout(fillViewport, paginate, viewportHeight)
 	const virtualized = !renderRowDetails && pagination.rowsPerPage === 'all' && items.length > virtualRowThreshold
-	const tableClasses = compactCards ? compactTableClasses(layout.slots, Boolean(rowSelection)) : layout.slots
+	const tableClasses = compactCards ? compactTableClasses(layout.slots) : layout.slots
 	const { virtualScrollRef, resetScroll } = useTableScroll(scrollRef, pageResetKey)
 	const sortDescriptor = remote?.sort ?? sort
-	const selectionProps = tableSelection(rowSelection, items, rowKey)
 	const saveSort =
 		remote?.onSortChange ??
 		((descriptor: SortDescriptor) => {
@@ -637,7 +596,6 @@ export function MediaTable<Row>({
 					compactOnMobile={compactCards}
 					sort={sortDescriptor}
 					onSort={changeSort}
-					selection={selectionProps}
 					scrollRef={virtualScrollRef}
 					onRowContextMenu={onRowContextMenu}
 				/>
@@ -658,7 +616,6 @@ export function MediaTable<Row>({
 					classNames={tableClasses}
 					sortDescriptor={sortDescriptor}
 					onSortChange={changeSort}
-					selection={selectionProps}
 				/>
 			)}
 			{paginate && (

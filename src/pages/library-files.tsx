@@ -4,12 +4,12 @@ import { FolderDeleteDialog, folderLocation } from '@/components/library/FolderD
 import { LibraryTablePage, useLibraryRefreshes } from '@/components/library/LibraryLayout'
 import { MediaInfoButton } from '@/components/library/MediaInfoButton'
 import { type MediaColumn, MediaTable } from '@/components/library/MediaTable'
-import { ScopedMediaInfoProgress, useScopedMediaInfoRefresh } from '@/components/library/ScopedMediaInfoRefresh'
 import { TableDisclosureButton } from '@/components/library/TableDisclosureButton'
 import { TrackerSearchDialog } from '@/components/library/TrackerSearchButton'
 import {
 	FileAssociation,
-	FileAssociationStatus,
+	FileTorrentLinksDrawer,
+	FolderAssociation,
 	FolderChildControls,
 	FolderFileName,
 	folderTreeIndent,
@@ -20,31 +20,15 @@ import { useLibraryTablePreference } from '@/hooks/useLibraryTablePreference'
 import { useTablePageSize } from '@/hooks/useTablePageSize'
 import { libraryScanCounts, libraryScanDetail, libraryScanPhaseLabels } from '@/lib/libraryRefresh'
 import type { TrackerTargetRef } from '@/types/library-acquisition'
-import type { LibraryFolderRef } from '@/types/library-folder-actions'
 import type {
-	LibraryAssociation,
+	LibraryFile,
 	LibraryFileSort,
 	LibraryFolder,
 	LibraryFolderFilters,
 	LibraryFolderPage,
 	LibraryStatus,
 } from '@/types/library-inventory'
-import type { MediaInfoFilesScope } from '@/types/media-info'
-import {
-	Accordion,
-	AccordionItem,
-	Button,
-	Dropdown,
-	DropdownItem,
-	DropdownMenu,
-	DropdownTrigger,
-	Progress,
-	Select,
-	SelectItem,
-	type Selection,
-	type SortDescriptor,
-} from '@heroui/react'
-import { IconChevronDown, IconFileInfo, IconTrash, IconX } from '@tabler/icons-react'
+import { Accordion, AccordionItem, Button, Progress, Select, SelectItem, type SortDescriptor } from '@heroui/react'
 import prettyBytes from 'pretty-bytes'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useDebounce } from 'use-debounce'
@@ -52,7 +36,6 @@ import { useDebounce } from 'use-debounce'
 const FILES_TABLE_ID = 'files'
 const MAX_SEARCH_LENGTH = 200
 const noFolders: LibraryFolder[] = []
-const noSelectedRows: ReadonlySet<string | number> = new Set()
 const FILTERS: Record<LibraryFolderFilters['association'], string> = {
 	all: 'Any association',
 	linked: 'Linked',
@@ -67,7 +50,6 @@ const FILE_TYPES: Record<LibraryFolderFilters['type'], string> = {
 	subtitle: 'Subtitles',
 	other: 'Other',
 }
-const ASSOCIATION_STATUSES: LibraryAssociation[] = ['linked', 'unassociated', 'unknown']
 const FILE_SORT_COLUMNS: readonly LibraryFileSort[] = ['path', 'size', 'modified', 'association']
 const INITIAL_SORT: SortDescriptor = { column: 'path', direction: 'ascending' }
 const modifiedAtFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
@@ -101,6 +83,7 @@ interface FolderSnapshot {
 type InventoryRequest = Omit<FolderSnapshot, 'result'>
 type InventoryAction = 'delete' | 'search'
 type InventoryTarget = Extract<TrackerTargetRef, { kind: 'folder' | 'file' }>
+type PendingInventoryAction = { action: InventoryAction; target: InventoryTarget } | { action: 'links'; file: LibraryFile }
 
 function FolderName({
 	row: { folder, depth, expanded },
@@ -122,23 +105,6 @@ function FolderName({
 	)
 }
 
-function FolderAssociation({ folder, evidenceStale }: { folder: LibraryFolder; evidenceStale?: boolean }) {
-	return (
-		<div className="space-y-1 whitespace-nowrap">
-			<FileAssociationStatus association={folder.association} stale={folder.stale || evidenceStale} />
-			{folder.association === 'mixed' && (
-				<ul aria-label="Association breakdown" className="flex items-center gap-x-2 text-tiny text-default-600">
-					{ASSOCIATION_STATUSES.map((status) => (
-						<li key={status} className="whitespace-nowrap">
-							{folder.counts[status].toLocaleString()} {status}
-						</li>
-					))}
-				</ul>
-			)}
-		</div>
-	)
-}
-
 function InventoryActions({
 	target,
 	onAction,
@@ -151,7 +117,7 @@ function InventoryActions({
 				variant="flat"
 				className="min-w-fit shrink-0 px-2"
 				aria-label={`Search trackers for ${location}`}
-				onPress={() => onAction('search', target)}
+				onPress={() => onAction('search', { ...target, normalizeLocation: true })}
 			>
 				Search for torrent
 			</Button>
@@ -185,12 +151,9 @@ function isTopFolder(row: FolderTreeRow) {
 	return row.kind === 'folder' && row.depth === 0
 }
 
-function canSelectInventoryRow(row: FolderTreeRow) {
-	return row.kind !== 'children'
-}
-
 function inventoryColumns(
 	onAction: (action: InventoryAction, target: InventoryTarget) => void,
+	onViewTorrents: (file: LibraryFile) => void,
 	toggle: ReturnType<typeof useLibraryFolderTree>['toggle'],
 	loadChildren: ReturnType<typeof useLibraryFolderTree>['loadChildren'],
 	torrentEvidenceStale?: boolean
@@ -254,14 +217,14 @@ function inventoryColumns(
 		},
 		{
 			key: 'association',
-			label: 'Torrent association',
-			virtualWidth: 224,
+			label: 'Links',
+			virtualWidth: 96,
 			sortable: true,
 			cell: (row) => {
 				if (row.kind === 'folder') {
 					return <FolderAssociation folder={row.folder} evidenceStale={torrentEvidenceStale} />
 				}
-				return row.kind === 'file' && <FileAssociation file={row.file} />
+				return row.kind === 'file' && <FileAssociation file={row.file} onViewTorrents={onViewTorrents} />
 			},
 		},
 		{
@@ -501,89 +464,36 @@ function FileInventoryFilters({
 	)
 }
 
-function FileInventorySummary({ total, selected, onClear }: { total?: number; selected: number; onClear: () => void }) {
-	return (
-		<>
-			{total !== undefined && (
-				<span className="whitespace-nowrap">
-					{total.toLocaleString()} {total === 1 ? 'folder' : 'folders'}
-				</span>
-			)}
-			<div className={selected === 0 ? 'sr-only' : 'inline-flex items-center gap-1 whitespace-nowrap'}>
-				<output>{selected.toLocaleString()} selected</output>
-				{selected > 0 && (
-					<Button isIconOnly={true} size="sm" variant="light" aria-label="Clear selection" onPress={onClear}>
-						<IconX size={14} aria-hidden={true} />
-					</Button>
-				)}
-			</div>
-		</>
-	)
-}
-
-function FileBatchActions({
-	rows,
-	selectedRows,
-	mediaInfoRunning,
+function InventoryActionDialog({
+	pending,
+	evidenceStale,
+	onClose,
 	onDeleted,
-	onMediaInfoChanged,
 }: {
-	rows: FolderTreeRow[]
-	selectedRows: ReadonlySet<string | number>
-	mediaInfoRunning: boolean
+	pending?: PendingInventoryAction
+	evidenceStale?: boolean
+	onClose: () => void
 	onDeleted: (count: number) => void
-	onMediaInfoChanged: () => void
 }) {
-	const [batchDelete, setBatchDelete] = useState<LibraryFolderRef[]>()
-	const mediaInfo = useScopedMediaInfoRefresh<MediaInfoFilesScope>(onMediaInfoChanged)
-
-	function runBatch(action: string) {
-		const targets = rows.flatMap<LibraryFolderRef>((row) => {
-			const entry = inventoryEntry(row)
-			return entry && selectedRows.has(folderTreeRowKey(row))
-				? [{ root: entry.root, path: entry.path, kind: row.kind === 'file' ? 'file' : undefined }]
-				: []
-		})
-		if (targets.length === 0) {
-			return
+	switch (pending?.action) {
+		case 'links':
+			return <FileTorrentLinksDrawer file={pending.file} evidenceStale={evidenceStale} onClose={onClose} />
+		case 'delete':
+			return <FolderDeleteDialog target={pending.target} onClose={onClose} onDeleted={onDeleted} />
+		case 'search': {
+			const { target } = pending
+			return (
+				<TrackerSearchDialog
+					target={target}
+					label={folderLocation(target)}
+					initialQuery={target.kind === 'file' ? target.path.slice(target.path.lastIndexOf('/') + 1) : undefined}
+					onClose={onClose}
+				/>
+			)
 		}
-		if (action === 'delete') {
-			setBatchDelete(targets)
-		} else if (action === 'mediainfo') {
-			mediaInfo.start({ targets }, 'Selected files and folders')
-		}
+		default:
+			return null
 	}
-
-	return (
-		<div className="flex w-full flex-wrap items-center gap-2">
-			<Dropdown placement="bottom-start">
-				<DropdownTrigger>
-					<Button
-						size="sm"
-						variant="flat"
-						isDisabled={selectedRows.size === 0}
-						endContent={<IconChevronDown aria-hidden={true} size={16} />}
-					>
-						Batch actions
-					</Button>
-				</DropdownTrigger>
-				<DropdownMenu
-					aria-label="Batch actions"
-					disabledKeys={mediaInfo.pending || mediaInfoRunning ? ['mediainfo'] : []}
-					onAction={(action) => runBatch(String(action))}
-				>
-					<DropdownItem key="mediainfo" startContent={<IconFileInfo aria-hidden={true} size={16} />}>
-						Scan MediaInfo
-					</DropdownItem>
-					<DropdownItem key="delete" color="danger" startContent={<IconTrash aria-hidden={true} size={16} />}>
-						Delete
-					</DropdownItem>
-				</DropdownMenu>
-			</Dropdown>
-			<ScopedMediaInfoProgress job={mediaInfo.job} />
-			{batchDelete && <FolderDeleteDialog targets={batchDelete} onClose={() => setBatchDelete(undefined)} onDeleted={onDeleted} />}
-		</div>
-	)
 }
 
 export function LibraryFilesPage() {
@@ -603,14 +513,10 @@ export function LibraryFilesPage() {
 	const [q] = useDebounce(query, 250)
 	const [sort, setSort] = useLibraryTablePreference(FILES_TABLE_ID, 'sort', INITIAL_SORT, isFileSort)
 	const [pageSelection, setPageSelection] = useState<InventoryRequest>()
-	const [selection, setSelection] = useState<{ action: InventoryAction; target: InventoryTarget }>()
-	const [rowSelection, setRowSelection] = useState<{ keys: Exclude<Selection, 'all'>; pageSize: number }>()
+	const [pendingAction, setPendingAction] = useState<PendingInventoryAction>()
 	const [deletedCount, setDeletedCount] = useState(0)
 	const [localRevision, setLocalRevision] = useState(0)
-	const { rowsPerPage, pageSize: measuredPageSize, tableRef, setRowsPerPage } = useTablePageSize(FILES_TABLE_ID, false, true)
-	const selectedRows = rowSelection?.keys ?? noSelectedRows
-	// Keep the current server page while the toolbar or selection summary resizes the table.
-	const pageSize = rowsPerPage === 'auto' ? (rowSelection?.pageSize ?? measuredPageSize) : measuredPageSize
+	const { rowsPerPage, pageSize, tableRef, setRowsPerPage } = useTablePageSize(FILES_TABLE_ID, false, true)
 	const filters = useMemo<LibraryFolderFilters>(
 		() => ({
 			association,
@@ -627,37 +533,22 @@ export function LibraryFilesPage() {
 	const { status, revision } = useLibraryRefreshes()
 	const { result, total, error } = useInventory(filters, page, pageSize, setPage, revision, localRevision)
 	const { rows, toggle, loadChildren } = useLibraryFolderTree(result?.folders ?? noFolders, revision, localRevision)
-	const visibleKeys = useMemo(() => new Set<string | number>(rows.filter(canSelectInventoryRow).map(folderTreeRowKey)), [rows])
-	useEffect(() => {
-		setRowSelection((current) => {
-			if (!current) {
-				return current
-			}
-			const visibleSelection = [...current.keys].filter((key) => visibleKeys.has(key))
-			if (visibleSelection.length === 0) {
-				return undefined
-			}
-			return visibleSelection.length === current.keys.size ? current : { ...current, keys: new Set(visibleSelection) }
-		})
-	}, [visibleKeys])
-
-	function changeRowSelection(selection: Selection) {
-		const keys = selection === 'all' ? new Set(visibleKeys) : selection
-		setRowSelection(keys.size > 0 ? { keys, pageSize } : undefined)
-	}
-
-	function refreshInventoryView() {
-		setLocalRevision((current) => current + 1)
-	}
 
 	function onDeleted(count: number) {
 		setDeletedCount(count)
-		refreshInventoryView()
+		setLocalRevision((current) => current + 1)
 	}
 
 	const torrentEvidenceStale = status?.refreshes?.torrents.stale
 	const columns = useMemo(
-		() => inventoryColumns((action, target) => setSelection({ action, target }), toggle, loadChildren, torrentEvidenceStale),
+		() =>
+			inventoryColumns(
+				(action, target) => setPendingAction({ action, target }),
+				(file) => setPendingAction({ action: 'links', file }),
+				toggle,
+				loadChildren,
+				torrentEvidenceStale
+			),
 		[toggle, loadChildren, torrentEvidenceStale]
 	)
 	const scanning = status?.scanning === true
@@ -681,32 +572,28 @@ export function LibraryFilesPage() {
 				columns={columns}
 				rows={rows}
 				rowKey={folderTreeRowKey}
-				rowSelection={{ keys: selectedRows, onChange: changeRowSelection, isSelectable: canSelectInventoryRow }}
 				measureRow={isTopFolder}
 				loading={!(result || error)}
 				emptyContent={emptyMessage}
 				controls={
-					<>
-						<FileInventoryFilters
-							query={query}
-							root={root}
-							type={type}
-							association={association}
-							onQueryChange={setQuery}
-							onRootChange={setRoot}
-							onTypeChange={setType}
-							onAssociationChange={setAssociation}
-						/>
-						<FileBatchActions
-							rows={rows}
-							selectedRows={selectedRows}
-							mediaInfoRunning={status?.mediainfo?.running === true}
-							onDeleted={onDeleted}
-							onMediaInfoChanged={refreshInventoryView}
-						/>
-					</>
+					<FileInventoryFilters
+						query={query}
+						root={root}
+						type={type}
+						association={association}
+						onQueryChange={setQuery}
+						onRootChange={setRoot}
+						onTypeChange={setType}
+						onAssociationChange={setAssociation}
+					/>
 				}
-				summary={<FileInventorySummary total={total} selected={selectedRows.size} onClear={() => setRowSelection(undefined)} />}
+				summary={
+					total !== undefined && (
+						<span className="whitespace-nowrap">
+							{total.toLocaleString()} {total === 1 ? 'folder' : 'folders'}
+						</span>
+					)
+				}
 				remote={{
 					sort,
 					onSortChange: setSort,
@@ -715,23 +602,18 @@ export function LibraryFilesPage() {
 					onPageChange: setPage,
 					rowsPerPage,
 					onRowsPerPageChange: (selection) => {
-						setRowSelection(undefined)
 						setRowsPerPage(selection)
 						setPage(1)
 					},
 					tableRef,
 				}}
 			/>
-			{selection?.action === 'delete' && (
-				<FolderDeleteDialog target={selection.target} onClose={() => setSelection(undefined)} onDeleted={onDeleted} />
-			)}
-			{selection?.action === 'search' && (
-				<TrackerSearchDialog
-					target={selection.target}
-					label={folderLocation(selection.target)}
-					onClose={() => setSelection(undefined)}
-				/>
-			)}
+			<InventoryActionDialog
+				pending={pendingAction}
+				evidenceStale={torrentEvidenceStale}
+				onClose={() => setPendingAction(undefined)}
+				onDeleted={onDeleted}
+			/>
 		</LibraryTablePage>
 	)
 }

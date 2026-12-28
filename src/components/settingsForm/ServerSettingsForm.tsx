@@ -39,7 +39,16 @@ export const ServerSettingsForm = memo(({ formRef }: { formRef: RefObject<HTMLFo
 
 	return (
 		<Form ref={formRef} validationBehavior="native" className="block">
-			<Tabs destroyInactiveTabPanel={false} classNames={{ base: 'w-full', panel: 'flex flex-col gap-3' }}>
+			<Tabs
+				aria-label="qBittorrent settings sections"
+				destroyInactiveTabPanel={false}
+				classNames={{
+					base: 'w-full min-w-0',
+					tabList: 'w-full flex-wrap',
+					tab: 'w-auto shrink-0',
+					panel: 'min-w-0 flex flex-col gap-3',
+				}}
+			>
 				<Tab title="Behavior">
 					<BehaviorSettingsSection {...serverPreferencesState} />
 				</Tab>

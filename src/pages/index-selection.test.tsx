@@ -14,6 +14,7 @@ const seventhTorrentRow = /Torrent 07/
 const twelfthTorrentRow = /Torrent 12/
 const eightHundredthTorrentRow = /Torrent 800/
 const fixtureReleaseRow = /Fixture Release/
+const longReleaseSuffix = 'The complete synthetic release name with separated words and a final marker.mkv'
 
 afterEach(() => {
 	cleanup()
@@ -36,6 +37,11 @@ function renderedRowHeight(row: HTMLElement) {
 	if (row.classList.contains('h-[var(--torrent-row-height)]')) {
 		return row.closest<HTMLElement>('[role="grid"]')?.style.getPropertyValue('--torrent-row-height')
 	}
+}
+
+function fullSingleLineName(row: HTMLElement, name: string) {
+	const label = within(row).getByTitle(name)
+	return label.classList.contains('whitespace-nowrap') && !label.closest('.truncate, .text-ellipsis') ? label.textContent : null
 }
 
 it('extends and shrinks Shift selection in displayed order across filtered and expanded torrent rows', async () => {
@@ -212,6 +218,7 @@ it.each([
 })
 
 it('applies the saved copy grouping from App Settings and shows transfer speeds in the footer', async () => {
+	const releaseName = `Fixture Release ${longReleaseSuffix}`
 	localStorage.setItem('autoRefresh', 'false')
 	localStorage.setItem('groupTorrentCopies', 'true')
 	localStorage.setItem('qwbVisibleColumns', JSON.stringify(['name']))
@@ -221,7 +228,7 @@ it('applies the saved copy grouping from App Settings and shows transfer speeds 
 				? Response.json({
 						rid: 1,
 						full_update: true,
-						torrents: { original: torrent('Fixture Release', 2), copy: torrent('Fixture Release', 1) },
+						torrents: { original: torrent(releaseName, 2), copy: torrent(releaseName, 1) },
 						server_state: { dl_info_speed: 4_000, dl_info_data: 20_000, up_info_speed: 3_000, up_info_data: 10_000 },
 					})
 				: new Response(null, { status: 404 })
@@ -239,8 +246,11 @@ it('applies the saved copy grouping from App Settings and shows transfer speeds 
 		</MemoryRouter>
 	)
 	const table = within(screen.getByRole('grid', { name: 'Torrent list' }))
-	await table.findByRole('button', { name: 'Show copies of Fixture Release' })
-	expect(renderedRowHeight(table.getByRole('row', { name: fixtureReleaseRow }))).toBe('40px')
+	const groupToggle = await table.findByRole('button', { name: `Show copies of ${releaseName}` })
+	expect(groupToggle.textContent).toBe('2 copies')
+	const groupRow = table.getByRole('row', { name: fixtureReleaseRow })
+	expect(fullSingleLineName(groupRow, releaseName)).toBe(releaseName)
+	expect(renderedRowHeight(groupRow)).toBe('40px')
 	const footer = screen.getByText('4 kB/s (20 kB)').closest('[data-table-pagination]') as HTMLElement
 	expect(within(footer).getByText('3 kB/s (10 kB)')).toBeTruthy()
 	expect(screen.queryByRole('switch', { name: 'Group copies' })).toBeNull()
@@ -254,6 +264,9 @@ it('applies the saved copy grouping from App Settings and shows transfer speeds 
 		const rows = table.getAllByRole('row', { name: fixtureReleaseRow })
 		expect(rows).toHaveLength(2)
 		expect(rows.map(renderedRowHeight)).toEqual(['36px', '36px'])
+		for (const row of rows) {
+			expect(fullSingleLineName(row, releaseName)).toBe(releaseName)
+		}
 	})
 })
 
@@ -427,6 +440,7 @@ it('shows, filters, sorts and selects across all torrents, and remembers All unt
 })
 
 it('virtualizes a large All torrent list and supports keyboard ranges through unmounted rows', async () => {
+	const releaseName = `Torrent 800 ${longReleaseSuffix}`
 	const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800)
 	const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(360)
 	const bounds = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
@@ -446,7 +460,8 @@ it('virtualizes a large All torrent list and supports keyboard ranges through un
 			return new Response(null, { status: 404 })
 		}
 		const snapshot = await pagedSnapshot(800).json()
-		snapshot.torrents.copy = torrent('Torrent 800', 0)
+		snapshot.torrents['800'.padStart(40, 'a')] = torrent(releaseName, 800)
+		snapshot.torrents.copy = torrent(releaseName, 0)
 		return Response.json(snapshot)
 	})
 	vi.stubGlobal('fetch', fetchMaindata)
@@ -455,14 +470,17 @@ it('virtualizes a large All torrent list and supports keyboard ranges through un
 		const first = await screen.findByRole('row', { name: eightHundredthTorrentRow })
 		const grid = screen.getByRole('grid', { name: 'Torrent list' })
 		const table = within(grid)
+		expect(fullSingleLineName(first, releaseName)).toBe(releaseName)
 		expect(first.parentElement?.style.height).toBe('40px')
 		expect(grid.getAttribute('aria-rowcount')).toBe('801')
 		expect(table.getAllByRole('row').length).toBeLessThan(30)
 		expect(table.queryByText('Torrent 01')).toBeNull()
-		press(table.getByRole('button', { name: 'Show copies of Torrent 800' }))
+		const groupToggle = table.getByRole('button', { name: `Show copies of ${releaseName}` })
+		expect(groupToggle.textContent).toBe('2 copies')
+		press(groupToggle)
 		await waitFor(() => expect(grid.getAttribute('aria-rowcount')).toBe('802'))
 		expect(table.getAllByRole('row', { name: eightHundredthTorrentRow })).toHaveLength(2)
-		press(table.getByRole('button', { name: 'Hide copies of Torrent 800' }))
+		press(table.getByRole('button', { name: `Hide copies of ${releaseName}` }))
 		await waitFor(() => expect(grid.getAttribute('aria-rowcount')).toBe('801'))
 		press(first)
 		act(() => first.focus())
@@ -472,7 +490,7 @@ it('virtualizes a large All torrent list and supports keyboard ranges through un
 		await waitFor(() => expect(last.contains(document.activeElement)).toBe(true))
 		await waitFor(() => expect(grid.scrollTop).toBeGreaterThan(0))
 		fireEvent.scroll(grid)
-		expect(table.queryByText('Torrent 800')).toBeNull()
+		expect(table.queryByText(releaseName)).toBeNull()
 		fireEvent.contextMenu(last, { clientX: 120 })
 		fireEvent.click(await screen.findByRole('menuitem', { name: 'Force start' }))
 		await waitFor(() => {
@@ -485,7 +503,11 @@ it('virtualizes a large All torrent list and supports keyboard ranges through un
 		grid.scrollTop = 0
 		fireEvent.scroll(grid)
 		await toggleCopyGrouping(true)
-		await waitFor(() => expect(table.getByRole('row', { name: eightHundredthTorrentRow }).parentElement?.style.height).toBe('36px'))
+		await waitFor(() => {
+			const row = table.getByRole('row', { name: eightHundredthTorrentRow })
+			expect(row.parentElement?.style.height).toBe('36px')
+			expect(fullSingleLineName(row, releaseName)).toBe(releaseName)
+		})
 	} finally {
 		testStyles.remove()
 		bounds.mockRestore()

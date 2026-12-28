@@ -12,9 +12,9 @@ import {
 	Spinner,
 } from '@heroui/react'
 import { IconChevronDown } from '@tabler/icons-react'
-import { type CSSProperties, type FocusEvent, type MouseEvent, type RefObject, useMemo } from 'react'
+import { type CSSProperties, type FocusEvent, type MouseEvent, type RefObject, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Cell, Column, ResizableTableContainer, Row, Table, TableBody, TableHeader, TableLayout, Virtualizer } from 'react-aria-components'
-import type { TorrentNameGroup } from './cells/TorrentNameCell.tsx'
+import { type TorrentNameGroup, torrentCopiesLabel } from './cells/TorrentNameCell.tsx'
 import { renderCell } from './cells/renderCells.tsx'
 
 export const TORRENT_VIRTUALIZATION_THRESHOLD = 500
@@ -45,6 +45,7 @@ interface TorrentTableProps extends VirtualizedTorrentTableProps {
 
 const headingHeight = 40
 const compactColumn = 'w-px whitespace-nowrap'
+const minimumNameWidth = 200
 // React Aria forwards this option to React Stately to retain an updated Shift-selection anchor.
 const selectionOptions = { selectionMode: 'multiple', selectionBehavior: 'replace', allowDuplicateSelectionEvents: true } as const
 const focusClasses =
@@ -54,14 +55,64 @@ function isIconColumn(column: ColumnOption) {
 	return column.uid === 'state' || column.uid === 'normalized_priority' || column.uid === 'actions'
 }
 
-function torrentColumnWidth(column: ColumnOption) {
+function torrentColumnWidth(column: ColumnOption, nameWidth: number) {
 	if (column.uid === 'name') {
-		return { width: '1fr' as const, minWidth: 200 }
+		return { width: '1fr' as const, minWidth: nameWidth }
 	}
 	if (isIconColumn(column)) {
 		return { width: 44, minWidth: 44 }
 	}
 	return { width: column.width ?? 340 }
+}
+
+function measureTextWidth(context: CanvasRenderingContext2D, element: HTMLElement) {
+	const { fontStyle, fontWeight, fontSize, fontFamily } = getComputedStyle(element)
+	const font = `${fontStyle} ${fontWeight} ${fontSize} ${fontFamily}`
+	const widths = new Map<string, number>()
+	return (text: string) => {
+		const cached = widths.get(text)
+		if (cached !== undefined) {
+			return cached
+		}
+		context.font = font
+		const width = context.measureText(text).width
+		widths.set(text, width)
+		return width
+	}
+}
+
+function useTorrentNameWidth(items: TorrentTableItem[]) {
+	const nameProbe = useRef<HTMLDivElement>(null)
+	const badgeProbe = useRef<HTMLSpanElement>(null)
+	const [measure, setMeasure] = useState<(item: TorrentTableItem) => number>()
+
+	useLayoutEffect(() => {
+		const name = nameProbe.current
+		const badge = badgeProbe.current
+		const context = typeof CanvasRenderingContext2D !== 'undefined' && document.createElement('canvas').getContext('2d')
+		if (!(name && badge && context)) {
+			return
+		}
+		const measureWithCurrentFonts = () => {
+			const nameWidth = measureTextWidth(context, name)
+			const captionWidth = measureTextWidth(context, badge)
+			const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
+			// Include cell padding, copy indentation, and the badge's padding, gaps and chevron.
+			setMeasure(() => ({ torrent, copy, group }: TorrentTableItem) => {
+				const badgeWidth = group ? captionWidth(torrentCopiesLabel(group.count)) + 1.75 * rem + 16 : 0
+				return nameWidth(torrent.name) + rem + (copy ? rem : 0) + badgeWidth
+			})
+		}
+		measureWithCurrentFonts()
+		document.fonts?.addEventListener('loadingdone', measureWithCurrentFonts)
+		return () => document.fonts?.removeEventListener('loadingdone', measureWithCurrentFonts)
+	}, [])
+
+	const width = useMemo(
+		() => (measure ? Math.ceil(items.reduce((widest, item) => Math.max(widest, measure(item)), minimumNameWidth)) : minimumNameWidth),
+		[items, measure]
+	)
+	return { width, nameProbe, badgeProbe }
 }
 
 // Handle the event on the table so cached rows use the current selection.
@@ -88,6 +139,7 @@ export function TorrentTable({ virtualized, tableRef, isLoading, ...props }: Tor
 			classNames={{
 				base: 'min-h-0 min-w-0 flex-1',
 				wrapper: 'min-h-0 min-w-0 flex-1 rounded-none',
+				table: 'w-max min-w-full',
 				th: 'px-2',
 				tr: 'h-[var(--torrent-row-height)]',
 				td: 'px-2 py-0',
@@ -122,14 +174,11 @@ export function TorrentTable({ virtualized, tableRef, isLoading, ...props }: Tor
 						data-torrent-hash={torrent.hash}
 						aria-roledescription="torrent table row"
 					>
-						{(columnKey) => {
-							const content = renderCell(columnKey as ColumnOption['uid'], torrent, group, copy)
-							return (
-								<HeroTableCell data-role="torrent-table-cell" className={columnKey === 'name' ? undefined : compactColumn}>
-									{columnKey === 'name' ? <div className="w-0 min-w-full">{content}</div> : content}
-								</HeroTableCell>
-							)
-						}}
+						{(columnKey) => (
+							<HeroTableCell data-role="torrent-table-cell" className={columnKey === 'name' ? undefined : compactColumn}>
+								{renderCell(columnKey as ColumnOption['uid'], torrent, group, copy)}
+							</HeroTableCell>
+						)}
 					</HeroTableRow>
 				)}
 			</HeroTableBody>
@@ -149,6 +198,7 @@ function VirtualizedTorrentTable({
 	onTorrentContextMenu,
 }: VirtualizedTorrentTableProps) {
 	const layoutOptions = useMemo(() => ({ rowHeight, headingHeight }), [rowHeight])
+	const { width: nameWidth, nameProbe, badgeProbe } = useTorrentNameWidth(items)
 	const rowHeader = columns.find(({ uid }) => uid === 'name')?.uid ?? columns[0]?.uid
 	function onFocusCapture(event: FocusEvent<HTMLElement>) {
 		const viewport = viewportRef.current
@@ -172,6 +222,9 @@ function VirtualizedTorrentTable({
 			className="relative z-0 flex min-h-0 min-w-0 flex-1 flex-col bg-content1 p-4 shadow-small"
 			render={(containerProps) => <div {...containerProps} onFocusCapture={onFocusCapture} />}
 		>
+			<div ref={nameProbe} className="hidden text-small font-normal" aria-hidden={true}>
+				<span ref={badgeProbe} className="text-tiny" />
+			</div>
 			<Virtualizer layout={TableLayout} layoutOptions={layoutOptions}>
 				<Table
 					ref={viewportRef}
@@ -184,14 +237,14 @@ function VirtualizedTorrentTable({
 					onSortChange={onSortChange}
 					onContextMenu={(event) => handleTorrentContextMenu(event, onTorrentContextMenu)}
 				>
-					<TableHeader columns={columns} className="h-full bg-default-100 shadow-small">
+					<TableHeader columns={columns} dependencies={[nameWidth]} className="h-full bg-default-100 shadow-small">
 						{(column) => (
 							<Column
 								id={column.uid}
 								textValue={column.name}
 								isRowHeader={column.uid === rowHeader}
 								allowsSorting={column.sortable}
-								{...torrentColumnWidth(column)}
+								{...torrentColumnWidth(column, nameWidth)}
 								className={`flex h-full items-center gap-1 whitespace-nowrap px-2 text-tiny font-semibold text-foreground-500 data-[allows-sorting]:cursor-pointer ${focusClasses}`}
 							>
 								{({ sortDirection }) => (

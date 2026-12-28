@@ -5,11 +5,16 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/jlm-n/qwb/internal/downloadqueue"
 )
 
 func automaticFixtureSource(t *testing.T, s *Service, name string, paused bool) Source {
@@ -200,16 +205,17 @@ func TestAutomaticPendingLeaseSurvivesProcessRestart(t *testing.T) {
 	if err := store.Close(); err != nil {
 		t.Fatal(err)
 	}
-	store, err = Open(path, opts)
+	reopened, err := Open(path, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
+	store = reopened
 	leased, err := store.leaseAutomaticVideos(ctx, source, time.Now())
 	if err != nil || len(leased) != 1 || leased[0] != sampleID {
 		t.Fatalf("pending item not resumed: %v, %v", leased, err)
 	}
 	start := time.Now().Truncate(time.Second)
-	if err := store.releaseAutomaticDownload(ctx, source.ID, sampleID, source.folderRevision, errors.New("fixture failure"), start); err != nil {
+	if err := releaseAutomaticPending(ctx, store.db, source.ID, sampleID, source.folderRevision, errors.New("fixture failure"), start); err != nil {
 		t.Fatal(err)
 	}
 	if videos, err := store.leaseAutomaticVideos(ctx, source, start.Add(59*time.Second)); len(videos) != 0 || err != nil {
@@ -222,5 +228,120 @@ func TestAutomaticPendingLeaseSurvivesProcessRestart(t *testing.T) {
 		map[string]string{"url": "https://youtube.com/@Replacement"}, http.StatusOK)
 	if changed.LastAutomaticCheckAt != nil || changed.LocalFolder != "" || automaticPendingCount(t, store, source.ID) != 0 {
 		t.Fatalf("replacing the source URL retained the original schedule state: %+v", changed)
+	}
+}
+
+func TestPersistentAutomaticRetryKeepsProducerLeaseAcrossRestart(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "youtube.sqlite")
+	opts := Options{MediaRoot: t.TempDir(), Binary: filepath.Join(t.TempDir(), "missing-yt-dlp")}
+	store, err := Open(path, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	source := automaticFixtureSource(t, store, "YtDLPRetry", false)
+	for _, id := range []string{sampleID, secondID} {
+		if _, err := store.db.ExecContext(ctx, `INSERT INTO source_videos(source_id,video_id,position,title,channel)
+			VALUES (?,?,0,'Fixture','')`, source.ID, id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.db.ExecContext(ctx, `INSERT INTO automatic_pending(source_id,video_id,leased_folder_revision) VALUES (?,?,?)`,
+			source.ID, id, source.folderRevision); err != nil {
+			t.Fatal(err)
+		}
+	}
+	job, err := store.queue.Enqueue(ctx, downloadqueue.Job{
+		Provider: "youtube", SourceKey: strconv.FormatInt(source.ID, 10), ItemID: sampleID, Title: "Fixture",
+		Automatic: true, MaxAttempts: 3,
+		Payload: fmt.Appendf(nil, `{"folderRevision":%d}`, source.folderRevision),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if claimed, err := store.queue.Claim(ctx, time.Now()); err != nil || claimed.ID != job.ID {
+		t.Fatalf("could not claim the automatic job: %+v, %v", claimed, err)
+	}
+	retryAt := time.Now().UTC().Truncate(time.Millisecond).Add(time.Minute)
+	if err := store.queue.Finish(ctx, job.ID, downloadqueue.Outcome{Status: "retrying", RetryAt: &retryAt, Error: "fixture failure"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(path, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store = reopened
+	if persisted, err := store.queue.Get(ctx, job.ID); err != nil || persisted.Status != "retrying" || persisted.Attempt != 1 ||
+		persisted.RetryAt == nil || !persisted.RetryAt.Equal(retryAt) {
+		t.Fatalf("automatic queue lost the scheduled retry: %+v, %v", persisted, err)
+	}
+	if videos, err := store.leaseAutomaticVideos(ctx, source, retryAt); err != nil || len(videos) != 1 || videos[0] != secondID {
+		t.Fatalf("restart did not preserve the queued lease and release the orphan: %v, %v", videos, err)
+	}
+	response := httptest.NewRecorder()
+	store.DownloadQueueHandler().ServeHTTP(response, httptest.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("%s/jobs/%d/cancel", queueAPI, job.ID), nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("could not cancel the restored retry: %d %s", response.Code, response.Body)
+	}
+	if cancelled, err := store.queue.Get(ctx, job.ID); err != nil || cancelled.Status != "cancelled" || cancelled.RetryAt != nil {
+		t.Fatalf("automatic queue item remained scheduled after cancellation: %+v, %v", cancelled, err)
+	}
+	if _, err := store.automaticDownloadAttempts(ctx, source.ID, sampleID); !errors.Is(err, errAutomaticDisabled) {
+		t.Fatalf("cancelled retry retained a producer lease: %v", err)
+	}
+	if count := automaticPendingCount(t, store, source.ID); count != 1 {
+		t.Fatalf("cancelling one item changed other pending automatic downloads: %d", count)
+	}
+}
+
+func TestAutomaticYtDLPFailureExposesRetryAndLaterPublishes(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a shell fixture")
+	}
+	const script = `#!/bin/sh
+set -eu
+if [ ! -f "$QWB_TEST_AUTO_FAILED_ONCE" ]; then
+  touch "$QWB_TEST_AUTO_FAILED_ONCE"
+  printf '%s\n' 'ERROR: fixture connection timed out' >&2
+  exit 1
+fi
+printf '%s\n' 'fixture media' > video.mp4
+printf '%s\n' 'QWB_FILE "video.mp4"' 'QWB_DATE "20240229"'`
+	t.Setenv("QWB_TEST_AUTO_FAILED_ONCE", filepath.Join(t.TempDir(), "failed-once"))
+	_, store, source := automaticQueueFixture(t)
+	if err := os.WriteFile(store.downloads.binary, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	job, err := store.queueAutomaticDownload(ctx, source.ID, sampleID, source.folderRevision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job = waitForDownload(t, store.Handler(), job.ID, func(job DownloadJob) bool { return job.Status == "retrying" })
+	if !job.Automatic || job.Attempt != 1 || job.MaxAttempts != 3 || job.RetryAt == nil || job.Error != "ERROR: fixture connection timed out" {
+		t.Fatalf("transient automatic failure did not expose its persisted retry: %+v", job)
+	}
+	endpoint := sourcePath(source.ID)
+	recentJob := func() DownloadJob {
+		t.Helper()
+		recent := request[struct{ Jobs []DownloadJob }](t, store.Handler(), http.MethodGet, endpoint+"/downloads", nil, http.StatusOK)
+		if len(recent.Jobs) != 1 {
+			t.Fatalf("unexpected recent download jobs: %+v", recent.Jobs)
+		}
+		return recent.Jobs[0]
+	}
+	if listed := recentJob(); listed.RetryAt == nil || !listed.RetryAt.Equal(*job.RetryAt) {
+		t.Fatalf("the episode list lost its retry date: %+v", listed)
+	}
+	if videos, err := store.leaseAutomaticVideos(ctx, source, *job.RetryAt); err != nil || len(videos) != 0 {
+		t.Fatalf("the producer attempted to lease an existing retry: %v, %v", videos, err)
+	}
+	makeDownloadRetryDue(t, store, job.ID)
+	second := waitForDownload(t, store.Handler(), job.ID, func(job DownloadJob) bool { return job.Status == "succeeded" })
+	if second.RetryAt != nil || second.Attempt != 2 || second.Skipped || automaticPendingCount(t, store, source.ID) != 0 {
+		t.Fatalf("successful retry left stale scheduling state: %+v", second)
 	}
 }

@@ -149,6 +149,38 @@ test('normalizes a bracketed file name without making it hidden', async () => {
 	expect(input.value).toBe('Baws.Violet.Evergarden.The.Movie.v2.BD.4K.HEVC.TrueHD.04D69662.mkv')
 })
 
+test('renames a nested file or folder from a focused dialog without changing its parent path', async () => {
+	const fetch = vi.fn<typeof globalThis.fetch>((url) =>
+		Promise.resolve(String(url).endsWith('/files') ? Response.json([file('Series/Season/Episode.mkv')]) : new Response())
+	)
+	vi.stubGlobal('fetch', fetch)
+	render(<TorrentDetailsFiles torrentHash="fixture" />, { wrapper: SettingsProvider })
+
+	const fileLink = await screen.findByRole('link', { name: 'Episode.mkv' })
+	fileLink.focus()
+	fireEvent.keyDown(fileLink, { key: 'Enter', code: 'Enter' })
+	fireEvent.keyUp(fileLink, { key: 'Enter', code: 'Enter' })
+	const dialog = within(await screen.findByRole('dialog', { name: 'Rename file' }))
+	const name = dialog.getByLabelText('New name')
+	await waitFor(() => expect(document.activeElement).toBe(name))
+	fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
+	await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Rename file' })).toBeNull())
+	await waitFor(() => expect(fileLink.closest('tr')?.contains(document.activeElement)).toBe(true))
+
+	const rename = async (target: string, type: 'file' | 'folder', oldPath: string, newPath: string) => {
+		fireEvent.click(screen.getByRole('link', { name: target }))
+		const modal = within(await screen.findByRole('dialog', { name: `Rename ${type}` }))
+		fireEvent.change(modal.getByLabelText('New name'), { target: { value: newPath.split('/').at(-1) } })
+		fireEvent.click(modal.getByRole('button', { name: 'Save changes' }))
+		await waitFor(() => expect(screen.queryByRole('dialog', { name: `Rename ${type}` })).toBeNull())
+		const request = fetch.mock.calls.at(-2)
+		expect(String(request?.[0])).toBe(type === 'file' ? '/api/v2/torrents/renameFile' : '/api/v2/torrents/renameFolder')
+		expect(Object.fromEntries(new URLSearchParams(String(request?.[1]?.body)))).toEqual({ hash: 'fixture', oldPath, newPath })
+	}
+	await rename('Episode.mkv', 'file', 'Series/Season/Episode.mkv', 'Series/Season/Renamed.mkv')
+	await rename('Season', 'folder', 'Series/Season', 'Series/Renamed')
+})
+
 test('clears the previous torrent’s files and rename dialog while the newly selected files load', async () => {
 	const firstName = 'first.mkv'
 	const secondName = 'second.mkv'

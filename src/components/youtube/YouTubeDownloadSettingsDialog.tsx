@@ -215,7 +215,7 @@ function DownloadSettingsForm({
 
 	return (
 		<Form
-			className="w-full"
+			className="min-h-0 w-full flex-1"
 			onSubmit={(event) => {
 				event.preventDefault()
 				if (!invalidLanguages) {
@@ -223,7 +223,7 @@ function DownloadSettingsForm({
 				}
 			}}
 		>
-			<ModalBody className="w-full">
+			<ModalBody className="min-h-0 w-full">
 				{source && (
 					<>
 						<p className="text-small text-default-600 [overflow-wrap:anywhere]">{youTubeSourceName(source)}</p>
@@ -247,7 +247,7 @@ function DownloadSettingsForm({
 				)}
 				<MediaError message={error} />
 			</ModalBody>
-			<ModalFooter className="w-full">
+			<ModalFooter className="w-full shrink-0">
 				<Button variant="flat" onPress={onClose} isDisabled={pending}>
 					Cancel
 				</Button>

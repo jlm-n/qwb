@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/jlm-n/qwb/internal/downloadqueue"
 	"github.com/jlm-n/qwb/internal/mediaanalysis"
 )
 
@@ -30,6 +31,7 @@ var (
 )
 
 type Options struct {
+	QueueOnly           bool
 	Binary              string
 	MediaRoot           string
 	Timeout             time.Duration
@@ -53,6 +55,8 @@ type Job struct {
 type Service struct {
 	db             *sql.DB
 	probe          func(context.Context, string, int) (ProbeResult, error)
+	probeBinary    string
+	playlistLookup chan struct{}
 	tvdb           TVDBProvider
 	timeout        time.Duration
 	wake           chan struct{}
@@ -63,6 +67,8 @@ type Service struct {
 	mediaMutation  sync.Mutex
 	folderReviews  folderReviewCache
 	refresh        *refreshQueue
+	queue          *downloadqueue.Queue
+	queueOnly      bool
 	downloads      *downloadQueue
 	mediaInfo      *mediaanalysis.Analyzer
 	mediaInfoScans *mediaInfoScanQueue
@@ -75,6 +81,15 @@ func Open(databasePath string, opts Options) (*Service, error) {
 	db, err := openStore(databasePath)
 	if err != nil {
 		return nil, err
+	}
+	queue, err := downloadqueue.Open(db)
+	if err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	if opts.QueueOnly {
+		ctx, cancel := context.WithCancel(context.Background())
+		return &Service{db: db, queue: queue, queueOnly: true, ctx: ctx, cancel: cancel}, nil
 	}
 	if err := markInterrupted(db); err != nil {
 		_ = db.Close()
@@ -101,8 +116,9 @@ func Open(databasePath string, opts Options) (*Service, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	service := &Service{
-		db: db, probe: probe, tvdb: opts.TVDB, timeout: timeout, wake: make(chan struct{}, 1), ctx: ctx, cancel: cancel,
-		mediaRoot: opts.MediaRoot, refresh: newRefreshQueue(),
+		db: db, probe: probe, probeBinary: executable, playlistLookup: make(chan struct{}, 1),
+		tvdb: opts.TVDB, timeout: timeout, wake: make(chan struct{}, 1), ctx: ctx, cancel: cancel,
+		mediaRoot: opts.MediaRoot, refresh: newRefreshQueue(), queue: queue,
 	}
 	if service.mediaRoot != "" {
 		if _, err := exec.LookPath("mediainfo"); err == nil {
@@ -130,7 +146,10 @@ func (s *Service) Close() error {
 	s.closeOnce.Do(func() {
 		s.cancel()
 		s.worker.Wait()
-		s.closeErr = errors.Join(markInterrupted(s.db), s.db.Close())
+		if !s.queueOnly {
+			s.closeErr = markInterrupted(s.db)
+		}
+		s.closeErr = errors.Join(s.closeErr, s.db.Close())
 	})
 	return s.closeErr
 }
@@ -153,8 +172,16 @@ func markInterrupted(db *sql.DB) error {
 		WHERE status IN ('queued', 'running')`, interruptedError, nowText()); err != nil {
 		return err
 	}
-	// Running and queued downloads are in memory. An outstanding lease can be retried after restart.
-	if _, err := tx.Exec("UPDATE automatic_pending SET leased_folder_revision=NULL WHERE leased_folder_revision IS NOT NULL"); err != nil {
+	// An interrupted producer may have leased an item without enqueuing it.
+	// A persisted job still owns its lease, including while it waits for a retry.
+	if _, err := tx.Exec(`UPDATE automatic_pending AS p SET leased_folder_revision=NULL
+		WHERE p.leased_folder_revision IS NOT NULL AND NOT EXISTS (
+			SELECT 1 FROM download_queue_jobs AS q WHERE q.provider='youtube' AND q.automatic=1
+			AND q.source_key=CAST(p.source_id AS TEXT) AND q.item_id=p.video_id
+			AND q.status IN ('queued','running','retrying')
+			AND CASE WHEN json_valid(CAST(q.payload AS TEXT))
+				THEN json_extract(CAST(q.payload AS TEXT), '$.folderRevision') END=p.leased_folder_revision
+		)`); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -291,7 +318,7 @@ func (s *Service) drainVerifications() {
 			continue
 		}
 		ctx, cancel := context.WithTimeout(s.ctx, s.timeout)
-		result, probeErr := s.probe(ctx, source.URL, source.Limit)
+		result, probeErr := s.probeSource(ctx, source)
 		probeErr = errors.Join(probeErr, ctx.Err())
 		cancel()
 		message := ""
@@ -304,7 +331,6 @@ func (s *Service) drainVerifications() {
 			message = compactError(probeErr.Error())
 		}
 		if message == "" {
-			result.Videos = normalizedVideos(result.Videos, source.Limit)
 			result.Title = boundedText(strings.TrimSpace(result.Title), 200)
 			result.ThumbnailURL = safeThumbnailURL(result.ThumbnailURL)
 		}

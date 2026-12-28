@@ -14,6 +14,7 @@ import {
 	useYouTubeAction,
 	useYouTubeStatus,
 	youTubeSourceName,
+	youTubeSyncScopeLabel,
 	youTubeTVDBUrl,
 } from '@/components/youtube/api'
 import { YouTubeRefreshProgress, useYouTubeRefresh } from '@/components/youtube/useYouTubeRefresh'
@@ -147,7 +148,7 @@ function YouTubeSourceHeader({
 				<BackToYouTube />
 				<h1 className="mt-1 text-xl font-semibold leading-tight text-foreground [overflow-wrap:anywhere] sm:text-3xl">{title}</h1>
 				<div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-small text-default-600">
-					<span>{source.kind === 'channel' ? 'Channel' : 'Playlist'}</span>
+					<span>{youTubeSyncScopeLabel(source)}</span>
 					<Chip size="sm" variant="flat" color={source.paused ? 'warning' : 'success'}>
 						{source.paused ? 'Paused' : 'Enabled'}
 					</Chip>

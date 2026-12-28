@@ -20,10 +20,31 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
+type InventoryRefreshIntervals struct {
+	Movies, TVShows, Torrents time.Duration
+}
+
+func (intervals InventoryRefreshIntervals) interval(source string) time.Duration {
+	switch source {
+	case "movies":
+		return intervals.Movies
+	case "tvshows":
+		return intervals.TVShows
+	case "torrents":
+		return intervals.Torrents
+	default:
+		return 0
+	}
+}
+
+func (intervals InventoryRefreshIntervals) MaximumAge(source string) time.Duration {
+	return refreshWarningAge(intervals.interval(source))
+}
+
 type InventoryRefreshOptions struct {
-	MoviesInterval, TVShowsInterval, TorrentsInterval time.Duration
-	QBittorrentURL                                    string
-	ReadTorrents                                      func(context.Context, func(read, total int)) (qbittorrent.Inventory, error)
+	Intervals      InventoryRefreshIntervals
+	QBittorrentURL string
+	ReadTorrents   func(context.Context, func(read, total int)) (qbittorrent.Inventory, error)
 }
 
 type inventoryJobs struct {
@@ -123,10 +144,8 @@ func (s *Service) StartInventoryRefresh() {
 	if job == nil {
 		return
 	}
-	for source, interval := range map[string]time.Duration{
-		"movies": s.opts.InventoryRefresh.MoviesInterval, "tvshows": s.opts.InventoryRefresh.TVShowsInterval,
-		"torrents": s.opts.InventoryRefresh.TorrentsInterval,
-	} {
+	for _, source := range []string{"movies", "tvshows", "torrents"} {
+		interval := s.opts.InventoryRefresh.Intervals.interval(source)
 		if interval <= 0 {
 			continue
 		}

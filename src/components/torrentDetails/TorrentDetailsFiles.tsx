@@ -17,6 +17,11 @@ import {
 	Breadcrumbs,
 	Button,
 	Input,
+	Modal,
+	ModalBody,
+	ModalContent,
+	ModalFooter,
+	ModalHeader,
 	Popover,
 	PopoverContent,
 	PopoverTrigger,
@@ -105,7 +110,7 @@ const FileNameCell = memo(
 		onNamePressed,
 	}: {
 		fileName: string
-		onNamePressed: (target: HTMLElement, path: string, fullPath: string) => void
+		onNamePressed: (path: string, fullPath: string) => void
 	}) => (
 		<Breadcrumbs classNames={{ list: 'flex-nowrap' }}>
 			{fileName.split('/').map((item, i, array) => {
@@ -116,7 +121,7 @@ const FileNameCell = memo(
 						key={path}
 						isCurrent={false}
 						classNames={isFile ? fileBreadcrumb : folderBreadcrumb}
-						onPress={(e) => onNamePressed(e.target as HTMLElement, path, fileName)}
+						onPress={() => onNamePressed(path, fileName)}
 					>
 						<span className="truncate" title={path}>
 							{item}
@@ -157,7 +162,7 @@ function TorrentFileList({
 	const [renameFolder, renameFolderLoading] = useRenameFolder()
 	const [renameFile, renameFileLoading] = useRenameFile()
 	const [selectedKeys, setSelectedKeys] = useState<Selection>(new Set([]))
-	const [isRenamePopoverOpen, setIsRenamePopoverOpen] = useState(false)
+	const [rename, setRename] = useState<{ path: string; fullPath: string }>()
 	const [batch, setBatch] = useState<{ files: QBittorrentTorrentFile[]; indexes: number[]; torrentName?: string }>()
 	const { torrentFilesRefreshRate } = useSettings()
 	const [files, setFiles] = useState<QBittorrentTorrentFile[] | undefined>()
@@ -194,47 +199,27 @@ function TorrentFileList({
 		}
 	}, [getTorrentFiles, torrentHash, torrentFilesRefreshRate])
 
-	const [inputElement, setInputElement] = useState<HTMLInputElement | null>(null)
-	const [popoverTarget, setPopoverTarget] = useState<HTMLElement | null>(null)
-
-	const popoverTargetRef = useRef<HTMLElement | null>(null)
-	useEffect(() => {
-		popoverTargetRef.current = popoverTarget
-	}, [popoverTarget])
-
-	const [oldPath, setOldPath] = useState('')
 	const [newName, setNewName] = useState('')
-	const [fullPath, setFullPath] = useState('')
+	const renaming = renameFileLoading || renameFolderLoading
 
-	const onNamePressed = useCallback((target: HTMLElement, path: string, fullPath: string) => {
-		setPopoverTarget(target)
-		setFullPath(fullPath)
+	const onNamePressed = useCallback((path: string, fullPath: string) => {
 		setNewName(path.split('/').at(-1) || '')
-		setOldPath(path)
-		setIsRenamePopoverOpen(true)
+		setRename({ path, fullPath })
 	}, [])
 
-	useEffect(() => {
-		if (inputElement && popoverTarget) {
-			inputElement.style.width = `${Math.max(popoverTarget.getBoundingClientRect().width + 10, 100)}px`
-			inputElement.select()
-		}
-	}, [inputElement, popoverTarget])
-
 	const onSaveButtonPressed = useCallback(async () => {
-		if (torrentHash && oldPath) {
-			const p = oldPath.split('/')
-			p.pop()
-			p.push(newName)
-			if (oldPath === fullPath) {
-				await renameFile(torrentHash, oldPath, p.join('/'))
+		if (torrentHash && rename) {
+			const directory = rename.path.split('/').slice(0, -1)
+			const target = [...directory, newName].join('/')
+			if (rename.path === rename.fullPath) {
+				await renameFile(torrentHash, rename.path, target)
 			} else {
-				await renameFolder(torrentHash, oldPath, p.join('/'))
+				await renameFolder(torrentHash, rename.path, target)
 			}
 			await refreshTorrentFiles.current?.()
-			setIsRenamePopoverOpen(false)
+			setRename(undefined)
 		}
-	}, [torrentHash, oldPath, renameFile, renameFolder, newName, fullPath])
+	}, [torrentHash, rename, renameFile, renameFolder, newName])
 
 	const reloadBatchFiles = useCallback(
 		(signal: AbortSignal) =>
@@ -356,49 +341,61 @@ function TorrentFileList({
 					)}
 				</TableBody>
 			</Table>
-			<Popover
-				isOpen={isRenamePopoverOpen}
-				crossOffset={45}
-				onClose={() => setIsRenamePopoverOpen(false)}
-				triggerRef={popoverTargetRef}
-			>
-				{/* HeroUI expects a first child for the trigger, and triggerRef points to the clicked file name. */}
-				<span hidden={true} />
-				<PopoverContent className="flex w-full max-w-[calc(100vw-1.5rem)] flex-row items-center gap-3 p-3">
-					<Input
-						ref={(node) => setInputElement(node)}
-						label="New name"
-						className="min-w-0"
-						size="sm"
-						variant="bordered"
-						value={newName}
-						endContent={
-							<Button
-								variant="light"
-								isIconOnly={true}
-								size="sm"
-								title="Normalize name"
-								radius="sm"
-								className="m-auto -mr-1"
-								onPress={() => setNewName(normalizeFileName(newName) || newName)}
-							>
-								<IconWand width={16} />
+			{rename && (
+				<Modal
+					isOpen={true}
+					onClose={() => setRename(undefined)}
+					size="lg"
+					scrollBehavior="inside"
+					isDismissable={!renaming}
+					isKeyboardDismissDisabled={renaming}
+					hideCloseButton={renaming}
+				>
+					<ModalContent>
+						<ModalHeader>{rename.path === rename.fullPath ? 'Rename file' : 'Rename folder'}</ModalHeader>
+						<ModalBody>
+							<Input
+								label="New name"
+								autoFocus={true}
+								variant="bordered"
+								value={newName}
+								isDisabled={renaming}
+								onFocus={(event) => event.currentTarget.select()}
+								onValueChange={setNewName}
+								endContent={
+									<Button
+										variant="light"
+										isIconOnly={true}
+										size="sm"
+										aria-label="Normalize name"
+										title="Normalize name"
+										radius="sm"
+										className="shrink-0"
+										isDisabled={renaming}
+										onPress={() => setNewName(normalizeFileName(newName) || newName)}
+									>
+										<IconWand width={16} aria-hidden={true} />
+									</Button>
+								}
+							/>
+						</ModalBody>
+						<ModalFooter>
+							<Button variant="light" onPress={() => setRename(undefined)} isDisabled={renaming}>
+								Cancel
 							</Button>
-						}
-						onValueChange={setNewName}
-					/>
-					<Button
-						isLoading={renameFolderLoading || renameFileLoading}
-						title="Save changes"
-						isIconOnly={true}
-						radius="sm"
-						className="shrink-0"
-						onPress={onSaveButtonPressed}
-					>
-						<IconDeviceFloppy />
-					</Button>
-				</PopoverContent>
-			</Popover>
+							<Button
+								color="primary"
+								isDisabled={!newName.trim() || newName === rename.path.split('/').at(-1)}
+								isLoading={renaming}
+								onPress={onSaveButtonPressed}
+							>
+								Save changes
+							</Button>
+						</ModalFooter>
+					</ModalContent>
+				</Modal>
+			)}
+
 			{batch && torrentHash && (
 				<BatchRenameDialog
 					{...batch}

@@ -17,7 +17,8 @@ import (
 
 type publishedVideo struct {
 	localEpisodeFile
-	checksum uint32
+	checksum     uint32
+	episodeIndex int
 }
 
 func scanPublishedVideo(row scanner) (publishedVideo, error) {
@@ -100,6 +101,15 @@ func (s *Service) recoverDownloadFile(ctx context.Context, source Source, folder
 	info, err := season.Lstat(name)
 	if err != nil || !samePublishedFile(observed, info) {
 		return false, errLocalFolderChanged
+	}
+	if file.airDate != "" {
+		err := s.db.QueryRowContext(ctx, `SELECT episode_index FROM source_episode_numbers
+			WHERE source_id=? AND air_date=? AND video_id=?`, source.ID, file.airDate, file.videoID).Scan(&file.episodeIndex)
+		if err == nil {
+			publishEpisodeAssets(season, file, nil)
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			logEpisodeAssetError(file.Path, "episode number", err)
+		}
 	}
 	return true, s.recordDownload(ctx, source.ID, file)
 }

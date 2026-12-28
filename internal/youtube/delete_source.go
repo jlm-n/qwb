@@ -8,12 +8,13 @@ import (
 	"log/slog"
 	"os"
 	"path"
+	"strconv"
 	"time"
 )
 
 var (
 	errDeleteFolderConfirmation = errors.New("Confirm the current YouTube source folder before deleting. Reopen the confirmation and try again.")
-	errSourceDownloadActive     = errors.New("A video download is queued or running for this YouTube source. Wait for it to finish before deleting it.")
+	errSourceDownloadActive     = errors.New("A video download is pending or running for this YouTube source. Wait for it to finish before deleting it.")
 	errSourceFolderDelete       = errors.New("Could not finish deleting the YouTube source folder.")
 )
 
@@ -34,7 +35,11 @@ func (s *Service) deleteSource(ctx context.Context, id int64, confirmedFolder st
 	if active {
 		return errActiveJob
 	}
-	if s.downloads.hasActiveDownload(id, "") {
+	queueActive, err := s.queue.HasActive(ctx, youtubeDownloadProvider, strconv.FormatInt(id, 10), "")
+	if err != nil {
+		return err
+	}
+	if queueActive {
 		return errSourceDownloadActive
 	}
 	if err := ctx.Err(); err != nil {
@@ -56,20 +61,6 @@ func (s *Service) deleteSource(ctx context.Context, id int64, confirmedFolder st
 	defer cancel()
 	_, err = s.db.ExecContext(save, "DELETE FROM sources WHERE id = ?", id)
 	return err
-}
-
-func (q *downloadQueue) hasActiveDownload(id int64, videoID string) bool {
-	if q == nil {
-		return false
-	}
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	for _, job := range q.jobs {
-		if job.SourceID == id && (videoID == "" || job.VideoID == videoID) && (job.Status == "queued" || job.Status == "running") {
-			return true
-		}
-	}
-	return false
 }
 
 func (s *Service) removeSourceFolder(folder string) error {

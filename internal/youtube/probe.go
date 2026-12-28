@@ -75,6 +75,20 @@ func runProbe(ctx context.Context, binary, sourceURL string, limit int, client *
 	if limit < 1 || limit > maxLimit {
 		return ProbeResult{}, errInvalidLimit
 	}
+	data, err := probeJSON(ctx, binary, canonical, limit)
+	if err != nil {
+		return ProbeResult{}, err
+	}
+	result, err := parseProbeResult(data, kind)
+	if err != nil {
+		return ProbeResult{}, err
+	}
+	result.Videos = result.Videos[:min(len(result.Videos), limit)]
+	loadOriginalTitles(ctx, client, canonical, kind, &result)
+	return result, nil
+}
+
+func probeJSON(ctx context.Context, binary, canonical string, limit int) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, binary, probeArgs(canonical, limit)...)
 	cmd.WaitDelay = 3 * time.Second
 	stdout := limitedBuffer{limit: maxProbeOutput}
@@ -82,23 +96,17 @@ func runProbe(ctx context.Context, binary, sourceURL string, limit int, client *
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
-			return ProbeResult{}, ctx.Err()
+			return nil, ctx.Err()
 		}
 		if len(bytes.TrimSpace(stderr.buffer.Bytes())) > 0 {
-			return ProbeResult{}, fmt.Errorf("yt-dlp: %s", compactError(stderr.buffer.String()))
+			return nil, fmt.Errorf("yt-dlp: %s", compactError(stderr.buffer.String()))
 		}
-		return ProbeResult{}, fmt.Errorf("yt-dlp verification failed: %w", err)
+		return nil, fmt.Errorf("yt-dlp verification failed: %w", err)
 	}
 	if stdout.capped {
-		return ProbeResult{}, errors.New("YouTube verification returned too much data.")
+		return nil, errors.New("YouTube verification returned too much data.")
 	}
-	result, err := parseProbeResult(stdout.buffer.Bytes(), kind)
-	if err != nil {
-		return ProbeResult{}, err
-	}
-	result.Videos = result.Videos[:min(len(result.Videos), limit)]
-	loadOriginalTitles(ctx, client, canonical, kind, &result)
-	return result, nil
+	return stdout.buffer.Bytes(), nil
 }
 
 func parseProbeResult(data []byte, kind string) (ProbeResult, error) {

@@ -139,7 +139,7 @@ test('edits the automatic download frequency without enabling a paused source', 
 	expect(saved).toMatchObject({ intervalSeconds: 0, paused: true })
 })
 
-test('shows schedule timing and discovers an automatic download without posting a manual request', { timeout: 10_000 }, async () => {
+test('shows a scheduled automatic retry on load and discovers its next attempt', { timeout: 10_000 }, async () => {
 	const current = {
 		...source,
 		paused: false,
@@ -149,7 +149,8 @@ test('shows schedule timing and discovers an automatic download without posting 
 		videoCount: 1,
 	}
 	let discoveries = 0
-	const job = { id: 21, sourceId: 42, videoId: episode.id, automatic: true }
+	const retryAt = '2099-03-04T14:00:00Z'
+	const job = { sourceId: 42, videoId: episode.id, automatic: true, maxAttempts: 3 }
 	const fetch = renderSourcePage((path, method) => {
 		switch (`${method} ${path}`) {
 			case 'GET sources/42':
@@ -160,20 +161,57 @@ test('shows schedule timing and discovers an automatic download without posting 
 				return Response.json({ videos: [episode] })
 			case 'GET sources/42/downloads': {
 				discoveries += 1
-				return Response.json({ jobs: discoveries > 1 ? [{ ...job, status: 'running', progress: 20 }] : [] })
+				const retry = { ...job, id: 21, status: 'failed', attempt: 1, retryAt, error: 'HTTP Error 429: Too Many Requests' }
+				const running = { ...job, id: 22, status: 'running', attempt: 2, progress: 20 }
+				return Response.json({ jobs: [discoveries === 1 ? retry : running] })
 			}
-			case 'GET download-jobs/21':
-				return Response.json({ ...job, status: 'succeeded', skipped: true })
+			case 'GET download-jobs/22':
+				return Response.json({ ...job, id: 22, status: 'succeeded', skipped: true })
 			default:
 				throw new Error(`Unexpected request ${method} ${path}`)
 		}
 	}, true)
 	expect(await screen.findByText('Every 1 hr')).toBeTruthy()
 	expect(screen.getByText('Next check', { exact: false }).querySelector('time')?.dateTime).toBe(current.nextAutomaticCheckAt)
+	const retry = await screen.findByText('Automatic · Retry scheduled')
+	expect(retry.parentElement?.querySelector('time')?.dateTime).toBe(retryAt)
+	expect(screen.getByText('Attempt 1 of 3 failed')).toBeTruthy()
+	expect(screen.getByText('HTTP Error 429: Too Many Requests')).toBeTruthy()
+	expect(screen.queryByRole('progressbar', { name: `Downloading ${episode.title}` })).toBeNull()
 	expect(await screen.findByText('Automatic · Downloading', {}, { timeout: 7_000 })).toBeTruthy()
+	expect(screen.getByText('Attempt 2 of 3')).toBeTruthy()
 	expect(await screen.findByRole('button', { name: `Download ${episode.title}` })).toBeTruthy()
 	expect(screen.queryByText('Downloaded')).toBeNull()
+	expect(fetch.mock.calls.some(([input]) => String(input).includes('download-jobs/21'))).toBe(false)
 	expect(fetch.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false)
+})
+
+test('clears the scheduled state when the latest automatic failure no longer has a retry', { timeout: 10_000 }, async () => {
+	const current = { ...source, paused: false, localFolder: 'Demo Channel', intervalSeconds: 3_600, videoCount: 1 }
+	const failed = { id: 21, sourceId: 42, videoId: episode.id, automatic: true, status: 'failed', error: 'Connection timed out' }
+	let checks = 0
+	const fetch = renderSourcePage((path, method) => {
+		switch (`${method} ${path}`) {
+			case 'GET sources/42':
+				return Response.json(current)
+			case 'GET sources/42/scan':
+				return new Response(null, { status: 204 })
+			case 'GET sources/42/videos':
+				return Response.json({ videos: [episode] })
+			case 'GET sources/42/downloads': {
+				checks += 1
+				const retryAt = checks === 1 ? '2099-03-04T14:00:00Z' : undefined
+				return Response.json({ jobs: [{ ...failed, retryAt }] })
+			}
+			default:
+				throw new Error(`Unexpected request ${method} ${path}`)
+		}
+	}, true)
+	expect(await screen.findByText('Automatic · Retry scheduled')).toBeTruthy()
+	const retry = await screen.findByRole('button', { name: `Download ${episode.title}` }, { timeout: 7_000 })
+	expect(retry.textContent).toBe('Retry download')
+	expect(screen.queryByText('Automatic · Retry scheduled')).toBeNull()
+	expect(fetch.mock.calls.some(([input]) => String(input).includes('download-jobs/21'))).toBe(false)
 })
 
 test('refreshes the schedule and episodes while visible even without a download job', async () => {
@@ -570,6 +608,51 @@ test('queues an individual archived episode without a local file and displays do
 	expect(await screen.findByText('35%', {}, { timeout: 3_000 })).toBeTruthy()
 	expect(await screen.findByText('Could not download the episode.', {}, { timeout: 3_000 })).toBeTruthy()
 	expect(screen.getByRole('button', { name: `Download ${episode.title}` }).textContent).toContain('Retry download')
+})
+
+test('continues polling the same manual download after a scheduled retry', { timeout: 8_000 }, async () => {
+	const current = { ...source, localFolder: 'Demo Channel', videoCount: 1 }
+	const job = { id: 5, sourceId: 42, videoId: episode.id, maxAttempts: 3 }
+	let polls = 0
+	let retryAt: string | undefined
+	const fetch = renderSourcePage((path, method) => {
+		switch (`${method} ${path}`) {
+			case 'GET sources/42':
+				return Response.json(current)
+			case 'GET sources/42/scan':
+			case 'GET sources/42/downloads':
+				return new Response(null, { status: 204 })
+			case 'GET sources/42/videos':
+				return Response.json({ videos: [episode] })
+			case 'POST sources/42/videos/episode0001/download':
+				return Response.json({ ...job, status: 'queued' }, { status: 202 })
+			case 'GET download-jobs/5': {
+				polls += 1
+				if (polls === 1) {
+					retryAt = new Date(Date.now() + 1_000).toISOString()
+					return Response.json({ ...job, status: 'retrying', attempt: 1, retryAt, error: 'Connection timed out' })
+				}
+				if (polls === 2) {
+					return Response.json({ ...job, status: 'running', attempt: 2, progress: 30 })
+				}
+				return Response.json({ ...job, status: 'succeeded', attempt: 2 })
+			}
+			default:
+				throw new Error(`Unexpected request ${method} ${path}`)
+		}
+	}, true)
+	fireEvent.click(await screen.findByRole('button', { name: `Download ${episode.title}` }))
+	const retry = await screen.findByText('Retry scheduled', {}, { timeout: 3_000 })
+	expect(retry.parentElement?.querySelector('time')?.dateTime).toBe(retryAt)
+	expect(screen.getByText('Attempt 1 of 3 failed')).toBeTruthy()
+	expect(screen.getByText('Connection timed out')).toBeTruthy()
+	expect(screen.queryByRole('progressbar', { name: `Downloading ${episode.title}` })).toBeNull()
+	expect(screen.queryByRole('button', { name: `Download ${episode.title}` })).toBeNull()
+	expect(await screen.findByText('Attempt 2 of 3', {}, { timeout: 3_000 })).toBeTruthy()
+	expect(screen.getByRole('progressbar', { name: `Downloading ${episode.title}` })).toBeTruthy()
+	expect(await screen.findByText('Downloaded', {}, { timeout: 3_000 })).toBeTruthy()
+	expect(polls).toBe(3)
+	expect(fetch.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1)
 })
 
 test('redownloads an episode with local files and shows progress and failures beside them', async () => {

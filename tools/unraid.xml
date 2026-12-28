@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Container version="2">
     <Name>QWB</Name>
-    <Repository>ghcr.io/jlm-n/qwb:1.3.4</Repository>
+    <Repository>ghcr.io/jlm-n/qwb:1.3.5</Repository>
     <Registry>https://github.com/jlm-n/qwb/pkgs/container/qwb</Registry>
     <Network>bridge</Network>
     <MyIP/>
@@ -31,6 +31,7 @@
     <Config Name="Movies" Target="/movies" Default="" Mode="ro" Description="Select the host movie share. Switch to read/write only to allow QWB to delete files from this share." Type="Path" Display="always" Required="false" Mask="false"/>
     <Config Name="TV shows" Target="/tvshows" Default="" Mode="ro" Description="Select the host TV share. Switch to read/write only to allow QWB to delete files from this share." Type="Path" Display="always" Required="false" Mask="false"/>
     <Config Name="YouTube media" Target="/youtube" Default="" Mode="rw" Description="Optional YouTube share. Set QWB_YOUTUBE_ENABLED=1 and QWB_YOUTUBE_MEDIA_DIR=/youtube in qwb.conf to index folders and save individual video downloads here." Type="Path" Display="always" Required="false" Mask="false"/>
+    <Config Name="Patreon media" Target="/patreon" Default="" Mode="rw" Description="Optional Patreon share. Set QWB_PATREON_ENABLED=1 and QWB_PATREON_MEDIA_DIR=/patreon in qwb.conf. Configure the Patreon cookie file on a separate read-only mount." Type="Path" Display="advanced" Required="false" Mask="false"/>
     <Config Name="QWB_CONFIG_PATH" Target="QWB_CONFIG_PATH" Default="" Mode="" Description="Optional path to the QWB configuration file inside the container. With the default database paths, QWB looks for /data/qwb.conf." Type="Variable" Display="advanced" Required="false" Mask="false"/>
     <Config Name="QWB_BIND_HOST" Target="QWB_BIND_HOST" Default="0.0.0.0" Mode="" Description="Keep this binding inside the container for Bridge networking." Type="Variable" Display="advanced" Required="false" Mask="false">0.0.0.0</Config>
     <Config Name="QWB_PORT" Target="QWB_PORT" Default="5173" Mode="" Description="Port QWB listens on inside the container. The template uses 5173 to preserve existing Unraid mappings. Match the container port in the proxy backend mapping." Type="Variable" Display="advanced" Required="false" Mask="false">5173</Config>

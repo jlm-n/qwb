@@ -18,7 +18,7 @@ AnimeZ requires an account with download permission and Member rank or higher. S
 ## Open the search
 
 - In **Movies**, **TV Shows**, or **Watchlist**, choose **Find torrents** for the media you want. In **TV Shows**, searching from the show targets complete series packs. Use the season or episode action to narrow the search. [Manage the Library](./library.md)
-- In **Files**, select **Search for torrent** from the file or folder actions. QWB searches by its indexed name.
+- In **Files**, select **Search for torrent** from the file or folder actions. QWB searches by its indexed name. For a file, the search field starts with its filename, which you can edit.
 - In **Torrents**, open the context menu for a torrent and choose **Find alternatives**. QWB fills in the title, year, and any season or episode numbers it detects. It omits technical tags and the release group when it recognizes them. Edit the query if needed, then select **Search**. The **Size difference** column compares each result with the source torrent. [Manage torrents](./torrents.md)
 
 Search panels opened from the Library run their first query when they open. **Find alternatives** waits for you to select **Search**.
@@ -40,8 +40,8 @@ Select **Add stopped** to add the torrent to qBittorrent without starting it. Th
 | --- | --- |
 | Show, season, or episode | The show folder as seen by qBittorrent |
 | Movie or Watchlist movie | The movie root for a torrent with its own folder, or a subfolder named from the release |
-| Folder or file | The selected folder or the file’s parent folder |
-| Find alternatives | The destination calculated by the wand in **Set location** |
+| File or folder in **Files**, or **Find alternatives** | The destination calculated by the wand in **Set location**, using the added torrent’s metadata |
+| File on a movie’s details page | The file’s parent folder |
 
 ## Verify a cross-seed
 

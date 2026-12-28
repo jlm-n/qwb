@@ -19,6 +19,7 @@ import {
 	useYouTubeStatus,
 	youTubeSourceName,
 	youTubeSourcePath,
+	youTubeSyncScopeLabel,
 	youTubeTVDBUrl,
 } from '@/components/youtube/api'
 import { YouTubeRefreshProgress, useYouTubeRefresh } from '@/components/youtube/useYouTubeRefresh'
@@ -28,6 +29,7 @@ import {
 	IconCircleCheck,
 	IconCircleX,
 	IconDots,
+	IconDownload,
 	IconEdit,
 	IconFileImport,
 	IconHelpCircle,
@@ -41,7 +43,6 @@ import {
 import { useEffect, useState } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
 
-const sourceKinds = { channel: 'Channel', playlist: 'Playlist' }
 const tableId = 'youtube-sources'
 type SourceDialog = { kind: 'add' | 'import' } | { kind: 'edit' | 'remove' | 'match'; source: YouTubeSource }
 
@@ -84,7 +85,9 @@ function sourceSearchFields(source: YouTubeSource) {
 		source.tvdbMatch?.title ?? '',
 		String(source.tvdbMatch?.year ?? ''),
 		source.url,
-		sourceKinds[source.kind],
+		source.kind,
+		youTubeSyncScopeLabel(source),
+		...(source.playlistUrls ?? []),
 		source.paused ? 'Paused' : 'Enabled',
 	]
 }
@@ -145,7 +148,7 @@ function YouTubeSourceCard({ source, automaticAvailable }: { source: YouTubeSour
 				)
 			}
 			to={youTubeSourcePath(source.id)}
-			subtitle={`${sourceKinds[source.kind]} · ${source.videoCount.toLocaleString()} ${source.videoCount === 1 ? 'episode' : 'episodes'}`}
+			subtitle={`${youTubeSyncScopeLabel(source)} · ${source.videoCount.toLocaleString()} ${source.videoCount === 1 ? 'episode' : 'episodes'}`}
 		>
 			<div className="flex items-center gap-2">
 				<SourceStatus source={source} automaticAvailable={automaticAvailable} />
@@ -282,10 +285,10 @@ export function LibraryYouTubePage() {
 		},
 		{
 			key: 'kind',
-			label: 'Type',
+			label: 'Sync',
 			compact: { span: 'half', showLabel: true },
-			sort: ({ kind }) => sourceKinds[kind],
-			cell: ({ kind }) => sourceKinds[kind],
+			sort: youTubeSyncScopeLabel,
+			cell: youTubeSyncScopeLabel,
 		},
 		{
 			key: 'tvdb',
@@ -452,6 +455,15 @@ export function LibraryYouTubePage() {
 						controls={
 							<div className="flex flex-wrap gap-2">
 								<LibraryPresentationSwitch value={presentation} onChange={setPresentation} />
+								<Button
+									as={RouterLink}
+									to="/downloads"
+									size="sm"
+									variant="flat"
+									startContent={<IconDownload aria-hidden={true} size={16} />}
+								>
+									Downloads
+								</Button>
 								<Button
 									size="sm"
 									variant="flat"

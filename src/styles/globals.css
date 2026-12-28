@@ -15,3 +15,28 @@
 		height: 100dvh;
 	}
 }
+
+/* Older mobile browsers can pan and shrink the visible area without resizing the layout viewport. */
+[data-qwb-keyboard] [data-app-shell],
+[data-qwb-keyboard] [data-slot="wrapper"]:has(> [aria-modal="true"]) {
+	top: var(--qwb-keyboard-top);
+	height: var(--qwb-keyboard-height);
+}
+
+[data-qwb-keyboard] [data-app-shell] {
+	position: fixed;
+	inset-inline: 0;
+}
+
+/* Centered dialogs need room for the form and footer in a short keyboard viewport. */
+[data-qwb-keyboard] [data-slot="wrapper"] > [aria-modal="true"].relative {
+	margin-block: 0.5rem;
+	max-height: calc(100% - 1rem);
+}
+
+@media (max-height: 480px) {
+	[data-slot="wrapper"] > [aria-modal="true"].relative {
+		margin-block: 0.5rem;
+		max-height: calc(100% - 1rem);
+	}
+}

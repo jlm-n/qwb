@@ -1,10 +1,5 @@
-import {
-	deleteLibraryFolder,
-	deleteLibraryFolderBatch,
-	previewLibraryFolderBatchDelete,
-	previewLibraryFolderDelete,
-} from '@/api/libraryFolderActions'
-import type { LibraryFolderBatchDeletePreview, LibraryFolderRef } from '@/types/library-folder-actions'
+import { deleteLibraryFolder, previewLibraryFolderDelete } from '@/api/libraryFolderActions'
+import type { LibraryFolderDeletePreview } from '@/types/library-folder-actions'
 import type { LibraryFolder } from '@/types/library-inventory'
 import { Alert, Button, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Spinner } from '@heroui/react'
 import { useEffect, useRef, useState } from 'react'
@@ -19,15 +14,7 @@ function errorText(error: unknown, fallback: string) {
 	return error instanceof Error ? error.message : fallback
 }
 
-function PreviewFiles({
-	preview,
-	singleFile,
-	batch,
-}: {
-	preview: LibraryFolderBatchDeletePreview
-	singleFile: boolean
-	batch: boolean
-}) {
+function PreviewFiles({ preview, singleFile }: { preview: LibraryFolderDeletePreview; singleFile: boolean }) {
 	const linked = preview.files.filter(({ association }) => association === 'linked').length
 	return (
 		<div className="space-y-2">
@@ -38,7 +25,7 @@ function PreviewFiles({
 			) : (
 				<p>
 					Permanently delete {preview.files.length.toLocaleString()} indexed {preview.files.length === 1 ? 'file' : 'files'} in
-					{batch ? ' this selection.' : ' this group.'}
+					this group.
 				</p>
 			)}
 			{linked > 0 && (
@@ -49,8 +36,8 @@ function PreviewFiles({
 				</p>
 			)}
 			<ul aria-label="Files to delete" className="max-h-60 list-inside list-disc space-y-1 overflow-auto break-all text-small">
-				{preview.files.map((file) => {
-					const location = folderLocation(file)
+				{preview.files.map(({ path }) => {
+					const location = folderLocation({ root: preview.root, path })
 					return (
 						<li className="font-mono" key={location}>
 							{location}
@@ -77,41 +64,28 @@ function DeleteErrors({ result, singleFile }: { result: DeleteResult; singleFile
 	)
 }
 
-type DeleteDialogTarget =
-	| { target: Pick<LibraryFolder, 'root' | 'path'> & { kind: 'folder' | 'file' }; targets?: never }
-	| { target?: never; targets: LibraryFolderRef[] }
-
 export function FolderDeleteDialog({
 	target,
-	targets,
 	onClose,
 	onDeleted,
-}: DeleteDialogTarget & {
+}: {
+	target: Pick<LibraryFolder, 'root' | 'path'> & { kind: 'folder' | 'file' }
 	onClose: () => void
 	onDeleted: (deleted: number) => void
 }) {
-	const [preview, setPreview] = useState<LibraryFolderBatchDeletePreview>()
+	const [preview, setPreview] = useState<LibraryFolderDeletePreview>()
 	const [error, setError] = useState<string>()
 	const [result, setResult] = useState<DeleteResult>()
 	const [deleting, setDeleting] = useState(false)
 	const removal = useRef<AbortController>()
-	const { root, path, kind } = target ?? {}
+	const { root, path, kind } = target
 	const singleFile = kind === 'file'
-	const deleteFiles = targets ? deleteLibraryFolderBatch : deleteLibraryFolder
 	const confirmFailure = singleFile ? 'Could not delete the file.' : 'Could not delete the indexed files.'
 
 	useEffect(() => {
 		const controller = new AbortController()
 		const { signal } = controller
-		const request = targets
-			? previewLibraryFolderBatchDelete(targets, signal)
-			: root && path !== undefined
-				? previewLibraryFolderDelete({ root, path, kind: singleFile ? 'file' : undefined }, signal).then(({ id, root, files }) => ({
-						id,
-						files: files.map((file) => ({ ...file, root })),
-					}))
-				: undefined
-		request?.then(
+		previewLibraryFolderDelete({ root, path, kind: singleFile ? 'file' : undefined }, signal).then(
 			(next) => {
 				if (!signal.aborted) {
 					setPreview(next)
@@ -127,7 +101,7 @@ export function FolderDeleteDialog({
 			controller.abort()
 			removal.current?.abort()
 		}
-	}, [singleFile, root, path, targets])
+	}, [singleFile, root, path])
 
 	function confirm() {
 		if (!preview || removal.current) {
@@ -137,7 +111,7 @@ export function FolderDeleteDialog({
 		removal.current = controller
 		setDeleting(true)
 		setError(undefined)
-		deleteFiles(preview.id, controller.signal)
+		deleteLibraryFolder(preview.id, controller.signal)
 			.then(
 				(next) => {
 					if (controller.signal.aborted) {
@@ -176,11 +150,11 @@ export function FolderDeleteDialog({
 			<ModalContent>
 				<ModalHeader>{singleFile ? 'Delete indexed file' : 'Delete indexed files'}</ModalHeader>
 				<ModalBody>
-					{target && !(singleFile && preview) && <p className="break-all font-mono text-small">{folderLocation(target)}</p>}
+					{!(singleFile && preview) && <p className="break-all font-mono text-small">{folderLocation(target)}</p>}
 					{result ? (
 						<DeleteErrors result={result} singleFile={singleFile} />
 					) : (
-						preview && <PreviewFiles preview={preview} singleFile={singleFile} batch={Boolean(targets)} />
+						preview && <PreviewFiles preview={preview} singleFile={singleFile} />
 					)}
 					{error && <Alert color="danger" variant="flat" hideIcon={true} description={error} />}
 					{!(preview || error) && <Spinner label={singleFile ? 'Checking indexed file' : 'Checking indexed files'} />}

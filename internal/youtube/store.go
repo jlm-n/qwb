@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 
 	_ "modernc.org/sqlite"
 )
@@ -166,6 +167,12 @@ CREATE TABLE source_download_paths (
 CREATE INDEX source_download_paths_by_video ON source_download_paths(source_id, video_id);
 PRAGMA user_version = 8;
 `
+const addChannelSync = `
+ALTER TABLE sources ADD COLUMN sync_mode TEXT NOT NULL DEFAULT 'all';
+ALTER TABLE sources ADD COLUMN playlist_urls TEXT NOT NULL DEFAULT '[]';
+UPDATE sources SET sync_mode='playlists', playlist_urls=json_array(url) WHERE kind='playlist';
+PRAGMA user_version = 9;
+`
 
 var (
 	errNotFound    = errors.New("YouTube source or verification not found.")
@@ -174,7 +181,7 @@ var (
 	errSourceLimit = errors.New("The maximum number of YouTube sources has been reached.")
 )
 
-const sourceColumns = `id, url, kind, label, paused, entry_limit, interval_seconds,
+const sourceColumns = `id, url, kind, sync_mode, playlist_urls, label, paused, entry_limit, interval_seconds,
 	last_checked_at, last_successful_at, last_error, title, thumbnail_url, match_revision,
 	tvdb_id, tvdb_title, tvdb_year, tvdb_slug, tvdb_poster_url,
 	local_folder, last_scan_at, scan_error, folder_revision, scan_revision,
@@ -248,7 +255,7 @@ func initializeStore(db *sql.DB) error {
 		return err
 	}
 	switch {
-	case identifier == applicationID && version >= 1 && version <= 8:
+	case identifier == applicationID && version >= 1 && version <= 9:
 	case identifier == 0 && version == 0:
 		var objectCount int
 		if err := tx.QueryRow("SELECT count(*) FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'").Scan(&objectCount); err != nil {
@@ -299,6 +306,11 @@ func initializeStore(db *sql.DB) error {
 			return err
 		}
 	}
+	if version <= 8 {
+		if _, err := tx.Exec(addChannelSync); err != nil {
+			return err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
@@ -311,7 +323,8 @@ func scanSource(row scanner) (Source, error) {
 	var match TVDBMatch
 	var tvdbID sql.NullInt64
 	var firstVideoID string
-	err := row.Scan(&source.ID, &source.URL, &source.Kind, &source.Label, &source.Paused, &source.Limit, &source.IntervalSeconds,
+	var urls string
+	err := row.Scan(&source.ID, &source.URL, &source.Kind, &source.SyncMode, &urls, &source.Label, &source.Paused, &source.Limit, &source.IntervalSeconds,
 		&source.LastCheckedAt, &source.LastSuccessfulAt, &source.LastError, &source.Title, &source.ThumbnailURL, &source.matchRevision,
 		&tvdbID, &match.Title, &match.Year, &match.Slug, &match.PosterURL,
 		&source.LocalFolder, &source.LastScanAt, &source.ScanError, &source.folderRevision, &source.scanRevision,
@@ -321,6 +334,9 @@ func scanSource(row scanner) (Source, error) {
 		err = errNotFound
 	}
 	if err == nil {
+		if err := json.Unmarshal([]byte(urls), &source.PlaylistURLs); err != nil {
+			return Source{}, err
+		}
 		if tvdbID.Valid {
 			match.ID = tvdbID.Int64
 			source.TVDBMatch = &match
@@ -356,10 +372,17 @@ func (s *Service) listSources(ctx context.Context) ([]Source, error) {
 }
 
 func insertSource(ctx context.Context, tx *sql.Tx, source Source) (int64, error) {
+	if source.SyncMode == "" {
+		source.setDefaultSyncMode()
+	}
+	urls, err := json.Marshal(source.PlaylistURLs)
+	if err != nil {
+		return 0, err
+	}
 	var id int64
-	err := tx.QueryRowContext(ctx, `INSERT INTO sources(url, kind, label, paused, entry_limit, interval_seconds)
-		VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(url) DO NOTHING RETURNING id`,
-		source.URL, source.Kind, source.Label, source.Paused, source.Limit, source.IntervalSeconds).Scan(&id)
+	err = tx.QueryRowContext(ctx, `INSERT INTO sources(url, kind, sync_mode, playlist_urls, label, paused, entry_limit, interval_seconds)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(url) DO NOTHING RETURNING id`,
+		source.URL, source.Kind, source.SyncMode, string(urls), source.Label, source.Paused, source.Limit, source.IntervalSeconds).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = errSourceTaken
 	}
@@ -413,7 +436,13 @@ func (s *Service) editSource(ctx context.Context, id int64, input sourceInput) (
 		return Source{}, err
 	}
 
-	if source.URL != old.URL {
+	urlChanged := source.URL != old.URL
+	convertingPlaylist := urlChanged && old.Kind == "playlist" && source.Kind == "channel"
+	if convertingPlaylist && (source.SyncMode != syncPlaylists || !slices.Contains(source.PlaylistURLs, old.URL)) {
+		return Source{}, errLegacyPlaylistConversion
+	}
+	syncChanged := urlChanged || source.SyncMode != old.SyncMode || !slices.Equal(source.PlaylistURLs, old.PlaylistURLs)
+	if syncChanged {
 		active, err := hasActiveJob(ctx, tx, id)
 		if err != nil {
 			return Source{}, err
@@ -421,6 +450,8 @@ func (s *Service) editSource(ctx context.Context, id int64, input sourceInput) (
 		if active {
 			return Source{}, errActiveJob
 		}
+	}
+	if urlChanged {
 		var occupied bool
 		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sources WHERE url = ?)", source.URL).Scan(&occupied); err != nil {
 			return Source{}, err
@@ -428,6 +459,8 @@ func (s *Service) editSource(ctx context.Context, id int64, input sourceInput) (
 		if occupied {
 			return Source{}, errSourceTaken
 		}
+	}
+	if urlChanged && !convertingPlaylist {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM source_videos WHERE source_id = ?", id); err != nil {
 			return Source{}, err
 		}
@@ -459,17 +492,28 @@ func (s *Service) editSource(ctx context.Context, id int64, input sourceInput) (
 		source.automaticCheckedAt, source.automaticBaselined, source.AutomaticError = 0, false, nil
 	}
 
-	if source.Limit > old.Limit {
+	if syncChanged {
+		// Pending retries belong to the previous selection. Preserve the observed
+		// episodes, and baseline the new selection before scheduling its downloads.
+		if _, err := tx.ExecContext(ctx, "DELETE FROM automatic_pending WHERE source_id=?", id); err != nil {
+			return Source{}, err
+		}
+		source.automaticCheckedAt, source.automaticBaselined, source.AutomaticError = 0, false, nil
+	} else if source.Limit > old.Limit {
 		// Expanding the visible window may expose old videos we have never observed.
 		// Keep already queued discoveries and establish a new baseline for that window.
 		source.automaticCheckedAt, source.automaticBaselined, source.AutomaticError = 0, false, nil
 	}
-	if source.Paused != old.Paused || source.IntervalSeconds != old.IntervalSeconds || source.Limit != old.Limit {
+	if syncChanged || source.Paused != old.Paused || source.IntervalSeconds != old.IntervalSeconds || source.Limit != old.Limit {
 		source.automaticRevision++
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE sources SET url=?, kind=?, label=?, paused=?, entry_limit=?, interval_seconds=?,
+	urls, err := json.Marshal(source.PlaylistURLs)
+	if err != nil {
+		return Source{}, err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE sources SET url=?, kind=?, sync_mode=?, playlist_urls=?, label=?, paused=?, entry_limit=?, interval_seconds=?,
 		last_checked_at=?, last_successful_at=?, last_error=?,
-		automatic_revision=?, automatic_checked_at=?, automatic_baselined=?, automatic_error=? WHERE id=?`, source.URL, source.Kind, source.Label,
+		automatic_revision=?, automatic_checked_at=?, automatic_baselined=?, automatic_error=? WHERE id=?`, source.URL, source.Kind, source.SyncMode, string(urls), source.Label,
 		source.Paused, source.Limit, source.IntervalSeconds, source.LastCheckedAt, source.LastSuccessfulAt, source.LastError,
 		source.automaticRevision, source.automaticCheckedAt, source.automaticBaselined, source.AutomaticError, id)
 	if err != nil {

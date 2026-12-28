@@ -12,8 +12,10 @@ import (
 	"github.com/jlm-n/qwb/internal/c411"
 	"github.com/jlm-n/qwb/internal/config"
 	"github.com/jlm-n/qwb/internal/discovery"
+	"github.com/jlm-n/qwb/internal/downloadqueue"
 	"github.com/jlm-n/qwb/internal/library"
 	"github.com/jlm-n/qwb/internal/monitoring"
+	"github.com/jlm-n/qwb/internal/patreon"
 	"github.com/jlm-n/qwb/internal/providers"
 	"github.com/jlm-n/qwb/internal/qbittorrent"
 	"github.com/jlm-n/qwb/internal/search"
@@ -25,6 +27,7 @@ import (
 type nativeServices struct {
 	library            *library.Service
 	youtube            *youtube.Service
+	patreon            *patreon.Service
 	monitor            *monitoring.Service
 	live               *qbittorrent.Live
 	options            web.Options
@@ -44,6 +47,9 @@ func openNative(ctx context.Context, cfg config.Config, sample bool) (*nativeSer
 	}
 	var inventoryPath string
 	var discoverCatalog discovery.Catalog
+	inventoryIntervals := library.InventoryRefreshIntervals{
+		Movies: cfg.MoviesScanInterval, TVShows: cfg.TVShowsScanInterval, Torrents: cfg.TorrentScanInterval,
+	}
 	metadata, err := providers.New(providers.Options{
 		TMDBToken: cfg.TMDBToken, ReleaseRegion: cfg.TMDBRegion, TVDBKey: cfg.TVDBKey, TVDBPin: cfg.TVDBPin,
 	})
@@ -77,8 +83,7 @@ func openNative(ctx context.Context, cfg config.Config, sample bool) (*nativeSer
 			}
 		}
 		inventory := library.InventoryRefreshOptions{
-			MoviesInterval: cfg.MoviesScanInterval, TVShowsInterval: cfg.TVShowsScanInterval,
-			TorrentsInterval: cfg.TorrentScanInterval, QBittorrentURL: cfg.QBittorrentURL,
+			Intervals: inventoryIntervals, QBittorrentURL: cfg.QBittorrentURL,
 		}
 		deletion := library.DeletionOptions{Owner: trackerOwner}
 		var relocation library.ShowRelocationOptions
@@ -154,6 +159,7 @@ func openNative(ctx context.Context, cfg config.Config, sample bool) (*nativeSer
 				DatabasePath: cfg.MonitoringDatabase, InventoryPath: inventoryPath,
 				MoviesDir: cfg.MoviesDir, TVShowsDir: cfg.TVShowsDir, MountsJSON: cfg.MonitoringMounts,
 				QBittorrentURL: cfg.QBittorrentURL, MaxSampleGap: max(cfg.PollInterval, cfg.IdlePollInterval) + 5*time.Second,
+				InventoryRefresh: inventoryIntervals,
 			})
 			if err != nil {
 				slog.Error("Could not open Monitoring storage", "error", err)
@@ -202,24 +208,60 @@ func openNative(ctx context.Context, cfg config.Config, sample bool) (*nativeSer
 		mux.Handle("/", catalog)
 		s.options.Library = mux
 	}
-	if sample && cfg.YouTubeEnabled {
-		service, err := youtube.Open(cfg.YouTubeDatabase, youtube.Options{
-			Binary: cfg.YouTubeYTDLPPath, MediaRoot: cfg.YouTubeMediaDir, TVDB: metadata,
-			DownloadConcurrency: cfg.YouTubeDownloadConcurrency,
-		})
-		if err != nil {
-			slog.Error("Could not open YouTube storage", "error", err)
-			s.options.YouTube = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusServiceUnavailable)
-				_, _ = fmt.Fprint(w, `{"error":"YouTube storage is unavailable. Check the QWB server logs."}`)
-			})
-		} else {
-			s.youtube, s.options.YouTube = service, service.Handler()
-		}
+	if sample && (cfg.YouTubeEnabled || cfg.PatreonEnabled) {
+		s.openMediaDownloads(cfg, metadata)
 	}
 	s.options.Search = search.New(sources).Handler()
 	return s, nil
+}
+
+func (s *nativeServices) openMediaDownloads(cfg config.Config, metadata *providers.Service) {
+	queueOwner, err := youtube.Open(cfg.YouTubeDatabase, youtube.Options{
+		QueueOnly: !cfg.YouTubeEnabled, Binary: cfg.YouTubeYTDLPPath, MediaRoot: cfg.YouTubeMediaDir,
+		TVDB: metadata, DownloadConcurrency: cfg.YouTubeDownloadConcurrency,
+	})
+	if err != nil {
+		slog.Error("Could not open media download storage", "error", err)
+		unavailable := mediaServiceUnavailable("Media download storage is unavailable. Check the QWB server logs.")
+		s.options.Downloads = unavailable
+		if cfg.YouTubeEnabled {
+			s.options.YouTube = unavailable
+		}
+		if cfg.PatreonEnabled {
+			s.options.Patreon = unavailable
+		}
+		return
+	}
+	s.youtube = queueOwner
+	queue := queueOwner.DownloadQueue()
+	adapters := make(map[string]downloadqueue.Provider)
+	if cfg.YouTubeEnabled {
+		s.options.YouTube = queueOwner.Handler()
+		adapters["youtube"] = queueOwner.DownloadProvider()
+	}
+	if cfg.PatreonEnabled {
+		service, err := patreon.Open(cfg.PatreonDatabase, queue, patreon.Options{
+			Binary: cfg.PatreonYTDLPPath, CookieFile: cfg.PatreonCookiesFile, MediaRoot: cfg.PatreonMediaDir,
+			DownloadConcurrency: cfg.PatreonDownloadConcurrency,
+		})
+		if err != nil {
+			slog.Error("Could not open Patreon storage", "error", err)
+			s.options.Patreon = mediaServiceUnavailable("Patreon storage is unavailable. Check the QWB server logs.")
+		} else {
+			s.patreon, s.options.Patreon = service, service.Handler()
+			adapters["patreon"] = downloadqueue.Provider{Available: service.Available, Retry: service.Retry}
+		}
+	}
+	s.options.Downloads = queue.Handler(adapters)
+}
+
+func mediaServiceUnavailable(message string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": message})
+	})
 }
 
 func (s *nativeServices) close() {
@@ -228,6 +270,11 @@ func (s *nativeServices) close() {
 	}
 	if s.trackerSearch != nil {
 		s.trackerSearch.Close()
+	}
+	if s.patreon != nil {
+		if err := s.patreon.Close(); err != nil {
+			slog.Error("Could not close Patreon storage", "error", err)
+		}
 	}
 	if s.youtube != nil {
 		if err := s.youtube.Close(); err != nil {

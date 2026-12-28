@@ -89,6 +89,30 @@ func TestEpisodeIndexesAreAlphabeticalAndSurviveRestart(t *testing.T) {
 	}
 }
 
+func TestEpisodeIndexesKeepNewReservationsWithinSixDigits(t *testing.T) {
+	service := testService(t, Options{Binary: filepath.Join(t.TempDir(), "missing-yt-dlp")})
+	source := testSource(t, service.Handler(), "https://youtube.com/@Example", true)
+	const day = "2024-02-29"
+	midnight := time.Date(2024, 2, 29, 0, 0, 0, 0, time.UTC).Unix()
+	latest := Video{ID: "provider001", Title: "Provider maximum", AirDate: day, YouTubeIndex: 999999}
+	first := Video{ID: "provider002", Title: "At midnight", AirDate: day, YouTubeIndex: 1000000, PublishedTimestamp: midnight}
+	second := Video{ID: "provider003", Title: "Without a time", AirDate: day, YouTubeIndex: 1000000}
+	legacy := Video{ID: "provider004", Title: "Already reserved", AirDate: day, YouTubeIndex: 1000000}
+	storeNamingVideos(t, service.db, source.ID, first, second, latest, legacy)
+	if _, err := service.db.Exec(`INSERT INTO source_episode_numbers(source_id, air_date, video_id, episode_index)
+		VALUES (?,?,?,?)`, source.ID, day, legacy.ID, legacy.YouTubeIndex); err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range []struct {
+		video Video
+		index int
+	}{{second, 1}, {latest, 999999}, {first, 0}, {legacy, 1000000}} {
+		if got := reserveNamingIndex(t, service.db, source.ID, item.video, day); got != item.index {
+			t.Errorf("unexpected index for %q: got %d, want %d", item.video.ID, got, item.index)
+		}
+	}
+}
+
 func TestDownloadFilenameFormatsDateIndexAndChecksum(t *testing.T) {
 	source := Source{Title: "Fixture Playlist"}
 	video := Video{ID: sampleID, Channel: "../Évo / En news", Title: `Épisode: One\Two?`}

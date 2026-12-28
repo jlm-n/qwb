@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/jlm-n/qwb/internal/library"
 )
 
 type inventoryReader struct {
@@ -20,6 +22,7 @@ type inventoryReader struct {
 	moviesDir     string
 	tvShowsDir    string
 	torrentSource string
+	refresh       library.InventoryRefreshIntervals
 
 	mu       sync.Mutex
 	cachedAt time.Time
@@ -39,6 +42,7 @@ func openInventory(options Options) (*inventoryReader, error) {
 		database: database, path: path,
 		moviesDir: rootDirectory(options.MoviesDir, "/movies"), tvShowsDir: rootDirectory(options.TVShowsDir, "/tvshows"),
 		torrentSource: torrentSource(options.QBittorrentURL),
+		refresh:       options.InventoryRefresh,
 	}, nil
 }
 
@@ -141,14 +145,16 @@ func (reader *inventoryReader) read(ctx context.Context, at time.Time) (*Unassoc
 		return nil, err
 	}
 	torrentAt, validTime := time.Parse(time.RFC3339Nano, *refreshAt)
-	result.Stale = len(roots) < 2 || refreshError != nil && *refreshError != "" || validTime != nil || at.Sub(torrentAt) >= 15*time.Minute
+	result.Stale = len(roots) < 2 || refreshError != nil && *refreshError != "" ||
+		validTime != nil || reader.overdue("torrents", torrentAt, at)
 	oldest := torrentAt
 	for _, root := range roots {
 		rootAt, err := time.Parse(time.RFC3339Nano, *root.LastScanAt)
 		if err != nil {
 			validTime = err
 		}
-		if err != nil || root.Stale || (root.Error != nil && *root.Error != "") || len(root.UnreadablePaths) > 0 || at.Sub(rootAt) >= time.Hour {
+		if err != nil || root.Stale || (root.Error != nil && *root.Error != "") ||
+			len(root.UnreadablePaths) > 0 || reader.overdue(root.ID, rootAt, at) {
 			result.Stale = true
 		}
 		if rootAt.Before(oldest) {
@@ -160,6 +166,11 @@ func (reader *inventoryReader) read(ctx context.Context, at time.Time) (*Unassoc
 		result.AsOf = &ms
 	}
 	return &result, tx.Commit()
+}
+
+func (reader *inventoryReader) overdue(source string, refreshedAt, now time.Time) bool {
+	maximumAge := reader.refresh.MaximumAge(source)
+	return maximumAge > 0 && now.After(refreshedAt.Add(maximumAge))
 }
 
 func (reader *inventoryReader) readRoots(ctx context.Context, tx *sql.Tx) ([]inventoryRoot, string, error) {

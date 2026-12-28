@@ -177,8 +177,10 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && install -d -m 0700 /data
 
-RUN --network=none --mount=type=tmpfs,target=/data <<'GO_NATIVE_SMOKE_TEST'
+# Keep the Deno cache out of the image so it is created by the runtime UID.
+RUN --network=none --mount=type=tmpfs,target=/data --mount=type=tmpfs,target=/tmp <<'GO_NATIVE_SMOKE_TEST'
 set -eu
+chmod 1777 /tmp
 if command -v node >/dev/null 2>&1; then
     echo 'The Go runtime unexpectedly includes Node.js.' >&2
     exit 1
@@ -204,6 +206,7 @@ QWB_ADMIN_USERNAME=qwb-admin
 QWB_LIBRARY_ENABLED=1
 QWB_LIBRARY_SCAN_INTERVAL_SECONDS=0
 QWB_YOUTUBE_ENABLED=1
+QWB_PATREON_ENABLED=1
 QWB_MCP_HTTP_TOKEN=smoke-mcp-token
 QBITTORRENT_INSTANCE_URL=http://127.0.0.1:9
 QBITTORRENT_API_TOKEN=smoke-qbittorrent-token
@@ -217,6 +220,7 @@ for attempt in $(seq 1 30); do
     kill -0 "$server_pid" 2>/dev/null || { wait "$server_pid"; exit 1; }
     if qwb health 2>/dev/null; then
         test -s /data/youtube.sqlite
+        test -s /data/patreon.sqlite
         invitation=$(qwb-entrypoint qwb bootstrap)
         case "$invitation" in
             'http://localhost:15173/#/enroll?token='?*) ;;
@@ -229,6 +233,8 @@ done
 echo 'The standalone QWB Go server did not become healthy.' >&2
 exit 1
 GO_NATIVE_SMOKE_TEST
+
+RUN test ! -e "$DENO_DIR"
 
 EXPOSE 15173
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD ["qwb", "health"]

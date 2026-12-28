@@ -34,6 +34,8 @@ type Options struct {
 	Torrents       http.Handler
 	Library        http.Handler
 	YouTube        http.Handler
+	Patreon        http.Handler
+	Downloads      http.Handler
 	Discover       http.Handler
 	Search         http.Handler
 	Monitoring     http.Handler
@@ -91,6 +93,8 @@ func Handler(frontend fs.FS, options Options) (http.Handler, error) {
 			mux.Handle("/api/youtube/v1/", options.authorized(options.YouTube, func(r *http.Request) bool { return !isRead(r.Method) }))
 		}
 		for pattern, service := range map[string]http.Handler{
+			"/api/patreon/v1/":   options.Patreon,
+			"/api/downloads/v1/": options.Downloads,
 			"/api/library/v1/":   options.Library,
 			"/api/search/v1":     options.Search,
 			"/api/discover/v1":   options.Discover,

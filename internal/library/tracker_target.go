@@ -11,15 +11,16 @@ import (
 )
 
 type TrackerTargetRef struct {
-	Kind      string `json:"kind"`
-	TMDBID    int64  `json:"tmdbId"`
-	MovieKey  string `json:"movieKey"`
-	ShowKey   string `json:"showKey"`
-	EpisodeID int64  `json:"episodeId"`
-	Season    *int   `json:"season"`
-	Root      string `json:"root"`
-	Path      string `json:"path"`
-	Hash      string `json:"hash"`
+	Kind              string `json:"kind"`
+	TMDBID            int64  `json:"tmdbId"`
+	MovieKey          string `json:"movieKey"`
+	ShowKey           string `json:"showKey"`
+	EpisodeID         int64  `json:"episodeId"`
+	Season            *int   `json:"season"`
+	Root              string `json:"root"`
+	Path              string `json:"path"`
+	Hash              string `json:"hash"`
+	NormalizeLocation bool   `json:"normalizeLocation,omitempty"`
 }
 
 type TrackerTarget struct {
@@ -30,6 +31,7 @@ type TrackerTarget struct {
 	Season, Episode      *int
 	Seasons              []int
 	AbsoluteEpisodes     []int
+	NormalizeLocation    bool
 }
 
 func (s *Service) ResolveTrackerTarget(ctx context.Context, ref TrackerTargetRef) (TrackerTarget, error) {
@@ -166,7 +168,7 @@ func (s *Service) resolveTrackerInventory(ctx context.Context, ref TrackerTarget
 		title = strings.TrimSuffix(title, ".!qb")
 		title = strings.TrimSuffix(title, path.Ext(title))
 	}
-	return TrackerTarget{Kind: ref.Kind, Title: title, Root: ref.Root, Folder: folder}, nil
+	return TrackerTarget{Kind: ref.Kind, Title: title, Root: ref.Root, Folder: folder, NormalizeLocation: ref.NormalizeLocation}, nil
 }
 
 // ResolveTorrentTrackerMatch reads tracker IDs previously recorded for a torrent.

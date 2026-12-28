@@ -8,8 +8,10 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jlm-n/qwb/internal/discovery"
 )
@@ -68,6 +70,126 @@ func callLibrary(t *testing.T, handler http.Handler, method, path, body string, 
 		if err := json.Unmarshal(response.Body.Bytes(), dest); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestRefreshAgeWarningStartsAfterTwoIntervals(t *testing.T) {
+	refreshedAt := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	interval := 15 * time.Minute
+	deadline := refreshedAt.Add(30 * time.Minute)
+	age := refreshWarningAge(interval)
+	if refreshExpired(deadline.Add(-time.Nanosecond), refreshedAt, age) || refreshExpired(deadline, refreshedAt, age) {
+		t.Fatal("data is still fresh at the two-interval deadline")
+	}
+	if !refreshExpired(deadline.Add(time.Nanosecond), refreshedAt, age) {
+		t.Fatal("data is stale after the two-interval deadline")
+	}
+}
+
+func TestRefreshWarningsFollowSourceIntervals(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "inventory.sqlite")
+	seedLibrary(t, path)
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	now := time.Now().UTC()
+	inventoryAt := now.Add(-2 * time.Hour).Format(time.RFC3339Nano)
+	metadataAt := now.Add(-8 * time.Hour).UnixMilli()
+	exec := func(statement string, args ...any) {
+		t.Helper()
+		if _, err := db.Exec(statement, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec("UPDATE roots SET last_scan_at=?", inventoryAt)
+	exec("UPDATE library_inventory_refresh SET state=json_set(state,'$.lastRefreshedAt',?) WHERE source='torrents'", inventoryAt)
+	exec("CREATE TABLE media_metadata_refresh(id INTEGER PRIMARY KEY, status_json TEXT)")
+	exec(`INSERT INTO media_metadata_refresh VALUES(1, json_object('lastRefreshedAt', ?,
+		'providerRefreshedAt', json_object('tmdb', ?, 'tvdb', ?)))`, metadataAt, metadataAt, metadataAt)
+	exec(`UPDATE media_identities SET identity_json=json_set(identity_json, '$.checkedAt', ?, '$.metadata.showStatus', 'continuing')
+		WHERE identity_key='tvdb_15'`, metadataAt)
+	exec(`UPDATE media_matches SET match_json=json_set(match_json, '$.checkedAt', ?, '$.metadata.showStatus', 'continuing')
+		WHERE json_extract(match_json, '$.metadata.id')=15`, metadataAt)
+	exec("CREATE TABLE media_tv_show_headers(tvdb_id INTEGER PRIMARY KEY, header_json TEXT, checked_at INTEGER)")
+	exec(`INSERT INTO media_tv_show_headers VALUES(15, '{"status":"continuing"}', ?)`, metadataAt)
+
+	for _, test := range []struct {
+		name        string
+		options     Options
+		wantStale   map[string]bool
+		torrentWarn bool
+		showWarn    bool
+	}{
+		{
+			name: "independent intervals",
+			options: Options{
+				InventoryRefresh: InventoryRefreshOptions{Intervals: InventoryRefreshIntervals{
+					Movies: 90 * time.Minute, TVShows: 45 * time.Minute, Torrents: 90 * time.Minute,
+				}},
+				TVDBRefreshInterval: 6 * time.Hour, TMDBRefreshInterval: 3 * time.Hour,
+			},
+			wantStale: map[string]bool{"movies": false, "tvshows": true, "filesystem": true, "torrents": false, "tvdb": false, "tmdb": true},
+		},
+		{
+			name: "overdue torrents and TVDB",
+			options: Options{
+				InventoryRefresh:    InventoryRefreshOptions{Intervals: InventoryRefreshIntervals{Torrents: 45 * time.Minute}},
+				TVDBRefreshInterval: 3 * time.Hour,
+			},
+			wantStale:   map[string]bool{"movies": false, "tvshows": false, "filesystem": false, "torrents": true, "tvdb": true, "tmdb": false},
+			torrentWarn: true,
+			showWarn:    true,
+		},
+		{
+			name:      "manual-only refresh",
+			wantStale: map[string]bool{"movies": false, "tvshows": false, "filesystem": false, "torrents": false, "tvdb": false, "tmdb": false},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			service, err := Open(path, test.options)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer service.Close()
+			handler := service.Handler()
+			var status struct{ Refreshes map[string]freshness }
+			callLibrary(t, handler, http.MethodGet, "/status", "", http.StatusOK, &status)
+			for source, stale := range test.wantStale {
+				if got := status.Refreshes[source]; got.RefreshedAt == nil || got.Stale != stale {
+					t.Errorf("%s: expected stale=%t with saved state, got %+v", source, stale, got)
+				}
+			}
+			var detail mediaDetail
+			callLibrary(t, handler, http.MethodGet, "/media/titles/tvdb_15", "", http.StatusOK, &detail)
+			if detail.Title.TorrentStatus != "complete" || detail.Title.TorrentEvidenceStale != test.torrentWarn ||
+				detail.Title.ShowStatus != "continuing" || detail.Title.ShowStatusStale != test.showWarn {
+				t.Fatalf("Unexpected show warnings: %+v", detail.Title)
+			}
+			episode := slices.IndexFunc(detail.Episodes, func(episode mediaEpisode) bool { return episode.ID == 11 })
+			if episode < 0 || detail.Episodes[episode].TorrentStatus != "complete" ||
+				detail.Episodes[episode].TorrentEvidenceStale != test.torrentWarn {
+				t.Fatalf("Unexpected episode warnings: %+v", detail.Episodes)
+			}
+			var list struct{ Titles []mediaTitle }
+			callLibrary(t, handler, http.MethodGet, "/media/titles?kind=show", "", http.StatusOK, &list)
+			if len(list.Titles) != 1 || list.Titles[0].ShowStatusStale != test.showWarn {
+				t.Fatalf("Unexpected cached show status: %+v", list.Titles)
+			}
+		})
+	}
+
+	exec(`UPDATE library_inventory_refresh SET state=json_set(state,'$.error','qBittorrent timed out') WHERE source='torrents'`)
+	service, err := Open(path, Options{InventoryRefresh: InventoryRefreshOptions{Intervals: InventoryRefreshIntervals{Torrents: 24 * time.Hour}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+	var status struct{ Refreshes map[string]freshness }
+	callLibrary(t, service.Handler(), http.MethodGet, "/status", "", http.StatusOK, &status)
+	if torrents := status.Refreshes["torrents"]; !torrents.Stale || torrents.Error == nil || torrents.RefreshedAt == nil {
+		t.Fatalf("A refresh error must immediately warn while retaining the last success: %+v", torrents)
 	}
 }
 

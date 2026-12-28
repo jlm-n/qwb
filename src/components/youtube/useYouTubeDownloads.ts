@@ -1,19 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { type YouTubeDownloadJob, requestYouTube } from './api.ts'
 
-export type DownloadState =
-	| Pick<YouTubeDownloadJob, 'error' | 'phase' | 'progress' | 'status' | 'automatic' | 'skipped'>
-	| { status: 'starting'; error?: never; phase?: never; progress?: never; automatic?: never; skipped?: never }
-
-const automaticPollInterval = 5_000
-
-export function downloadRunning(job?: DownloadState) {
-	return job?.status === 'starting' || job?.status === 'queued' || job?.status === 'running'
+export type DownloadState = Omit<YouTubeDownloadJob, 'id' | 'sourceId' | 'videoId' | 'status'> & {
+	id?: number
+	status: YouTubeDownloadJob['status'] | 'starting'
 }
 
-function delayPoll(signal: AbortSignal) {
+const automaticPollInterval = 5_000
+const downloadPollInterval = 1_000
+
+export function downloadRunning(job?: DownloadState) {
+	return job?.status === 'starting' || job?.status === 'queued' || job?.status === 'running' || job?.status === 'retrying'
+}
+
+function delayPoll(signal: AbortSignal, delay: number) {
 	return new Promise<void>((resolve) => {
-		const timer = setTimeout(finish, 1_000)
+		const timer = setTimeout(finish, delay)
 		function finish() {
 			clearTimeout(timer)
 			signal.removeEventListener('abort', finish)
@@ -34,7 +36,9 @@ async function pollDownload(
 		if (!downloadRunning(job)) {
 			return
 		}
-		await delayPoll(signal)
+		const untilRetry = job.status === 'retrying' && job.retryAt ? Date.parse(job.retryAt) - Date.now() : 0
+		const delay = Math.min(automaticPollInterval, Math.max(downloadPollInterval, untilRetry || 0))
+		await delayPoll(signal, delay)
 		signal.throwIfAborted()
 		const next = await requestYouTube<YouTubeDownloadJob>(`download-jobs/${job.id}`, 'GET', signal)
 		if (next.sourceId !== job.sourceId || next.videoId !== job.videoId) {
@@ -107,16 +111,29 @@ export function useYouTubeDownloads(sourceId: number, resumeEnabled: boolean, wa
 		let timer: ReturnType<typeof setTimeout> | undefined
 		let initial = true
 		function consume(jobs: YouTubeDownloadJob[]) {
-			const unseen = jobs.filter((job) => !controllers.current.has(job.videoId) && job.id > (latestIds.current.get(job.videoId) ?? 0))
-			const automatic = unseen.filter((job) => job.automatic && (!initial || downloadRunning(job)))
+			const available = jobs.filter((job) => !controllers.current.has(job.videoId))
+			const unseen = available.filter((job) => job.id > (latestIds.current.get(job.videoId) ?? 0))
+			const previousFailures = available.filter(
+				(job) => job.automatic && job.status === 'failed' && job.id === latestIds.current.get(job.videoId)
+			)
+			const finished = unseen.filter((job) => !downloadRunning(job) && (job.status === 'failed' || (job.automatic && !initial)))
 			for (const job of unseen) {
 				latestIds.current.set(job.videoId, job.id)
 				if (downloadRunning(job)) {
 					observe(job.videoId, () => Promise.resolve(job))
 				}
 			}
-			if (automatic.length > 0) {
-				setJobs((current) => new Map([...current, ...automatic.map((job) => [job.videoId, job] as const)]))
+			if (finished.length > 0 || previousFailures.length > 0) {
+				setJobs((current) => {
+					const changedRetries = previousFailures.filter((job) => {
+						const displayed = current.get(job.videoId)
+						return displayed?.id === job.id && displayed.status === 'failed' && displayed.retryAt !== job.retryAt
+					})
+					const updates = [...changedRetries, ...finished]
+					return updates.length > 0 ? new Map([...current, ...updates.map((job) => [job.videoId, job] as const)]) : current
+				})
+			}
+			if (finished.some((job) => job.status === 'succeeded' && !job.skipped)) {
 				completed.current()
 			}
 			initial = false

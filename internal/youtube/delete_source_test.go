@@ -6,7 +6,10 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
+
+	"github.com/jlm-n/qwb/internal/downloadqueue"
 )
 
 func TestDeleteYouTubeSourceRemovesConfirmedFolder(t *testing.T) {
@@ -53,9 +56,11 @@ func TestDeleteYouTubeSourceRejectsReplacementSymlinkAndActiveDownload(t *testin
 	source := testSource(t, handler, "https://youtube.com/@Example", true)
 	target := sourcePath(source.ID)
 	request[Source](t, handler, http.MethodPut, target+"/folder", map[string]string{"folder": "Example"}, http.StatusOK)
-	service.downloads = &downloadQueue{jobs: map[int64]DownloadJob{1: {SourceID: source.ID, Status: "running"}}}
+	job := queuedDeletionFixture(t, service, source.ID)
 	request[map[string]string](t, handler, http.MethodDelete, target+"?folder=Example", nil, http.StatusConflict)
-	service.downloads.finish(1, nil)
+	if _, err := service.queue.Cancel(t.Context(), job.ID); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Remove(filepath.Join(root, "Example")); err != nil {
 		t.Fatal(err)
 	}
@@ -68,4 +73,18 @@ func TestDeleteYouTubeSourceRejectsReplacementSymlinkAndActiveDownload(t *testin
 		t.Fatalf("deletion followed replacement symlink: %v", err)
 	}
 	request[Source](t, handler, http.MethodGet, target, nil, http.StatusOK)
+}
+
+func queuedDeletionFixture(t *testing.T, service *Service, sourceID int64) downloadqueue.Job {
+	t.Helper()
+	if err := service.queue.SetPaused(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
+	job, err := service.queue.Enqueue(t.Context(), downloadqueue.Job{
+		Provider: youtubeDownloadProvider, SourceKey: strconv.FormatInt(sourceID, 10), ItemID: sampleID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return job
 }

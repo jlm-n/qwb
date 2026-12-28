@@ -7,10 +7,12 @@ import {
 	IconActivity,
 	IconBookmark,
 	IconBooks,
+	IconBrandPatreon,
 	IconBrandYoutube,
 	IconCalendar,
 	IconCompass,
 	IconDeviceTv,
+	IconDownload,
 	IconFolders,
 	IconHistory,
 	IconInfoCircle,
@@ -25,6 +27,8 @@ import { useLibraryConnection } from './useLibraryConnection.ts'
 
 const discoverSection = { label: 'Discover', path: '/library/discover', icon: IconCompass }
 const youtubeSection = { label: 'YouTube', path: '/library/youtube', icon: IconBrandYoutube }
+const patreonSection = { label: 'Patreon', path: '/library/patreon', icon: IconBrandPatreon }
+const downloadsSection = { label: 'Downloads', path: '/downloads', icon: IconDownload }
 const librarySections = [
 	{ label: 'Files', path: '/library/files', icon: IconFolders },
 	{ label: 'TV Shows', path: '/library/tv', icon: IconDeviceTv },
@@ -33,6 +37,8 @@ const librarySections = [
 	discoverSection,
 	{ label: 'Watchlist', path: '/library/watchlist', icon: IconBookmark },
 	youtubeSection,
+	patreonSection,
+	downloadsSection,
 ]
 const addHistorySection = { label: 'Add history', path: '/library/add-history', icon: IconHistory }
 const libraryViews = [...librarySections, addHistorySection]
@@ -71,7 +77,10 @@ function LibraryHeader({
 			label: 'qBittorrent',
 			links: libraryAvailable ? [torrentSection, monitoringSection, addHistorySection] : [torrentSection, monitoringSection],
 		},
-		{ label: 'Media library', links: libraryAvailable ? librarySections : [librarySection, discoverSection, youtubeSection] },
+		{
+			label: 'Media library',
+			links: libraryAvailable ? librarySections : [librarySection, discoverSection, youtubeSection, patreonSection, downloadsSection],
+		},
 		{ label: 'QWB', links: [accountSection, aboutSection] },
 	]
 	return (
@@ -100,7 +109,9 @@ export function LibraryLayout() {
 	const isDiscoverPage = Boolean(useMatch(discoverSection.path))
 	const isOldDiscoverPage = Boolean(useMatch('/library/trending'))
 	const isYouTubePage = Boolean(useMatch('/library/youtube/*'))
-	const needsLibrary = isLibraryPage && !(isDiscoverPage || isOldDiscoverPage || isYouTubePage)
+	const isPatreonPage = Boolean(useMatch('/library/patreon/*'))
+	const isDownloadsPage = Boolean(useMatch(downloadsSection.path))
+	const needsLibrary = isLibraryPage && !(isDiscoverPage || isOldDiscoverPage || isYouTubePage || isPatreonPage)
 	const isTorrentPage = Boolean(useMatch('/'))
 	const pagePath = pathname.replace(trailingSlashes, '').toLowerCase()
 	const isLibraryTablePage = libraryViews.some(({ path }) => path === pagePath)
@@ -112,8 +123,16 @@ export function LibraryLayout() {
 	const { status, revision, readError, actions, refresh, retry } = useLibraryConnection(needsLibrary)
 	const context = { ...getCapabilities(status), revision } satisfies LibraryOutletContext
 	const hasContentHeading =
-		isAboutPage || isAccountPage || isMonitoringPage || isTvShowDetail || isMovieDetail || isDiscoverPage || isYouTubePage
-	const scrolls = isLibraryPage || isAboutPage || isAccountPage || isMonitoringPage
+		isAboutPage ||
+		isAccountPage ||
+		isMonitoringPage ||
+		isTvShowDetail ||
+		isMovieDetail ||
+		isDiscoverPage ||
+		isYouTubePage ||
+		isPatreonPage ||
+		isDownloadsPage
+	const scrolls = isLibraryPage || isAboutPage || isAccountPage || isMonitoringPage || isDownloadsPage
 
 	return (
 		<>

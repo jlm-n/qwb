@@ -16,14 +16,62 @@ import (
 )
 
 func TestNativeTrackerAddUploadsStoppedAndKeepsTheOriginalFileLayout(t *testing.T) {
+	tests := []struct {
+		scenario     string
+		target       string
+		releaseName  string
+		manifestName string
+		filename     string
+		savePath     string
+	}{
+		{
+			scenario:     "matched season uses the library show folder",
+			target:       `{"target":{"kind":"season","showKey":"tvdb_15","season":1}}`,
+			releaseName:  "Local Show S01 WEB-DL",
+			manifestName: "Local.Show.S01",
+			filename:     "Local.Show.S01/Local.Show.S01E01.mkv",
+			savePath:     "/shows/Local.Show.2023",
+		},
+		{
+			scenario:     "library file uses the magic-wand movie folder",
+			target:       `{"target":{"kind":"file","root":"movies","path":"Local.Film.2023/Special.Edition/film.mkv","normalizeLocation":true}}`,
+			releaseName:  "Local Film 2023 2160p BluRay",
+			manifestName: "[Group] Local Film 2023 (2160p BluRay).mkv",
+			filename:     "[Group] Local Film 2023 (2160p BluRay).mkv",
+			savePath:     "/films/Group.Local.Film.2023.2160p.BluRay",
+		},
+		{
+			scenario:     "library folder uses the magic-wand episode folder",
+			target:       `{"target":{"kind":"folder","root":"tvshows","path":"Local.Show.2023/Season 1","normalizeLocation":true}}`,
+			releaseName:  "Local Show S02E03 WEB-DL",
+			manifestName: "Local Show S02E03 1080p.mkv",
+			filename:     "Local Show S02E03 1080p.mkv",
+			savePath:     "/shows/Local.Show/Season.02",
+		},
+		{
+			scenario:     "file search without normalization uses the selected parent",
+			target:       `{"target":{"kind":"file","root":"movies","path":"Local.Film.2023/Special.Edition/film.mkv"}}`,
+			releaseName:  "Local Film 2023 2160p BluRay",
+			manifestName: "[Group] Local Film 2023 (2160p BluRay).mkv",
+			filename:     "[Group] Local Film 2023 (2160p BluRay).mkv",
+			savePath:     "/films/Local.Film.2023/Special.Edition",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.scenario, func(t *testing.T) {
+			checkNativeTrackerAdd(t, test.target, test.releaseName, test.manifestName, test.filename, test.savePath)
+		})
+	}
+}
+
+func checkNativeTrackerAdd(t *testing.T, target, releaseName, manifestName, filename, savePath string) {
+	t.Helper()
 	const hash = "1111111111111111111111111111111111111111"
 	const torrent = "d4:infodee"
-	const filename = "Local.Show.S01/Local.Show.S01E01.mkv"
-	const savePath = "/shows/Local.Show.2023"
 	fixtureTracker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/torrents/filter":
-			_, _ = io.WriteString(w, `{"data":[{"id":11,"attributes":{"name":"Local Show S01 WEB-DL","tmdb_id":123,"tvdb_id":15,"season_number":1,"category":"TV Show","download_link":"download/11"}}]}`)
+			_, _ = fmt.Fprintf(w, `{"data":[{"id":11,"attributes":{"name":%q,"tmdb_id":123,"tvdb_id":15,"season_number":1,"download_link":"download/11"}}]}`, releaseName)
 		case "/download/11":
 			_, _ = io.WriteString(w, torrent)
 		default:
@@ -56,7 +104,7 @@ func TestNativeTrackerAddUploadsStoppedAndKeepsTheOriginalFileLayout(t *testing.
 				t.Error("file content changed during qBittorrent upload")
 			}
 			if r.URL.Path == "/api/v2/torrents/parseMetadata" {
-				_, _ = fmt.Fprintf(w, `[{"hash":%q,"info":{"name":"Local.Show.S01","files":[{"path":%q}]}}]`, hash, filename)
+				_, _ = fmt.Fprintf(w, `[{"hash":%q,"info":{"name":%q,"files":[{"path":%q}]}}]`, hash, manifestName, filename)
 				return
 			}
 			additions.Add(1)
@@ -81,7 +129,7 @@ func TestNativeTrackerAddUploadsStoppedAndKeepsTheOriginalFileLayout(t *testing.
 		case "/api/v2/torrents/setLocation":
 			moves.Add(1)
 			if r.FormValue("location") != savePath || r.FormValue("hashes") != hash || additions.Load() != 1 {
-				t.Error("setLocation did not target the uploaded torrent and selected folder")
+				t.Errorf("setLocation did not target the uploaded torrent at %s: %v", savePath, r.Form)
 			}
 		default:
 			t.Errorf("unexpected qBittorrent action: %s", r.URL.Path)
@@ -107,7 +155,7 @@ func TestNativeTrackerAddUploadsStoppedAndKeepsTheOriginalFileLayout(t *testing.
 		t.Fatal(err)
 	}
 	searchHandler := search.Handler()
-	addHandler := search.AddHandler(client, TrackerDownloadRoots{TVShows: "/shows"})
+	addHandler := search.AddHandler(client, TrackerDownloadRoots{Movies: "/films", TVShows: "/shows"})
 	call := func(handler http.Handler, route, owner, body string, status int, dest any) {
 		t.Helper()
 		request := httptest.NewRequest(http.MethodPost, route, strings.NewReader(body))
@@ -124,7 +172,7 @@ func TestNativeTrackerAddUploadsStoppedAndKeepsTheOriginalFileLayout(t *testing.
 		}
 	}
 	var result trackerSearchResponse
-	call(searchHandler, trackerSearchPath, "user-a", `{"target":{"kind":"season","showKey":"tvdb_15","season":1}}`, http.StatusOK, &result)
+	call(searchHandler, trackerSearchPath, "user-a", target, http.StatusOK, &result)
 	if len(result.Releases) != 1 {
 		t.Fatalf("unexpected tracker search results: %+v", result)
 	}
@@ -149,7 +197,7 @@ func TestNativeTrackerAddUploadsStoppedAndKeepsTheOriginalFileLayout(t *testing.
 	}
 }
 
-func TestNativeTrackerAddUsesSelectedFolderAndNewTorrentName(t *testing.T) {
+func TestNativeTrackerAddSavePathFollowsTheReleaseName(t *testing.T) {
 	adder := trackerAdder{roots: TrackerDownloadRoots{Movies: "/films", TVShows: "/shows"}}
 	movie := qbittorrent.TorrentManifest{
 		Name: "A New Release 2024 2160p BluRay.mkv", Files: []string{"A New Release 2024 2160p BluRay.mkv"},
@@ -161,6 +209,8 @@ func TestNativeTrackerAddUsesSelectedFolderAndNewTorrentName(t *testing.T) {
 	bracketedMovie := qbittorrent.TorrentManifest{Name: bracketedName, Files: []string{bracketedName}}
 	const bracketedPath = "/films/Baws.Violet.Evergarden.The.Movie.v2.BD.4K.HEVC.TrueHD.04D69662"
 	episode := qbittorrent.TorrentManifest{Name: "New Show S02E03 1080p", Files: []string{"episode.mkv"}}
+	season := qbittorrent.TorrentManifest{Name: "New Show S02 1080p", Files: []string{"New.Show.S02/episode.mkv"}}
+	special := qbittorrent.TorrentManifest{Name: "New Show S00E01 1080p", Files: []string{"special.mkv"}}
 	for _, trial := range []struct {
 		target   TrackerTarget
 		manifest qbittorrent.TorrentManifest
@@ -170,16 +220,27 @@ func TestNativeTrackerAddUsesSelectedFolderAndNewTorrentName(t *testing.T) {
 		{TrackerTarget{Kind: "movie", Folder: "Old release"}, multi, "/films"},
 		{TrackerTarget{Kind: "movie", Folder: "Old release"}, bracketedMovie, bracketedPath},
 		{TrackerTarget{Kind: "torrent", Title: "Old name"}, bracketedMovie, bracketedPath},
+		{TrackerTarget{Kind: "folder", Root: "tvshows", Folder: "Old.Show/Season 1", NormalizeLocation: true}, episode, "/shows/New.Show/Season.02"},
+		{TrackerTarget{Kind: "folder", Root: "tvshows", Folder: "Old.Show/Season 1", NormalizeLocation: true}, season, "/shows/New.Show"},
+		{TrackerTarget{Kind: "file", Root: "tvshows", Folder: "Old.Show/Season 1", NormalizeLocation: true}, special, "/shows/New.Show/Specials"},
+		{TrackerTarget{Kind: "file", Root: "movies", Folder: "Selected parent", NormalizeLocation: true}, bracketedMovie, bracketedPath},
+		{TrackerTarget{Kind: "folder", Root: "movies", Folder: "Selected parent", NormalizeLocation: true}, multi, "/films"},
+		{TrackerTarget{Kind: "file", Root: "movies", Folder: "Selected parent", NormalizeLocation: true}, episode, "/shows/New.Show/Season.02"},
+		{TrackerTarget{Kind: "folder", Root: "tvshows", Folder: "Selected parent", NormalizeLocation: true}, multi, "/films"},
 		{TrackerTarget{Kind: "folder", Root: "tvshows", Folder: "Folder/Season 1"}, movie, "/shows/Folder/Season 1"},
 		{TrackerTarget{Kind: "file", Root: "movies", Folder: "Selected parent"}, movie, "/films/Selected parent"},
 		{TrackerTarget{Kind: "torrent", Title: "Old name"}, episode, "/shows/New.Show/Season.02"},
 	} {
 		got, err := adder.savePath(trial.target, trial.manifest)
 		if err != nil || got != trial.path {
-			t.Errorf("savePath %s = %q, %v; want %q", trial.target.Kind, got, err, trial.path)
+			t.Errorf("savePath for %s target and release %q = %q, %v; want %q", trial.target.Kind, trial.manifest.Name, got, err, trial.path)
 		}
 	}
 	if _, err := adder.savePath(TrackerTarget{Kind: "folder", Root: "movies", Folder: "../outside"}, movie); err == nil {
 		t.Fatal("selected folder escaped its configured root")
+	}
+	adder.roots.Movies = "/films/../outside"
+	if _, err := adder.savePath(TrackerTarget{Kind: "folder", Root: "movies", Folder: "Selected parent", NormalizeLocation: true}, movie); err == nil {
+		t.Fatal("accepted a configured root with parent traversal")
 	}
 }

@@ -100,6 +100,39 @@ func TestYouTubeDownloadConcurrency(t *testing.T) {
 	}
 }
 
+func TestPatreonConfigurationUsesTheSharedQueueAndSeparateCatalog(t *testing.T) {
+	work := t.TempDir()
+	settings := map[string]string{
+		"QWB_PATREON_ENABLED":              "1",
+		"QWB_PATREON_DATABASE":             "subscriptions/patreon.sqlite",
+		"QWB_PATREON_YTDLP_PATH":           "bin/yt-dlp",
+		"QWB_PATREON_MEDIA_DIR":            "videos/patreon",
+		"QWB_PATREON_COOKIES_FILE":         "secrets/patreon.cookies.txt",
+		"QWB_PATREON_DOWNLOAD_CONCURRENCY": "2",
+		"QWB_YOUTUBE_DATABASE":             "subscriptions/shared.sqlite",
+	}
+	got, err := load(work, lookup(settings))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.PatreonEnabled || got.YouTubeEnabled || got.PatreonDatabase != filepath.Join(work, settings["QWB_PATREON_DATABASE"]) ||
+		got.YouTubeDatabase != filepath.Join(work, settings["QWB_YOUTUBE_DATABASE"]) ||
+		got.PatreonYTDLPPath != filepath.Join(work, settings["QWB_PATREON_YTDLP_PATH"]) ||
+		got.PatreonMediaDir != filepath.Join(work, settings["QWB_PATREON_MEDIA_DIR"]) ||
+		got.PatreonCookiesFile != filepath.Join(work, settings["QWB_PATREON_COOKIES_FILE"]) || got.PatreonDownloadConcurrency != 2 {
+		t.Fatal("Patreon configuration did not resolve its own catalog and the existing queue path")
+	}
+	settings["QWB_PATREON_DOWNLOAD_CONCURRENCY"] = "9"
+	if _, err := load(work, lookup(settings)); err == nil || !strings.Contains(err.Error(), "QWB_PATREON_DOWNLOAD_CONCURRENCY") {
+		t.Fatalf("expected the invalid concurrency to be rejected, got %v", err)
+	}
+	delete(settings, "QWB_PATREON_DOWNLOAD_CONCURRENCY")
+	settings["QWB_PATREON_DATABASE"] = settings["QWB_YOUTUBE_DATABASE"]
+	if _, err := load(work, lookup(settings)); err == nil || !strings.Contains(err.Error(), "QWB_PATREON_DATABASE") {
+		t.Fatalf("expected the shared catalog to be rejected, got %v", err)
+	}
+}
+
 func TestLocalDevelopmentAuthRequiresDirectLoopback(t *testing.T) {
 	for _, test := range []struct {
 		name        string

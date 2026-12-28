@@ -72,12 +72,13 @@ type freshness struct {
 }
 
 type inventoryState struct {
-	ScannedAt        *string
-	FilesystemError  *string
-	Roots            map[string]rootStatus
-	TorrentRefreshed *string
-	TorrentError     *string
-	TorrentInventory string
+	ScannedAt         *string
+	FilesystemError   *string
+	Roots             map[string]rootStatus
+	TorrentRefreshed  *string
+	TorrentError      *string
+	TorrentInventory  string
+	TorrentMaximumAge time.Duration
 }
 
 func (s *Service) column(table, column string) bool {
@@ -124,7 +125,10 @@ func (s *Service) buildFileQuery() error {
 }
 
 func (s *Service) readState(ctx context.Context, db reader) (inventoryState, error) {
-	state := inventoryState{Roots: make(map[string]rootStatus), TorrentInventory: "unavailable"}
+	state := inventoryState{
+		Roots: make(map[string]rootStatus), TorrentInventory: "unavailable",
+		TorrentMaximumAge: s.opts.InventoryRefresh.Intervals.MaximumAge("torrents"),
+	}
 	if s.tables["roots"] {
 		rows, err := db.QueryContext(ctx, "SELECT id, last_scan_at FROM roots")
 		if err != nil {
@@ -260,12 +264,26 @@ func (s *Service) inventory(ctx context.Context, root, folder string) (inventory
 	return state, files, tx.Commit()
 }
 
+func refreshWarningAge(interval time.Duration) time.Duration {
+	return 2 * max(interval, 0)
+}
+
+func refreshExpired(now, refreshedAt time.Time, maximumAge time.Duration) bool {
+	return maximumAge > 0 && now.After(refreshedAt.Add(maximumAge))
+}
+
 func refresh(last, failure *string, maximumAge time.Duration) freshness {
 	if last == nil {
 		return freshness{RefreshedAt: last, Error: failure, Stale: true}
 	}
 	at, err := time.Parse(time.RFC3339Nano, *last)
-	return freshness{RefreshedAt: last, Error: failure, Stale: failure != nil || err != nil || time.Since(at) >= maximumAge}
+	return freshness{RefreshedAt: last, Error: failure, Stale: failure != nil && *failure != "" || err != nil || refreshExpired(time.Now(), at, maximumAge)}
+}
+
+func (s *Service) rootFreshness(root rootStatus) freshness {
+	result := refresh(root.LastScanAt, root.Error, s.opts.InventoryRefresh.Intervals.MaximumAge(root.ID))
+	result.Stale = result.Stale || root.Stale || len(root.UnreadablePaths) > 0
+	return result
 }
 
 func (s *Service) status(ctx context.Context) (any, error) {
@@ -281,19 +299,17 @@ func (s *Service) status(ctx context.Context) (any, error) {
 			entry = rootStatus{ID: root, Stale: true}
 		}
 		list = append(list, entry)
-		fresh := refresh(entry.LastScanAt, entry.Error, time.Hour)
-		fresh.Stale = fresh.Stale || entry.Stale || len(entry.UnreadablePaths) > 0
-		refreshes[root] = fresh
+		refreshes[root] = s.rootFreshness(entry)
 	}
-	filesystem := refresh(state.ScannedAt, state.FilesystemError, time.Hour)
+	filesystem := refresh(state.ScannedAt, state.FilesystemError, 0)
 	filesystem.Stale = filesystem.Stale || refreshes["movies"].Stale || refreshes["tvshows"].Stale
 	refreshes["filesystem"] = filesystem
-	refreshes["torrents"] = refresh(state.TorrentRefreshed, state.TorrentError, 15*time.Minute)
+	refreshes["torrents"] = refresh(state.TorrentRefreshed, state.TorrentError, state.TorrentMaximumAge)
 	for key, freshness := range s.metadataStatus(ctx) {
 		refreshes[key] = freshness
 	}
 	info := s.mediaInfoStatus(ctx)
-	infoFreshness := refresh(info.RefreshedAt, info.Error, time.Duration(1<<63-1))
+	infoFreshness := refresh(info.RefreshedAt, info.Error, 0)
 	infoFreshness.Running = info.Running
 	refreshes["mediainfo"] = infoFreshness
 	progress := s.inventoryProgress()
@@ -369,10 +385,10 @@ func (s *Service) UnassociatedTotals(ctx context.Context) (map[string]any, error
 		return nil, err
 	}
 	date, _ := time.Parse(time.RFC3339Nano, *state.TorrentRefreshed)
-	stale := refresh(state.TorrentRefreshed, state.TorrentError, 15*time.Minute).Stale
+	stale := refresh(state.TorrentRefreshed, state.TorrentError, state.TorrentMaximumAge).Stale
 	for _, root := range roots {
 		value := state.Roots[root]
-		stale = stale || value.Stale || refresh(value.LastScanAt, value.Error, time.Hour).Stale
+		stale = stale || s.rootFreshness(value).Stale
 		if value.LastScanAt != nil {
 			saved, err := time.Parse(time.RFC3339Nano, *value.LastScanAt)
 			if err == nil && saved.Before(date) {

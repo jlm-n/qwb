@@ -147,6 +147,79 @@ test('adds, edits, changes pause state and confirms removal of a YouTube source'
 	expect(requests).toEqual(['POST sources', 'PATCH sources/1', 'PATCH sources/1', 'DELETE sources/1'])
 })
 
+test('creates one channel that syncs both selected and manually entered playlists', async () => {
+	const discovered = 'https://www.youtube.com/playlist?list=PL_sample'
+	const manual = 'https://www.youtube.com/playlist?list=PL_manual'
+	const another = 'https://www.youtube.com/playlist?list=PL_other'
+	let current: YouTubeSource | undefined
+	youtubeApi((path, method, init) => {
+		if (path === 'sources' && method === 'GET') {
+			return Response.json({ sources: current ? [current] : [] })
+		}
+		if (path === 'playlists' && method === 'POST') {
+			expect(JSON.parse(String(init?.body))).toEqual({ url: source.url })
+			return Response.json({
+				playlists: [
+					{ url: another, title: 'Another playlist' },
+					{ url: discovered, title: 'From the channel' },
+				],
+			})
+		}
+		if (path === 'sources' && method === 'POST') {
+			current = { ...source, ...JSON.parse(String(init?.body)) }
+			return Response.json(current)
+		}
+		throw new Error(`Unexpected request ${method} ${path}`)
+	})
+	renderSources()
+	fireEvent.click(await screen.findByRole('button', { name: 'Add source' }))
+	const add = within(await screen.findByRole('dialog', { name: 'Add YouTube source' }))
+	expect(add.getByRole<HTMLInputElement>('radio', { name: 'All channel videos' }).checked).toBe(true)
+	fireEvent.change(add.getByLabelText('YouTube URL'), { target: { value: discovered } })
+	expect(add.getByRole<HTMLButtonElement>('button', { name: 'Add source' }).disabled).toBe(true)
+	fireEvent.change(add.getByLabelText('YouTube URL'), { target: { value: source.url } })
+	fireEvent.change(add.getByLabelText('Label'), { target: { value: source.label } })
+	fireEvent.click(add.getByRole('radio', { name: 'Selected playlists' }))
+	expect(add.getByRole<HTMLButtonElement>('button', { name: 'Add source' }).disabled).toBe(true)
+	fireEvent.change(add.getByLabelText('Playlist URLs'), {
+		target: { value: `${discovered}\nhttps://m.youtube.com/watch?v=example&list=PL_manual` },
+	})
+	fireEvent.click(add.getByRole('button', { name: 'Load channel playlists' }))
+	expect((await add.findByRole<HTMLInputElement>('checkbox', { name: 'From the channel' })).checked).toBe(true)
+	fireEvent.click(await add.findByRole('checkbox', { name: 'Another playlist' }))
+	fireEvent.click(add.getByRole('button', { name: 'Add source' }))
+	expect(await screen.findByRole('link', { name: source.label })).toBeTruthy()
+	expect(await screen.findByText('3 playlists')).toBeTruthy()
+	expect(current).toMatchObject({ syncMode: 'playlists', playlistUrls: [discovered, manual, another] })
+})
+
+test('converts an existing playlist to a channel while retaining its playlist and folder', async () => {
+	const originalUrl = 'https://www.youtube.com/playlist?list=PL_existing'
+	let current: YouTubeSource = { ...source, kind: 'playlist', url: originalUrl, localFolder: 'Existing downloads' }
+	youtubeApi((path, method, init) => {
+		if (path === 'sources' && method === 'GET') {
+			return Response.json({ sources: [current] })
+		}
+		if (path === 'sources/1' && method === 'PATCH') {
+			const converted = JSON.parse(String(init?.body))
+			expect(converted).toMatchObject({ url: source.url, syncMode: 'playlists', playlistUrls: [originalUrl] })
+			current = { ...current, ...converted, kind: 'channel' }
+			return Response.json(current)
+		}
+		throw new Error(`Unexpected request ${method} ${path}`)
+	})
+	renderSources()
+	expect(await screen.findByText('Standalone playlist')).toBeTruthy()
+	await openSourceAction(source.label, 'Edit')
+	const edit = within(await screen.findByRole('dialog', { name: 'Edit YouTube source' }))
+	fireEvent.click(edit.getByRole('switch', { name: 'Use this playlist under a channel' }))
+	expect(edit.getByLabelText<HTMLTextAreaElement>('Playlist URLs').value).toBe(originalUrl)
+	fireEvent.change(edit.getByLabelText('YouTube URL'), { target: { value: source.url } })
+	fireEvent.click(edit.getByRole('button', { name: 'Save changes' }))
+	expect(await screen.findByText('1 playlist')).toBeTruthy()
+	expect(current.localFolder).toBe('Existing downloads')
+})
+
 test('confirms deletion of the assigned YouTube folder and sends its exact path', async () => {
 	const localFolder = 'Channels/Épisodes 100% & extras'
 	let removed = false
