@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -48,27 +49,28 @@ func c411AutomaticCriteria(target Target) Criteria {
 	return criteria
 }
 
+func c411ExplicitCriteria(criteria Criteria) TrackerCriteria {
+	report := TrackerCriteria{Tracker: c411Name, Criteria: criteria}
+	if criteria.TVDBID > 0 {
+		report.Criteria = Criteria{}
+		report.Unsupported = []string{"tvdbId"}
+	}
+	return report
+}
+
 func (service *Service) searchC411(ctx context.Context, request Request, criteria Criteria) (Page, TrackerCriteria, error) {
+	project := releaseProjection(request)
+	if request.Advanced != nil {
+		report := c411ExplicitCriteria(criteria)
+		if len(report.Unsupported) != 0 {
+			return Page{Error: "This tracker does not support the selected search criteria (TVDB ID)."}, report, nil
+		}
+		return service.searchAdvancedC411(ctx, report, strings.TrimSpace(request.Query), criteria.mediaKind(), project)
+	}
 	target := request.Target
 	kind := targetMediaKind(target)
 	name := normalizeQuery(extension.ReplaceAllString(request.Query, ""))
 	base := mediaQuery(target)
-	project := releaseProjection(request)
-	if request.Advanced != nil {
-		report := TrackerCriteria{Tracker: c411Name, Criteria: criteria}
-		if criteria.TVDBID > 0 {
-			report.Criteria = Criteria{}
-			report.Unsupported = []string{"tvdbId"}
-			return Page{Error: "This tracker does not support the selected search criteria (TVDB ID)."}, report, nil
-		}
-		if name == "" && !criteria.hasID() {
-			name = base
-		}
-		if criteria.Season != nil || criteria.Episode != nil {
-			kind = "tv"
-		}
-		return service.searchAdvancedC411(ctx, report, name, kind, project)
-	}
 	criteria = c411AutomaticCriteria(target)
 	report := TrackerCriteria{Tracker: c411Name, Criteria: criteria}
 	if name == "" && (!criteria.hasID() || target.Kind == "cross-seed") {
@@ -123,7 +125,10 @@ func (service *Service) searchAdvancedC411(ctx context.Context, report TrackerCr
 
 func c411Query(name, kind string, criteria Criteria) c411.Query {
 	if criteria.Season != nil && criteria.Episode == nil {
-		name = nameWithRefinement(name, fmt.Sprintf("s%02d", *criteria.Season))
+		marker := fmt.Sprintf("s%02d", *criteria.Season)
+		if !slices.ContainsFunc(strings.Fields(name), func(word string) bool { return strings.EqualFold(word, marker) }) {
+			name = strings.TrimSpace(name + " " + marker)
+		}
 	}
 	return c411.Query{Title: name, Kind: kind, TMDBID: criteria.TMDBID, IMDbID: criteria.IMDBID, Season: criteria.Season, Episode: criteria.Episode}
 }

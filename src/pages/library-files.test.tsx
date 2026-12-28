@@ -276,6 +276,9 @@ test('opens the Library torrent search drawer for a folder', async () => {
 			if (pathname === '/api/library/v1/folders') {
 				return Promise.resolve(Response.json({ folders: [showFolder, rootLevel], total: 2 }))
 			}
+			if (pathname === '/api/library/v1/media/tracker-search-options') {
+				return Promise.resolve(Response.json({ query: 'Example Show', criteria: {}, trackers: ['Aither'], trackerCriteria: [] }))
+			}
 			expect(pathname).toBe('/api/library/v1/media/tracker-search')
 			expect(options?.method).toBe('POST')
 			search(JSON.parse(String(options?.body)))
@@ -312,8 +315,17 @@ test('opens the Library torrent search drawer for a folder', async () => {
 	fireEvent.click(within(row).getByRole('button', { name: 'Search trackers for /tvshows/Example Show' }))
 	const dialog = within(await screen.findByRole('dialog'))
 	expect(dialog.getByText('Find torrents')).toBeTruthy()
+	const submit = dialog.getByRole<HTMLButtonElement>('button', { name: 'Search' })
+	await waitFor(() => expect(submit.disabled).toBe(false))
+	expect(dialog.getByLabelText<HTMLInputElement>('Tracker search query').value).toBe('Example Show')
+	expect(search).not.toHaveBeenCalled()
+	fireEvent.click(submit)
 	expect(await dialog.findByText('No releases found.')).toBeTruthy()
-	expect(search).toHaveBeenCalledWith({ target: { kind: 'folder', root: 'tvshows', path: 'Example Show', normalizeLocation: true } })
+	expect(search).toHaveBeenCalledExactlyOnceWith({
+		target: { kind: 'folder', root: 'tvshows', path: 'Example Show', normalizeLocation: true },
+		query: 'Example Show',
+		criteria: {},
+	})
 })
 
 test('expands, paginates, and reuses cached folder branches recursively', async () => {
@@ -517,6 +529,8 @@ test('searches and deletes an individual file without targeting its folder or si
 					return Promise.resolve(Response.json({ folders: [{ ...showFolder, fileCount: files.length }], total: 1 }))
 				case '/api/library/v1/folders/children':
 					return Promise.resolve(Response.json({ entries: files.map((file) => ({ kind: 'file', file })), total: files.length }))
+				case '/api/library/v1/media/tracker-search-options':
+					return Promise.resolve(Response.json({ query: 'Episode 1', criteria: {}, trackers: ['Aither'], trackerCriteria: [] }))
 				case '/api/library/v1/media/tracker-search': {
 					search(JSON.parse(String(options?.body)))
 					return Promise.resolve(Response.json({ targetLabel: 'Episode 1', releases: [], errors: [] }))
@@ -542,20 +556,20 @@ test('searches and deletes an individual file without targeting its folder or si
 
 	fireEvent.click(row.getByRole('button', { name: `Search trackers for ${location}` }))
 	const trackerDialog = within(await screen.findByRole('dialog'))
-	expect(await trackerDialog.findByText('No releases found.')).toBeTruthy()
 	const trackerTarget = { ...target, normalizeLocation: true }
-	expect(search).toHaveBeenCalledExactlyOnceWith({ target: trackerTarget })
 	const query = trackerDialog.getByLabelText<HTMLInputElement>('Tracker search query')
-	expect(query.value).toBe('Episode 1.mkv')
+	const submit = trackerDialog.getByRole<HTMLButtonElement>('button', { name: 'Search' })
+	await waitFor(() => expect(submit.disabled).toBe(false))
+	expect(query.value).toBe('Episode 1')
+	expect(search).not.toHaveBeenCalled()
 
-	fireEvent.click(trackerDialog.getByRole('button', { name: 'Search' }))
-	await waitFor(() => expect(search).toHaveBeenCalledTimes(2))
-	expect(search).toHaveBeenLastCalledWith({ target: trackerTarget })
-	await trackerDialog.findByText('No releases found.')
+	fireEvent.click(submit)
+	expect(await trackerDialog.findByText('No releases found.')).toBeTruthy()
+	expect(search).toHaveBeenCalledExactlyOnceWith({ target: trackerTarget, query: 'Episode 1', criteria: {} })
 
 	fireEvent.change(query, { target: { value: 'Episode 1 1080p' } })
-	fireEvent.click(trackerDialog.getByRole('button', { name: 'Search' }))
-	await waitFor(() => expect(search).toHaveBeenLastCalledWith({ target: trackerTarget, query: 'Episode 1 1080p' }))
+	fireEvent.click(submit)
+	await waitFor(() => expect(search).toHaveBeenLastCalledWith({ target: trackerTarget, query: 'Episode 1 1080p', criteria: {} }))
 	fireEvent.click(trackerDialog.getByRole('button', { name: 'Close' }))
 	await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 

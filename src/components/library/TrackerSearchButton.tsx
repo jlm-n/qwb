@@ -1,4 +1,4 @@
-import { requestLibraryMedia, useLibraryMedia, useLibraryMediaAction } from '@/api/libraryMedia'
+import { useLibraryMedia, useLibraryMediaAction } from '@/api/libraryMedia'
 import { TrackerChip } from '@/components/trackerChips/TrackerChip'
 import { useLibraryTablePreference } from '@/hooks/useLibraryTablePreference'
 import { useProgressiveTrackerSearch } from '@/hooks/useProgressiveTrackerSearch'
@@ -25,7 +25,6 @@ import {
 	type TorrentAddPreview,
 	type TrackerRelease,
 	type TrackerReleaseTracks,
-	type TrackerSearchCriteria,
 	type TrackerSearchOptions,
 	type TrackerSearchResponse,
 	type TrackerSearchSourceTorrent,
@@ -54,7 +53,7 @@ import {
 import { IconCaretDownFilled, IconFileInfo, IconHeadphones, IconSearch, IconSubtitles } from '@tabler/icons-react'
 import clsx from 'clsx'
 import prettyBytes from 'pretty-bytes'
-import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ReleaseSubtitleLanguages } from './MediaFileTags.tsx'
 import { type MediaColumn, MediaTable } from './MediaTable.tsx'
@@ -64,6 +63,7 @@ import { TrackerReleaseColumnsMenu } from './TrackerReleaseColumnsMenu.tsx'
 import {
 	type TrackerCriteriaDraft,
 	TrackerSearchCriteriaControls,
+	draftFromCriteria,
 	initialTrackerCriteria,
 	readTrackerCriteria,
 } from './TrackerSearchCriteriaControls.tsx'
@@ -735,10 +735,6 @@ function TrackerReleaseTable({
 	)
 }
 
-function isTrackerPattern(value: unknown): value is string {
-	return typeof value === 'string' && (value === '' || value.startsWith('/'))
-}
-
 function isTrackerSelection(value: unknown): value is string[] | null {
 	return value === null || (Array.isArray(value) && value.length > 0 && value.every((name) => typeof name === 'string' && name.trim()))
 }
@@ -809,11 +805,6 @@ const compactDrawerStyles = {
 	body: 'max-md:min-w-0 max-md:px-3 max-md:py-2 max-md:pb-[max(0.5rem,env(safe-area-inset-bottom))]',
 	previewFooter: 'max-md:flex-wrap max-md:px-3 max-md:pb-[max(1rem,env(safe-area-inset-bottom))]',
 }
-function initialTrackerLookup(query: string | undefined) {
-	// The server can look up the original torrent by hash even when its name exceeds the explicit query limit.
-	return query && query.length <= TRACKER_QUERY_MAX_LENGTH ? query : undefined
-}
-
 function TrackerContinuationControls({
 	nextPages,
 	loadingTracker,
@@ -843,34 +834,23 @@ function TrackerContinuationControls({
 	)
 }
 
-function useTrackerSearchOptions(target: TrackerTargetRef, enabled: boolean) {
-	const [lookup, setLookup] = useState<{ options?: TrackerSearchOptions }>()
+function useTrackerSearchOptions(target: TrackerTargetRef) {
+	const { data, error, pending, run } = useLibraryMediaAction<TrackerSearchOptions>()
 	useEffect(() => {
-		if (!enabled) {
-			return
-		}
-		const controller = new AbortController()
-		requestLibraryMedia<TrackerSearchOptions>('tracker-search-options', controller.signal, 'POST', { target }).then(
-			(options) => {
-				if (!controller.signal.aborted) {
-					setLookup(options?.criteria && Array.isArray(options.trackers) ? { options } : {})
-				}
-			},
-			() => {
-				if (!controller.signal.aborted) {
-					setLookup({})
-				}
-			}
-		)
-		return () => controller.abort()
-	}, [target, enabled])
-	return { options: lookup?.options, checking: enabled && !lookup }
+		run('tracker-search-options', 'POST', { target })
+	}, [target, run])
+	const options = data?.criteria && Array.isArray(data.trackers) ? data : undefined
+	return {
+		options,
+		checking: pending || !(data || error),
+		error: error ?? (data && !options ? 'Could not load search fields.' : undefined),
+		retry: () => run('tracker-search-options', 'POST', { target }),
+	}
 }
 
 function useTrackerSources(tableId: string, availableTrackers: string[] | undefined) {
 	const [savedTrackers, rememberTrackers] = useLibraryTablePreference(tableId, 'trackerSources', null, isTrackerSelection)
 	const [selection, setSelection] = useState(savedTrackers)
-	const initial = useRef(savedTrackers)
 	const selected = availableTrackers?.filter((tracker) => selection === null || selection.includes(tracker))
 
 	function change(next: Selection) {
@@ -890,30 +870,36 @@ function useTrackerSources(tableId: string, availableTrackers: string[] | undefi
 		return trackers ?? undefined
 	}
 
-	return { initial, selected, change, submit, changed: selection !== savedTrackers }
+	return { selected, change, submit }
 }
 
-function useTrackerQuery(tableId: string, initialQuery?: string, submitInitialQuery = false) {
-	const [lookupQuery, setLookupQuery] = useState<string>()
-	const [pattern, setPattern] = useLibraryTablePreference(tableId, 'trackerPattern', '', isTrackerPattern)
-	const activePattern = initialQuery === undefined || lookupQuery !== undefined ? pattern : ''
-	const defaultLookup = submitInitialQuery ? initialTrackerLookup(initialQuery) : undefined
-
-	function change(value: string) {
-		const nextPattern = value.startsWith('/') ? value : ''
-		if (nextPattern !== pattern) {
-			setPattern(nextPattern)
-		}
-		setLookupQuery(nextPattern ? '' : value)
+function searchPrefill(target: TrackerTargetRef, label: string, initialQuery?: string, options?: TrackerSearchOptions) {
+	if (target.kind === 'torrent') {
+		return normalizeTorrentSearchPrefill(options?.sourceTorrent?.name ?? label)
 	}
-
-	return {
-		value: activePattern || (lookupQuery ?? initialQuery ?? ''),
-		submitted: (lookupQuery?.trim() ?? defaultLookup) || undefined,
-		regex: compileSearchPattern(activePattern),
-		regexQuery: activePattern,
-		change,
+	if (options?.query !== undefined) {
+		return options.query
 	}
+	if (target.kind === 'file' || target.kind === 'folder') {
+		return initialQuery ?? (target.path.split('/').at(-1) || label)
+	}
+	return initialQuery ?? label
+}
+
+function useTrackerSearchForm(target: TrackerTargetRef, label: string, initialQuery?: string, options?: TrackerSearchOptions) {
+	const [queryDraft, setQueryDraft] = useState<string>()
+	const [criteriaEdits, setCriteriaEdits] = useState<TrackerCriteriaDraft>({})
+	const query = queryDraft ?? searchPrefill(target, label, initialQuery, options)
+	const regex = compileSearchPattern(queryDraft ?? '')
+	const queryError = regex?.error ?? (!regex && [...query].length > TRACKER_QUERY_MAX_LENGTH ? 'Enter up to 200 characters.' : undefined)
+	const submittedQuery = regex ? '' : query.trim()
+	const criteriaDraft = { ...draftFromCriteria(options?.criteria ?? initialTrackerCriteria(target)), ...criteriaEdits }
+	const criteria = readTrackerCriteria(criteriaDraft)
+	const hasTextOrID = Boolean(submittedQuery || criteria?.tmdbId || criteria?.imdbId || criteria?.tvdbId)
+	function changeCriteria(changes: TrackerCriteriaDraft) {
+		setCriteriaEdits((current) => ({ ...current, ...changes }))
+	}
+	return { query, setQueryDraft, regex, queryError, submittedQuery, criteriaDraft, criteria, hasTextOrID, changeCriteria }
 }
 
 function useTrackerBackgroundPages(
@@ -950,34 +936,17 @@ function TrackerResults({
 }) {
 	const search = useProgressiveTrackerSearch()
 	const downloads = useTrackerDownloads()
-	const { run: searchRequest, detectedCriteria } = search
-	const [criteriaDraft, setCriteriaDraft] = useState<TrackerCriteriaDraft | null>(null)
-	const [lastCriteriaDraft, setLastCriteriaDraft] = useState<TrackerCriteriaDraft | null>(null)
-	const crossSeed = target.kind === 'cross-seed'
-	const manualSearch = target.kind === 'torrent'
-	const { options: searchOptions, checking: checkingOptions } = useTrackerSearchOptions(target, manualSearch)
+	const { options: searchOptions, checking: checkingOptions, error: optionsError, retry: retryOptions } = useTrackerSearchOptions(target)
 	const availableTrackers = search.availableTrackers ?? searchOptions?.trackers
 	const sourceTorrent = search.data?.sourceTorrent ?? searchOptions?.sourceTorrent
 	const tableId = releaseTableId[target.kind]
 	const pages = useTrackerResultPages(search.data)
 	const filters = useTrackerReleaseFilters(tableId, pages.releases)
-	const {
-		initial: initialTrackers,
-		selected: selectedTrackers,
-		change: changeTrackers,
-		submit: submitTrackers,
-		changed: trackerSelectionChanged,
-	} = useTrackerSources(tableId, availableTrackers)
-	const query = useTrackerQuery(tableId, manualSearch ? normalizeTorrentSearchPrefill(label) : initialQuery, manualSearch)
-	const { regex } = query
-	const waitingForSearch = manualSearch && !search.hasSearched
-	const { invalid: invalidCriteria, criteria } = readTrackerCriteria(criteriaDraft)
-	const canSearch = !(
-		search.pending ||
-		invalidCriteria ||
-		selectedTrackers?.length === 0 ||
-		(regex && !trackerSelectionChanged && !waitingForSearch && criteriaDraft === lastCriteriaDraft)
-	)
+	const { selected: selectedTrackers, change: changeTrackers, submit: submitTrackers } = useTrackerSources(tableId, availableTrackers)
+	const { query, setQueryDraft, regex, queryError, submittedQuery, criteriaDraft, criteria, hasTextOrID, changeCriteria } =
+		useTrackerSearchForm(target, label, initialQuery, searchOptions)
+	const blocked = !searchOptions || search.pending || queryError || !hasTextOrID
+	const canSearch = !blocked && criteria !== undefined && (selectedTrackers?.length ?? 1) > 0
 	const checkingPages = useTrackerBackgroundPages(pages, filters.active, hidden || search.pending)
 	const trackerStatus = (
 		<TrackerSearchStatus
@@ -987,52 +956,31 @@ function TrackerResults({
 		/>
 	)
 
-	const runSearch = useCallback(
-		(trackers?: string[], query?: string, criteria?: TrackerSearchCriteria) => searchRequest({ target, query, trackers, criteria }),
-		[target, searchRequest]
-	)
-
-	useEffect(() => {
-		if (manualSearch) {
-			return
-		}
-		let cancelled = false
-		queueMicrotask(() => {
-			if (!cancelled) {
-				runSearch(initialTrackers.current ?? undefined)
-			}
-		})
-		return () => {
-			cancelled = true
-		}
-	}, [manualSearch, runSearch, initialTrackers])
-
 	return (
 		<div className={hidden ? 'hidden' : 'flex min-h-0 min-w-0 flex-1 flex-col gap-2'}>
 			<Form
 				className="shrink-0 items-stretch"
 				onSubmit={(event) => {
 					event.preventDefault()
-					if (!canSearch) {
+					if (!(canSearch && criteria)) {
 						return
 					}
 					pages.reset()
-					setLastCriteriaDraft(criteriaDraft)
-					runSearch(submitTrackers(), query.submitted, criteria)
+					search.run({ target, query: submittedQuery, trackers: submitTrackers(), criteria })
 				}}
 			>
 				<div className="flex flex-wrap items-end gap-2 max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-stretch">
 					<Input
 						aria-label="Tracker search query"
-						placeholder="Search trackers"
+						label="Release name"
 						className="min-w-40 flex-1 max-md:col-span-2 max-md:min-w-0"
 						classNames={{ input: 'max-md:text-base' }}
 						isClearable={true}
 						description={regex && 'Filtering loaded releases'}
-						isInvalid={Boolean(regex?.error)}
-						errorMessage={regex?.error}
-						value={query.value}
-						onValueChange={query.change}
+						isInvalid={Boolean(queryError)}
+						errorMessage={queryError}
+						value={query}
+						onValueChange={setQueryDraft}
 					/>
 					{availableTrackers && selectedTrackers && availableTrackers.length > 0 && (
 						<TrackerPicker trackers={availableTrackers} selected={selectedTrackers} onChange={changeTrackers} />
@@ -1047,18 +995,23 @@ function TrackerResults({
 						Search
 					</Button>
 				</div>
-				{crossSeed ? (
-					trackerStatus
-				) : (
-					<TrackerSearchCriteriaControls
-						detected={detectedCriteria ?? searchOptions?.criteria ?? initialTrackerCriteria(target)}
-						draft={criteriaDraft}
-						onChange={setCriteriaDraft}
-						trackerCriteria={search.data?.trackerCriteria ?? searchOptions?.trackerCriteria}
-						pendingDetection={checkingOptions || (!manualSearch && search.pending && !detectedCriteria)}
-						status={trackerStatus}
-					/>
+				<TrackerSearchCriteriaControls
+					draft={criteriaDraft}
+					onChange={changeCriteria}
+					trackerCriteria={search.data?.trackerCriteria}
+					loading={checkingOptions}
+				/>
+				{!(checkingOptions || hasTextOrID) && <p className="text-tiny text-default-600">Enter a release name or a provider ID.</p>}
+				{optionsError && (
+					<div className="flex items-start gap-2">
+						<MediaError message={optionsError} />
+						<Button type="button" size="sm" variant="flat" onPress={retryOptions}>
+							Retry loading fields
+						</Button>
+					</div>
 				)}
+				{searchOptions?.trackers.length === 0 && <MediaError message="No trackers are available for this search." />}
+				{trackerStatus}
 			</Form>
 			<SourceTorrentSummary torrent={sourceTorrent} />
 			{pages.errors.map(({ tracker, message }) => (
@@ -1067,7 +1020,7 @@ function TrackerResults({
 			<TrackerReleaseTable
 				kind={releaseResultKind(target)}
 				tableId={tableId}
-				waitingForSearch={waitingForSearch}
+				waitingForSearch={!search.hasSearched}
 				checkingPages={checkingPages}
 				paginationActions={<TrackerContinuationControls {...pages} checkingPages={checkingPages} />}
 				moreAvailable={pages.nextPages.length > 0}
@@ -1075,7 +1028,7 @@ function TrackerResults({
 				releases={pages.releases}
 				filters={filters}
 				regex={regex}
-				regexQuery={query.regexQuery}
+				regexQuery={regex ? query : ''}
 				onPreviewCrossSeed={onPreviewCrossSeed}
 				downloads={downloads}
 			/>
@@ -1143,9 +1096,7 @@ export function TrackerSearchDialog({
 					<span tabIndex={-1} ref={headingRef} className="text-xl font-semibold tracking-tight outline-none md:text-2xl">
 						{crossSeed ? (selection ? 'Review cross-seed' : 'Find cross-seed candidates') : 'Find torrents'}
 					</span>
-					<span className={clsx('text-small font-normal text-default-600', compactDrawerStyles.label)}>
-						{target.kind === 'show' ? `${label} · Complete series` : label}
-					</span>
+					<span className={clsx('text-small font-normal text-default-600', compactDrawerStyles.label)}>{label}</span>
 				</DrawerHeader>
 				<DrawerBody className={clsx('min-h-0', compactDrawerStyles.body)}>
 					{selection && <CrossSeedDetails release={selection} preview={preview} add={add} />}

@@ -41,7 +41,7 @@ func TestC411SearchReportsUnsupportedOverridesAndKeepsRelevantSeason(t *testing.
 	season := 2
 	size := int64(88)
 	target := Target{Kind: "season", Title: "The Show", TVDBID: 67, Season: &season}
-	setup := service.SearchOptions(ctx, target)
+	setup := service.SearchOptions(Request{Target: target})
 	if !reflect.DeepEqual(setup.Trackers, []string{c411Name}) || len(setup.TrackerCriteria) != 1 || setup.TrackerCriteria[0].Criteria.TVDBID != 0 {
 		t.Fatalf("unexpected C411 criteria: %+v", setup)
 	}
@@ -57,5 +57,35 @@ func TestC411SearchReportsUnsupportedOverridesAndKeepsRelevantSeason(t *testing.
 	result, err = service.Search(ctx, Request{Target: Target{Kind: "cross-seed", Title: "The.Show.S02.1080p"}, ExistingTrackerHosts: []string{"udp://announce.C411.tw.:1337/announce"}})
 	if err != nil || len(result.AvailableTrackers) != 0 || len(result.Releases) != 0 || calls != 1 {
 		t.Fatalf("cross-seed search included a tracker already in use: %+v, %v", result, err)
+	}
+}
+
+func TestC411ExplicitMovieSourceUsesOnlyTheSubmittedSeriesCriteria(t *testing.T) {
+	var calls int
+	client, err := c411.New(c411.Options{Token: "fixture-token", BaseURL: "http://c411.test/", HTTPClient: &http.Client{Transport: c411RoundTrip(func(r *http.Request) (*http.Response, error) {
+		calls++
+		q := r.URL.Query()
+		if q.Get("t") != "tvsearch" || q.Get("q") != "Other Show S02 Proper" || q.Has("tmdbid") || q.Has("imdbid") || q.Has("ep") {
+			t.Errorf("unexpected explicit C411 query: %v", q)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`
+			<rss xmlns:torznab="http://torznab.com/schemas/2015/feed"><channel>
+			<item><title>Other.Show.S02.Proper</title><enclosure url="/1" length="100"/><torznab:attr name="category" value="5000"/></item>
+			</channel></rss>`))}, nil
+	})}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	service, err := New(Options{C411: client})
+	if err != nil {
+		t.Fatal(err)
+	}
+	season := 2
+	result, err := service.Search(context.Background(), Request{
+		Target: Target{Kind: "movie", Title: "Source Film", TMDBID: 67, IMDBID: "tt1234567"},
+		Query:  "Other Show S02 Proper", Advanced: &Criteria{MediaType: "tv", Season: &season},
+	})
+	if err != nil || len(result.Errors) != 0 || len(result.Releases) != 1 || calls != 1 {
+		t.Fatalf("expected one explicit C411 request and its TV result: %+v, %v (%d calls)", result, err, calls)
 	}
 }

@@ -216,7 +216,7 @@ func TestUnit3DValidatesMoviesAndAdvancedIDs(t *testing.T) {
 	if err != nil || len(result.Releases) != 0 || calls.Load() != 1 {
 		t.Fatalf("conflicting movie IDs should be excluded: %+v, %v", result, err)
 	}
-	result, err = service.Search(context.Background(), Request{Target: target, Advanced: &Criteria{IMDBID: "42", TMDBID: 23}})
+	result, err = service.Search(context.Background(), Request{Target: target, Advanced: &Criteria{IMDBID: "42", TMDBID: 23, MediaType: "movie"}})
 	if err != nil || len(result.Releases) != 1 || result.Releases[0].Name != "Example 2025" || result.Criteria.IMDBID != "tt0000042" {
 		t.Fatalf("unexpected advanced tracker result: %+v, %v", result, err)
 	}

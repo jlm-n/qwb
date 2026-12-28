@@ -912,6 +912,18 @@ test('searches for movie replacements and manages individual movie files', async
 			switch (pathname) {
 				case `${api}/titles/${title.key}`:
 					return Promise.resolve(Response.json({ title: { ...title, fileCount: files.length }, files, episodes: [] }))
+				case `${api}/tracker-search-options`: {
+					const { target } = JSON.parse(String(init?.body))
+					const movie = target.kind === 'movie'
+					return Promise.resolve(
+						Response.json({
+							query: movie ? title.title : 'Fixture.Movie.2024',
+							criteria: movie ? { tmdbId: title.metadata?.id, mediaType: 'movie' } : {},
+							trackers: ['Aither'],
+							trackerCriteria: [],
+						})
+					)
+				}
 				case `${api}/tracker-search`: {
 					search(JSON.parse(String(init?.body)))
 					return Promise.resolve(Response.json({ targetLabel: title.title, releases: [], errors: [] }))
@@ -942,8 +954,16 @@ test('searches for movie replacements and manages individual movie files', async
 	const header = within(detailsHeaderFor(heading))
 	fireEvent.click(header.getByRole('button', { name: `Find torrents for ${title.title}` }))
 	const movieSearch = within(await screen.findByRole('dialog'))
+	const movieSubmit = movieSearch.getByRole<HTMLButtonElement>('button', { name: 'Search' })
+	await waitFor(() => expect(movieSubmit.disabled).toBe(false))
+	expect(search).not.toHaveBeenCalled()
+	fireEvent.click(movieSubmit)
 	expect(await movieSearch.findByText('No releases found.')).toBeTruthy()
-	expect(search).toHaveBeenNthCalledWith(1, { target: { kind: 'movie', tmdbId: title.metadata?.id, movieKey: title.key } })
+	expect(search).toHaveBeenNthCalledWith(1, {
+		target: { kind: 'movie', tmdbId: title.metadata?.id, movieKey: title.key },
+		query: title.title,
+		criteria: { tmdbId: title.metadata?.id, mediaType: 'movie' },
+	})
 	fireEvent.click(movieSearch.getByRole('button', { name: 'Close' }))
 	await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 
@@ -952,8 +972,12 @@ test('searches for movie replacements and manages individual movie files', async
 	expect(row.getByTitle('aither.cc')).toBeTruthy()
 	fireEvent.click(row.getByRole('button', { name: `Find torrents for ${filePath}` }))
 	const fileSearch = within(await screen.findByRole('dialog'))
+	const fileSubmit = fileSearch.getByRole<HTMLButtonElement>('button', { name: 'Search' })
+	await waitFor(() => expect(fileSubmit.disabled).toBe(false))
+	expect(search).toHaveBeenCalledTimes(1)
+	fireEvent.click(fileSubmit)
 	expect(await fileSearch.findByText('No releases found.')).toBeTruthy()
-	expect(search).toHaveBeenNthCalledWith(2, { target: fileTarget })
+	expect(search).toHaveBeenNthCalledWith(2, { target: fileTarget, query: 'Fixture.Movie.2024', criteria: {} })
 	fireEvent.click(fileSearch.getByRole('button', { name: 'Close' }))
 	await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 
@@ -1104,6 +1128,15 @@ test.each([
 					return Promise.resolve(showSavePathResponse())
 				case `${detailPath}/show-header`:
 					return pendingHeader
+				case `${api}/tracker-search-options`:
+					return Promise.resolve(
+						Response.json({
+							query: title.title,
+							criteria: { tvdbId: 12, mediaType: 'tv' },
+							trackers: ['Aither'],
+							trackerCriteria: [],
+						})
+					)
 				case `${api}/tracker-search`: {
 					search(JSON.parse(String(init?.body)))
 					return Promise.resolve(Response.json({ targetLabel: title.title, releases: [], errors: [] }))
@@ -1170,9 +1203,17 @@ test.each([
 		expect(showHeader.getByRole('heading', { level: 1, name: title.title })).toBe(heading)
 		fireEvent.click(showHeader.getByRole('button', { name: `Find torrents for ${title.title}` }))
 		const finder = within(await screen.findByRole('dialog'))
-		expect(finder.getByText(`${title.title} · Complete series`)).toBeTruthy()
+		expect(finder.getByText(title.title)).toBeTruthy()
+		const submit = finder.getByRole<HTMLButtonElement>('button', { name: 'Search' })
+		await waitFor(() => expect(submit.disabled).toBe(false))
+		expect(search).not.toHaveBeenCalled()
+		fireEvent.click(submit)
 		expect(await finder.findByText('No releases found.')).toBeTruthy()
-		expect(search).toHaveBeenCalledExactlyOnceWith({ target: { kind: 'show', showKey: title.key } })
+		expect(search).toHaveBeenCalledExactlyOnceWith({
+			target: { kind: 'show', showKey: title.key },
+			query: title.title,
+			criteria: { tvdbId: 12, mediaType: 'tv' },
+		})
 	}
 )
 

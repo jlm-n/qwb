@@ -84,6 +84,7 @@ export interface TrackerRelease extends TrackerReleaseTracks {
 }
 
 export interface TrackerSearchCriteria {
+	mediaType?: 'movie' | 'tv'
 	tmdbId?: number
 	tvdbId?: number
 	imdbId?: string
@@ -98,6 +99,7 @@ export interface TrackerSearchCriteriaByTracker {
 }
 
 export interface TrackerSearchOptions {
+	query: string
 	trackers: string[]
 	criteria: TrackerSearchCriteria
 	trackerCriteria: TrackerSearchCriteriaByTracker[]

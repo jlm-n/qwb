@@ -47,11 +47,12 @@ type Target struct {
 }
 
 type Criteria struct {
-	TMDBID  int64  `json:"tmdbId,omitempty"`
-	TVDBID  int64  `json:"tvdbId,omitempty"`
-	IMDBID  string `json:"imdbId,omitempty"`
-	Season  *int   `json:"season,omitempty"`
-	Episode *int   `json:"episode,omitempty"`
+	MediaType string `json:"mediaType,omitempty"`
+	TMDBID    int64  `json:"tmdbId,omitempty"`
+	TVDBID    int64  `json:"tvdbId,omitempty"`
+	IMDBID    string `json:"imdbId,omitempty"`
+	Season    *int   `json:"season,omitempty"`
+	Episode   *int   `json:"episode,omitempty"`
 }
 
 type Request struct {
@@ -115,6 +116,7 @@ type TrackerCriteria struct {
 }
 
 type SearchOptions struct {
+	Query           string            `json:"query"`
 	Trackers        []string          `json:"trackers"`
 	Criteria        Criteria          `json:"criteria"`
 	TrackerCriteria []TrackerCriteria `json:"trackerCriteria"`

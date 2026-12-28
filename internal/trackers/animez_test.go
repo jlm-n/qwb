@@ -121,3 +121,37 @@ func TestAnimeZSelectionPaginationAndSafeLinks(t *testing.T) {
 		t.Fatalf("cross-seed search included AnimeZ despite an existing copy: %+v, %v", result, err)
 	}
 }
+
+func TestAnimeZExplicitSeriesSourceUsesTheSelectedMovieAndTitle(t *testing.T) {
+	var calls atomic.Int32
+	client, err := animez.New(animez.Options{
+		Username: "fixture-user", Password: "fixture-password", PID: strings.Repeat("9", 32), BaseURL: "http://animez.test/api/v1/jackett/",
+		HTTPClient: &http.Client{Transport: c411RoundTrip(func(r *http.Request) (*http.Response, error) {
+			body := `{"token":"fixture-session"}`
+			if r.URL.Path == "/api/v1/jackett/torrents" {
+				calls.Add(1)
+				q := r.URL.Query()
+				if q.Get("q") != "Other Film Proper" || !reflect.DeepEqual(q["format[]"], []string{"MOVIE"}) || q.Has("tmdbid") {
+					t.Errorf("unexpected explicit AnimeZ defaults: %v", q)
+				}
+				body = `{"current_page":1,"last_page":1,"data":[{"id":42,"file_name":"Other Film Proper 1080p","format":"MOVIE"}]}`
+			}
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+		})},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	service, err := New(Options{AnimeZ: client})
+	if err != nil {
+		t.Fatal(err)
+	}
+	season := 1
+	result, err := service.Search(context.Background(), Request{
+		Target: Target{Kind: "season", Title: "Source Series", TVDBID: 67, Season: &season},
+		Query:  "Other Film Proper", Advanced: &Criteria{MediaType: "movie"},
+	})
+	if err != nil || len(result.Errors) != 0 || len(result.Releases) != 1 || calls.Load() != 1 {
+		t.Fatalf("expected only the selected type and title to be queried: %+v, %v (%d calls)", result, err, calls.Load())
+	}
+}

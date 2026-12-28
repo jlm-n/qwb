@@ -172,10 +172,19 @@ func (search *TrackerSearch) options(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	request := resolved.request
+	if input.Target.Kind == "file" || input.Target.Kind == "folder" {
+		switch resolved.target.Target.Root {
+		case "movies":
+			request.Target.Kind = "movie"
+		case "tvshows":
+			request.Target.Kind = "show"
+		}
+	}
 	return struct {
 		trackers.SearchOptions
 		SourceTorrent *trackerSourceTorrent `json:"sourceTorrent,omitempty"`
-	}{SearchOptions: search.engine.SearchOptions(r.Context(), resolved.request.Target), SourceTorrent: resolved.sourceTorrent}, nil
+	}{SearchOptions: search.engine.SearchOptions(request), SourceTorrent: resolved.sourceTorrent}, nil
 }
 
 func (search *TrackerSearch) releaseMediaInfo(r *http.Request) (any, error) {
@@ -265,8 +274,8 @@ func (search *TrackerSearch) prepareSearch(ctx context.Context, input trackerInp
 	if err != nil {
 		return resolvedTrackerSearch{}, err
 	}
-	if criteria != nil && input.Target.Kind == "cross-seed" {
-		return resolvedTrackerSearch{}, bad("Advanced criteria are available in Find torrents and Find alternatives.")
+	if criteria != nil && strings.TrimSpace(input.Query) == "" && criteria.TMDBID == 0 && criteria.TVDBID == 0 && criteria.IMDBID == "" {
+		return resolvedTrackerSearch{}, bad("Enter a search query or a metadata ID.")
 	}
 	selected := []string(nil)
 	if input.Trackers != nil {
@@ -328,6 +337,10 @@ func parseTrackerCriteria(raw json.RawMessage) (*trackers.Criteria, error) {
 	criteria := &trackers.Criteria{}
 	for name, value := range entries {
 		switch name {
+		case "mediaType":
+			if err := json.Unmarshal(value, &criteria.MediaType); err != nil || (criteria.MediaType != "movie" && criteria.MediaType != "tv") {
+				return nil, bad("Select a valid media type.")
+			}
 		case "tmdbId", "tvdbId":
 			var id int64
 			if err := json.Unmarshal(value, &id); err != nil || id <= 0 || id > 9_007_199_254_740_991 {
@@ -360,6 +373,9 @@ func parseTrackerCriteria(raw json.RawMessage) (*trackers.Criteria, error) {
 		default:
 			return nil, bad("Unknown advanced search criterion.")
 		}
+	}
+	if criteria.MediaType == "movie" && (criteria.TVDBID > 0 || criteria.Season != nil || criteria.Episode != nil) {
+		return nil, bad("Select TV for a TVDB ID, season, or episode.")
 	}
 	return criteria, nil
 }

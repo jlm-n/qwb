@@ -3,6 +3,7 @@ import type {
 	TorrentAddOutcome,
 	TorrentAddPreview,
 	TrackerRelease,
+	TrackerSearchOptions,
 	TrackerSearchResponse,
 	TrackerTargetRef,
 } from '@/types/library-acquisition'
@@ -50,6 +51,39 @@ afterEach(() => {
 	localStorage.clear()
 })
 
+function finderOptions(target: TrackerTargetRef, trackers = ['Aither']): TrackerSearchOptions {
+	const defaults = { query: 'Fixture Show', trackers, criteria: {}, trackerCriteria: [] }
+	switch (target.kind) {
+		case 'episode':
+			return { ...defaults, criteria: { tvdbId: 7, season: 1, episode: 2, mediaType: 'tv' } }
+		case 'season':
+			return { ...defaults, criteria: { tvdbId: 7, season: target.season, mediaType: 'tv' } }
+		case 'show':
+			return { ...defaults, criteria: { tvdbId: 7, mediaType: 'tv' } }
+		case 'movie':
+			return { ...defaults, query: 'Fixture Movie 2025', criteria: { tmdbId: target.tmdbId, mediaType: 'movie' } }
+		case 'folder':
+		case 'file':
+			return { ...defaults, query: target.path.split('/').at(-1) || defaults.query }
+		default:
+			return defaults
+	}
+}
+
+function stubFinderSearch(requests: ReturnType<typeof vi.fn<typeof fetch>>, options: TrackerSearchOptions) {
+	const prefill = vi.fn<typeof fetch>().mockImplementation(() => Promise.resolve(Response.json(options)))
+	vi.stubGlobal('fetch', (input: Parameters<typeof fetch>[0], init: Parameters<typeof fetch>[1]) => {
+		return new URL(String(input)).pathname.endsWith('/tracker-search-options') ? prefill(input, init) : requests(input, init)
+	})
+	return prefill
+}
+
+async function submitFinder(panel: ReturnType<typeof within>) {
+	const search = panel.getByRole('button', { name: 'Search' }) as HTMLButtonElement
+	await waitFor(() => expect(search.disabled).toBe(false))
+	fireEvent.click(search)
+}
+
 async function openFinder(
 	target: TrackerTargetRef,
 	outcome = stopped,
@@ -87,7 +121,8 @@ async function openFinder(
 				throw new Error(`Unexpected fixture endpoint: ${path}`)
 		}
 	})
-	vi.stubGlobal('fetch', requests)
+	const availableTrackers = trackers ?? Array.from(new Set(releases.map(({ tracker }) => tracker)))
+	const prefill = stubFinderSearch(requests, finderOptions(target, availableTrackers))
 	render(
 		<MemoryRouter>
 			<TrackerSearchDialog target={target} label="Fixture Show" onClose={() => undefined} />
@@ -95,10 +130,11 @@ async function openFinder(
 	)
 	const drawer = await screen.findByRole('dialog')
 	const panel = within(drawer)
+	await submitFinder(panel)
 	await panel.findAllByRole('link', { name: viewTrackerRelease })
 	const sent = () =>
 		requests.mock.calls.slice(1).map(([url, init]) => [init?.method, new URL(String(url)).pathname, JSON.parse(String(init?.body))])
-	return { drawer, panel, sent, requests }
+	return { drawer, panel, sent, requests, prefill }
 }
 
 test('shows reported audio track counts and subtitle languages on the matching release', async () => {
@@ -203,13 +239,16 @@ test('shows a completed tracker while others are waiting and retries only the tr
 		expect(new Headers(init?.headers).get('Accept')).toBe('application/x-ndjson')
 		return Promise.resolve(new Response(stream, { headers: { 'Content-Type': 'application/x-ndjson' } }))
 	})
-	vi.stubGlobal('fetch', requests)
+	const options = finderOptions(episodeTarget, trackers)
+	stubFinderSearch(requests, options)
 	render(
 		<MemoryRouter>
 			<TrackerSearchDialog target={episodeTarget} label="Fixture Show" onClose={() => undefined} />
 		</MemoryRouter>
 	)
 	const panel = within(await screen.findByRole('dialog'))
+	expect(requests).not.toHaveBeenCalled()
+	await submitFinder(panel)
 	await waitFor(() => expect(requests).toHaveBeenCalledTimes(1))
 	const write = (event: object) => push(`${JSON.stringify(event)}\n`)
 	await act(() => {
@@ -240,6 +279,8 @@ test('shows a completed tracker while others are waiting and retries only the tr
 	expect(JSON.parse(String(requests.mock.calls[1][1]?.body))).toEqual({
 		target: episodeTarget,
 		trackers: ['Blutopia'],
+		query: options.query,
+		criteria: options.criteria,
 	})
 })
 
@@ -415,7 +456,12 @@ test('searches only the selected trackers and remembers the selection when reope
 	const releases = [release, alternate, animeRelease]
 	const more = [{ tracker: 'Aither', id: 'more-aither' }]
 	const { panel, requests, sent } = await openFinder(episodeTarget, stopped, releases, more, trackers)
-	expect(JSON.parse(String(requests.mock.calls[0][1]?.body))).toEqual({ target: episodeTarget })
+	const options = finderOptions(episodeTarget, trackers)
+	expect(JSON.parse(String(requests.mock.calls[0][1]?.body))).toEqual({
+		target: episodeTarget,
+		query: options.query,
+		criteria: options.criteria,
+	})
 	const button = panel.getByRole('button', { name: 'All trackers' })
 	fireEvent.keyDown(button, { key: 'ArrowDown' })
 	const menu = await screen.findByRole('menu')
@@ -429,73 +475,118 @@ test('searches only the selected trackers and remembers the selection when reope
 	fireEvent.keyDown(aither, { key: 'Escape' })
 	await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
 	expect(panel.getByRole('button', { name: 'Trackers (2 selected)' })).toBeTruthy()
-	fireEvent.click(panel.getByRole('button', { name: 'Search' }))
+	await submitFinder(panel)
 
 	await waitFor(() => expect(panel.queryByRole('button', { name: 'More from Aither' })).toBeNull())
 	expect(await panel.findByText(animeRelease.name)).toBeTruthy()
 	expect(panel.getByText(alternate.name)).toBeTruthy()
 	expect(panel.queryByText(release.name)).toBeNull()
-	expect(sent()).toEqual([['POST', '/api/library/v1/media/tracker-search', { target: episodeTarget, trackers: ['Blutopia', 'AnimeZ'] }]])
+	const selected = { target: episodeTarget, query: options.query, criteria: options.criteria, trackers: ['Blutopia', 'AnimeZ'] }
+	expect(sent()).toEqual([['POST', '/api/library/v1/media/tracker-search', selected]])
 
 	cleanup()
 	const reopened = await openFinder(episodeTarget, stopped, releases, more, trackers)
-	expect(JSON.parse(String(reopened.requests.mock.calls[0][1]?.body))).toEqual({
-		target: episodeTarget,
-		trackers: ['Blutopia', 'AnimeZ'],
-	})
+	expect(JSON.parse(String(reopened.requests.mock.calls[0][1]?.body))).toEqual(selected)
 	expect(reopened.panel.getByRole('button', { name: 'Trackers (2 selected)' })).toBeTruthy()
 })
 
-test('shows detected IDs and lets the user override them or search by title', async () => {
+test('loads the initial tracker inputs without searching and submits exactly the visible fields', async () => {
 	const target = { kind: 'movie', tmdbId: 1161657, movieKey: 'tmdb_1161657' } as const
-	const criteria = { tmdbId: target.tmdbId }
-	const searchRequest = vi.fn<typeof fetch>().mockImplementation(() =>
-		Promise.resolve(
-			Response.json({
-				targetLabel: 'Fixture Movie',
-				releases: [release],
-				errors: [],
-				trackers: ['Aither'],
-				criteria,
-				trackerCriteria: [{ tracker: 'Aither', criteria }],
-			})
-		)
-	)
-	vi.stubGlobal('fetch', searchRequest)
+	const options = finderOptions(target)
+	const searchRequest = vi
+		.fn<typeof fetch>()
+		.mockImplementation(() => Promise.resolve(Response.json({ targetLabel: 'Fixture Movie', releases: [release], errors: [] })))
+	const prefill = stubFinderSearch(searchRequest, options)
 	render(
 		<MemoryRouter>
 			<TrackerSearchDialog target={target} label="Fixture Movie" onClose={() => undefined} />
 		</MemoryRouter>
 	)
 	const panel = within(await screen.findByRole('dialog'))
-	await panel.findByText(release.name)
-	expect(panel.queryByText('TMDB ID 1161657')).toBeNull()
-	fireEvent.click(panel.getByRole('button', { name: 'Advanced search' }))
-	expect(within(panel.getByLabelText('Criteria by tracker')).getByText('TMDB ID 1161657')).toBeTruthy()
+	const query = panel.getByLabelText<HTMLInputElement>('Tracker search query')
 	const tmdb = panel.getByLabelText<HTMLInputElement>('TMDB ID')
 	const imdb = panel.getByLabelText<HTMLInputElement>('IMDb ID')
 	const search = panel.getByRole<HTMLButtonElement>('button', { name: 'Search' })
 	const body = () => JSON.parse(String(searchRequest.mock.calls.at(-1)?.[1]?.body))
+	await waitFor(() => expect(query.value).toBe(options.query))
+	expect(prefill.mock.calls.map(([, request]) => [request?.method, JSON.parse(String(request?.body))])).toEqual([['POST', { target }]])
+	expect(searchRequest).not.toHaveBeenCalled()
+	expect(panel.getByText('Press Search to find releases.')).toBeTruthy()
+	expect(panel.queryByRole('button', { name: 'Advanced search' })).toBeNull()
 	expect(tmdb.value).toBe('1161657')
+	for (const label of ['TVDB ID', 'Season', 'Episode']) {
+		expect(panel.getByLabelText<HTMLInputElement>(label).value).toBe('')
+	}
+	await submitFinder(panel)
+	await panel.findByText(release.name)
+	expect(body()).toEqual({ target, query: options.query, criteria: options.criteria })
+
 	fireEvent.change(tmdb, { target: { value: '' } })
+	fireEvent.change(query, { target: { value: '' } })
+	expect(search.disabled).toBe(true)
 	fireEvent.change(imdb, { target: { value: 'garbage' } })
 	expect(search.disabled).toBe(true)
 	fireEvent.change(imdb, { target: { value: 'tt19848676' } })
-	fireEvent.click(search)
-	await panel.findByText(release.name)
-	expect(body()).toEqual({ target, criteria: { imdbId: 'tt19848676' } })
+	await submitFinder(panel)
+	await waitFor(() => expect(body()).toEqual({ target, query: '', criteria: { imdbId: 'tt19848676', mediaType: 'movie' } }))
 
-	fireEvent.click(panel.getByRole('button', { name: 'Use title only' }))
-	fireEvent.change(panel.getByLabelText('Tracker search query'), { target: { value: 'Riley' } })
-	fireEvent.click(search)
-	await panel.findByText(release.name)
-	expect(body()).toEqual({ target, query: 'Riley', criteria: {} })
+	fireEvent.click(panel.getByRole('button', { name: 'Clear criteria' }))
+	fireEvent.change(query, { target: { value: 'Riley' } })
+	await submitFinder(panel)
+	await waitFor(() => expect(body()).toEqual({ target, query: 'Riley', criteria: {} }))
+})
 
-	fireEvent.click(panel.getByRole('button', { name: 'Use detected criteria' }))
-	expect(tmdb.value).toBe('1161657')
-	fireEvent.click(search)
+test('retries source options without searching or losing edits made before the prefill arrives', async () => {
+	const target = { kind: 'movie', tmdbId: 44 } as const
+	let finishOptions: (options: Response) => void = () => undefined
+	const pendingOptions = new Promise<Response>((resolve) => {
+		finishOptions = resolve
+	})
+	const prefill = vi
+		.fn<typeof fetch>()
+		.mockResolvedValueOnce(Response.json({ error: 'Could not load search fields.' }, { status: 503 }))
+		.mockReturnValueOnce(pendingOptions)
+	const search = vi.fn<typeof fetch>().mockImplementation((input, init) => {
+		if (new URL(String(input)).pathname.endsWith('/tracker-search-options')) {
+			return prefill(input, init)
+		}
+		return Promise.resolve(Response.json({ targetLabel: 'Fixture Movie', releases: [release], errors: [] }))
+	})
+	vi.stubGlobal('fetch', search)
+	render(
+		<MemoryRouter>
+			<TrackerSearchDialog target={target} label="Fixture Movie" onClose={() => undefined} />
+		</MemoryRouter>
+	)
+	const panel = within(await screen.findByRole('dialog'))
+	const query = panel.getByLabelText<HTMLInputElement>('Tracker search query')
+	const tmdb = panel.getByLabelText<HTMLInputElement>('TMDB ID')
+	const submit = panel.getByRole<HTMLButtonElement>('button', { name: 'Search' })
+	const retry = await panel.findByRole('button', { name: 'Retry loading fields' })
+	expect(submit.disabled).toBe(true)
+	expect(search).toHaveBeenCalledTimes(1)
+	fireEvent.click(retry)
+	await waitFor(() => expect(prefill).toHaveBeenCalledTimes(2))
+	expect(submit.disabled).toBe(true)
+	fireEvent.change(query, { target: { value: 'Edited title' } })
+	fireEvent.change(tmdb, { target: { value: '219' } })
+	await act(() =>
+		finishOptions(Response.json({ ...finderOptions(target), criteria: { ...finderOptions(target).criteria, imdbId: 'tt0070000' } }))
+	)
+	expect(query.value).toBe('Edited title')
+	expect(tmdb.value).toBe('219')
+	expect(panel.getByLabelText<HTMLInputElement>('IMDb ID').value).toBe('tt0070000')
+	expect(search.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
+		'/api/library/v1/media/tracker-search-options',
+		'/api/library/v1/media/tracker-search-options',
+	])
+	await submitFinder(panel)
 	await panel.findByText(release.name)
-	expect(body()).toEqual({ target, query: 'Riley' })
+	expect(JSON.parse(String(search.mock.calls[2][1]?.body))).toEqual({
+		target,
+		query: 'Edited title',
+		criteria: { tmdbId: 219, imdbId: 'tt0070000', mediaType: 'movie' },
+	})
 })
 
 test.each<TrackerTargetRef>([episodeTarget, { kind: 'cross-seed', hash: 'b'.repeat(40) }])(
@@ -532,7 +623,11 @@ test.each<{ target: TrackerTargetRef; name: string }>([
 ])('adds a $target.kind release stopped directly from its result row', async ({ target, name }) => {
 	const result = { ...release, name }
 	const { panel, requests, sent } = await openFinder(target, stopped, [result])
-	expect(JSON.parse(String(requests.mock.calls[0][1]?.body))).toEqual({ target })
+	expect(JSON.parse(String(requests.mock.calls[0][1]?.body))).toEqual({
+		target,
+		query: finderOptions(target).query,
+		criteria: finderOptions(target).criteria,
+	})
 	expect(panel.getByRole('link', { name: `View ${name} on Aither` }).getAttribute('href')).toBe(result.detailsUrl)
 	expect(panel.queryByRole('button', { name: 'Preview' })).toBeNull()
 	expect(panel.getByRole('button', { name: `Add stopped: ${name}` }).textContent).toBe('Add stopped')
@@ -1180,7 +1275,7 @@ test('filters the dedicated cross-seed panel against the selected torrent', asyn
 	expect(requests).toHaveBeenCalledTimes(1)
 })
 
-test('restores tracker result patterns without resubmitting tracker search drafts', async () => {
+test('uses a fresh source prefill when reopening after editing a tracker query', async () => {
 	const alternate = { ...release, id: 'alternate-result', name: 'Fixture.Show.S01E03' }
 	const results = [release, alternate]
 	const trackerQuery = (panel: ReturnType<typeof within>): HTMLInputElement => panel.getByLabelText('Tracker search query')
@@ -1192,19 +1287,23 @@ test('restores tracker result patterns without resubmitting tracker search draft
 	cleanup()
 	const source = { kind: 'cross-seed', hash: 'b'.repeat(40) } satisfies TrackerTargetRef
 	const crossSeed = await openFinder(source, stopped, results)
-	expect(trackerQuery(crossSeed.panel).value).toBe('')
+	expect(trackerQuery(crossSeed.panel).value).toBe('Fixture Show')
 	fireEvent.change(trackerQuery(crossSeed.panel), { target: { value: 'unsubmitted lookup' } })
 
 	cleanup()
 	const restored = await openFinder(episodeTarget, stopped, results)
-	expect(trackerQuery(restored.panel).value).toBe('/E02$')
-	expect(restored.panel.queryByText(alternate.name)).toBeNull()
+	expect(trackerQuery(restored.panel).value).toBe('Fixture Show')
+	expect(restored.panel.getByText(alternate.name)).toBeTruthy()
 	expect(restored.requests).toHaveBeenCalledTimes(1)
-	expect(JSON.parse(String(restored.requests.mock.calls[0][1]?.body))).toEqual({ target: episodeTarget })
+	expect(JSON.parse(String(restored.requests.mock.calls[0][1]?.body))).toEqual({
+		target: episodeTarget,
+		query: finderOptions(episodeTarget).query,
+		criteria: finderOptions(episodeTarget).criteria,
+	})
 
 	cleanup()
 	const reopened = await openFinder(source, stopped, results)
-	expect(trackerQuery(reopened.panel).value).toBe('')
+	expect(trackerQuery(reopened.panel).value).toBe('Fixture Show')
 })
 
 test('shows progress only on the chosen add and keeps its result status when filtering', async () => {
@@ -1297,7 +1396,11 @@ test.each(fileSearchTargets)('searches by $kind and shows the stopped status on 
 	const { drawer, panel, requests, sent } = await openFinder(target, outcome)
 	expect(drawer.classList.contains('max-md:h-full')).toBe(true)
 	expect(panel.getByRole('button', { name: 'Sort tracker releases' })).toBeTruthy()
-	expect(JSON.parse(String(requests.mock.calls[0][1]?.body))).toEqual({ target })
+	expect(JSON.parse(String(requests.mock.calls[0][1]?.body))).toEqual({
+		target,
+		query: finderOptions(target).query,
+		criteria: finderOptions(target).criteria,
+	})
 	expect(panel.getByRole('link', { name: `View ${release.name} on Aither` }).getAttribute('href')).toBe(release.detailsUrl)
 	expect(panel.queryByRole('button', { name: 'Preview' })).toBeNull()
 
@@ -1308,7 +1411,7 @@ test.each(fileSearchTargets)('searches by $kind and shows the stopped status on 
 	expect(await panel.findByRole('button', { name: `Added stopped for ${release.name}` })).toBeTruthy()
 	expect(panel.queryByText(outcome.savePath)).toBeNull()
 	expect(sent()).toEqual([
-		['POST', '/api/library/v1/media/tracker-search', { target, query: 'Fixture Show S01' }],
+		['POST', '/api/library/v1/media/tracker-search', { target, query: 'Fixture Show S01', criteria: {} }],
 		['POST', '/api/library/v1/media/adds', { resultId: release.id }],
 	])
 })

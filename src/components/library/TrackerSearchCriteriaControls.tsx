@@ -1,7 +1,5 @@
 import type { TrackerSearchCriteria, TrackerSearchCriteriaByTracker, TrackerTargetRef } from '@/types/library-acquisition'
-import { Button, Chip, Input } from '@heroui/react'
-import { IconChevronDown } from '@tabler/icons-react'
-import { type ReactNode, useId, useState } from 'react'
+import { Button, Input, Select, SelectItem } from '@heroui/react'
 
 const fields = [
 	{ key: 'tmdbId', label: 'TMDB ID', numeric: true },
@@ -10,23 +8,42 @@ const fields = [
 	{ key: 'season', label: 'Season', numeric: true },
 	{ key: 'episode', label: 'Episode', numeric: true },
 ] as const
+const mediaTypes = [
+	{ key: 'all', label: 'Any type' },
+	{ key: 'movie', label: 'Movie' },
+	{ key: 'tv', label: 'TV' },
+] as const
 const digits = /^\d+$/
 const imdb = /^(?:tt)?(\d{1,15})$/i
 
-export type TrackerCriteriaDraft = Partial<Record<keyof TrackerSearchCriteria, string>>
+type TrackerField = (typeof fields)[number]['key']
+export type TrackerCriteriaDraft = Partial<Record<TrackerField, string>> & { mediaType?: '' | TrackerSearchCriteria['mediaType'] }
 
 export function initialTrackerCriteria(target: TrackerTargetRef): TrackerSearchCriteria {
-	if (target.kind === 'movie') {
-		return { tmdbId: target.tmdbId }
+	switch (target.kind) {
+		case 'movie':
+			return { mediaType: 'movie', tmdbId: target.tmdbId }
+		case 'season':
+			return { mediaType: 'tv', season: target.season }
+		case 'show':
+		case 'episode':
+			return { mediaType: 'tv' }
+		case 'file':
+		case 'folder':
+			return { mediaType: target.root === 'movies' ? 'movie' : 'tv' }
+		default:
+			return {}
 	}
-	return target.kind === 'season' ? { season: target.season } : {}
 }
 
-function draftFromCriteria(criteria: TrackerSearchCriteria): TrackerCriteriaDraft {
-	return Object.fromEntries(fields.flatMap(({ key }) => (criteria[key] === undefined ? [] : [[key, String(criteria[key])]])))
+export function draftFromCriteria(criteria: TrackerSearchCriteria): TrackerCriteriaDraft {
+	return {
+		...Object.fromEntries(fields.flatMap(({ key }) => (criteria[key] === undefined ? [] : [[key, String(criteria[key])]]))),
+		mediaType: criteria.mediaType,
+	}
 }
 
-function fieldError(key: keyof TrackerSearchCriteria, input: string): string | undefined {
+function fieldError(key: TrackerField, input: string): string | undefined {
 	const value = input.trim()
 	if (!value) {
 		return
@@ -34,25 +51,33 @@ function fieldError(key: keyof TrackerSearchCriteria, input: string): string | u
 	if (key === 'imdbId') {
 		return Number(imdb.exec(value)?.[1]) > 0 ? undefined : 'Enter an IMDb title ID.'
 	}
-	const min = key === 'season' || key === 'episode' ? 0 : 1
 	const number = Number(value)
-	if (!(digits.test(value) && Number.isSafeInteger(number) && number >= min)) {
-		return min === 0 ? 'Enter a whole number of 0 or more.' : 'Enter a positive whole number.'
+	if (key === 'season' || key === 'episode') {
+		return digits.test(value) && number <= 9999 ? undefined : 'Enter a whole number from 0 to 9999.'
+	}
+	if (!(digits.test(value) && Number.isSafeInteger(number) && number >= 1)) {
+		return 'Enter a positive whole number.'
 	}
 }
 
-export function readTrackerCriteria(draft: TrackerCriteriaDraft | null): { invalid: boolean; criteria?: TrackerSearchCriteria } {
-	if (!draft) {
-		return { invalid: false }
+function mediaTypeError(draft: TrackerCriteriaDraft): string | undefined {
+	if (draft.mediaType === 'movie' && (draft.tvdbId?.trim() || draft.season?.trim() || draft.episode?.trim())) {
+		return 'TVDB IDs, seasons and episodes apply to TV searches.'
 	}
-	const criteria: TrackerSearchCriteria = {}
+}
+
+export function readTrackerCriteria(draft: TrackerCriteriaDraft): TrackerSearchCriteria | undefined {
+	if (mediaTypeError(draft)) {
+		return
+	}
+	const criteria: TrackerSearchCriteria = draft.mediaType ? { mediaType: draft.mediaType } : {}
 	for (const { key } of fields) {
 		const value = draft[key]?.trim()
 		if (!value) {
 			continue
 		}
 		if (fieldError(key, value)) {
-			return { invalid: true }
+			return
 		}
 		if (key === 'imdbId') {
 			criteria.imdbId = value.toLowerCase()
@@ -60,131 +85,99 @@ export function readTrackerCriteria(draft: TrackerCriteriaDraft | null): { inval
 			criteria[key] = Number(value)
 		}
 	}
-	return { invalid: false, criteria }
+	return criteria
 }
 
-function criteriaLabels(criteria: TrackerSearchCriteria | TrackerCriteriaDraft) {
-	return fields.flatMap(({ key, label }) => {
-		const value = criteria[key]
-		return value === undefined || value === '' ? [] : [{ key, text: `${label} ${value}` }]
-	})
+function criteriaLabels(criteria: TrackerSearchCriteria) {
+	const values = fields.flatMap(({ key, label }) => (criteria[key] === undefined ? [] : [`${label} ${criteria[key]}`]))
+	const mediaType = mediaTypes.find(({ key }) => key === criteria.mediaType)
+	return mediaType ? [mediaType.label, ...values] : values
+}
+
+const blankCriteria: TrackerCriteriaDraft = {
+	...Object.fromEntries(fields.map(({ key }) => [key, ''])),
+	mediaType: '',
 }
 
 export function TrackerSearchCriteriaControls({
-	detected,
 	draft,
 	onChange,
 	trackerCriteria,
-	pendingDetection,
-	status,
+	loading,
 }: {
-	detected: TrackerSearchCriteria
-	draft: TrackerCriteriaDraft | null
-	onChange: (draft: TrackerCriteriaDraft | null) => void
+	draft: TrackerCriteriaDraft
+	onChange: (changes: TrackerCriteriaDraft) => void
 	trackerCriteria?: TrackerSearchCriteriaByTracker[]
-	pendingDetection: boolean
-	status: ReactNode
+	loading: boolean
 }) {
-	const [expanded, setExpanded] = useState(false)
-	const panelId = useId()
-	const values = draft ?? draftFromCriteria(detected)
-	const summary = criteriaLabels(values)
+	const typeError = mediaTypeError(draft)
+	const hasCriteria = Object.values(draft).some(Boolean)
 
 	return (
-		<div className="flex min-w-0 flex-col gap-2">
-			<div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
-				{status ?? <span />}
-				<Button
-					type="button"
+		<div className="min-w-0 space-y-2">
+			<div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+				<Select
+					label="Media type"
 					size="sm"
-					variant="light"
-					color="primary"
-					className="col-start-2 row-start-1 min-w-0 gap-1 px-2"
-					aria-expanded={expanded}
-					aria-controls={panelId}
-					endContent={<IconChevronDown size={14} aria-hidden="true" className={expanded ? 'rotate-180' : undefined} />}
-					onPress={() => setExpanded((open) => !open)}
+					selectedKeys={[draft.mediaType || 'all']}
+					disallowEmptySelection={true}
+					isInvalid={Boolean(typeError)}
+					errorMessage={typeError}
+					onSelectionChange={(selection) => {
+						const value = selection === 'all' ? undefined : selection.values().next().value
+						onChange({ mediaType: value === 'movie' || value === 'tv' ? value : '' })
+					}}
 				>
-					Advanced search
-				</Button>
+					{mediaTypes.map(({ key, label }) => (
+						<SelectItem key={key}>{label}</SelectItem>
+					))}
+				</Select>
+				{fields.map(({ key, label, numeric, ...options }) => {
+					const value = draft[key] ?? ''
+					const error = fieldError(key, value)
+					return (
+						<Input
+							key={key}
+							label={label}
+							size="sm"
+							isClearable={true}
+							value={value}
+							placeholder={'placeholder' in options ? options.placeholder : undefined}
+							inputMode={numeric ? 'numeric' : 'text'}
+							classNames={{ input: 'max-md:text-base' }}
+							isInvalid={Boolean(error)}
+							errorMessage={error}
+							onValueChange={(next) => onChange({ [key]: next })}
+						/>
+					)
+				})}
 			</div>
-			{expanded && (
-				<div id={panelId} className="max-h-[36dvh] space-y-3 overflow-y-auto rounded-medium border border-divider p-2 sm:p-3">
-					<div className="flex flex-wrap items-center gap-1.5">
-						{summary.length > 0 ? (
-							<>
-								<span className="text-tiny text-default-600">{draft ? 'Custom' : 'Detected'}</span>
-								{summary.map(({ key, text }) => (
-									<Chip key={key} size="sm" variant="flat">
-										{text}
-									</Chip>
-								))}
-							</>
-						) : (
-							<span className="text-tiny text-default-600">
-								{pendingDetection && !draft ? 'Checking for IDs…' : 'Title only'}
-							</span>
-						)}
-					</div>
-					<div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
-						{fields.map(({ key, label, numeric, ...options }) => {
-							const value = values[key] ?? ''
-							const error = fieldError(key, value)
-							return (
-								<Input
-									key={key}
-									label={label}
-									size="sm"
-									isClearable={true}
-									value={value}
-									placeholder={'placeholder' in options ? options.placeholder : undefined}
-									inputMode={numeric ? 'numeric' : 'text'}
-									classNames={{ input: 'max-md:text-base' }}
-									isInvalid={Boolean(error)}
-									errorMessage={error}
-									onValueChange={(next) => onChange({ ...values, [key]: next })}
-								/>
-							)
-						})}
-					</div>
-					<div className="flex flex-wrap items-center gap-2">
-						<Button type="button" size="sm" variant="flat" onPress={() => onChange(null)} isDisabled={draft === null}>
-							Use detected criteria
+			{(loading || hasCriteria) && (
+				<div className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1">
+					{loading && <output className="text-tiny text-default-600">Loading search fields…</output>}
+					{hasCriteria && (
+						<Button type="button" size="sm" variant="light" className="min-w-0 px-2" onPress={() => onChange(blankCriteria)}>
+							Clear criteria
 						</Button>
-						<Button type="button" size="sm" variant="light" onPress={() => onChange({})}>
-							Use title only
-						</Button>
-						{draft && summary.length > 0 && (
-							<span className="text-tiny text-default-600">Clear the release name to search using only these criteria.</span>
-						)}
-					</div>
-					{trackerCriteria && trackerCriteria.length > 0 && (
-						<dl aria-label="Criteria by tracker" className="flex flex-wrap gap-x-4 gap-y-1 text-tiny text-default-600">
-							{trackerCriteria.map(({ tracker, criteria, unsupported }) => (
-								<div key={tracker} className="flex flex-wrap gap-1">
-									<dt className="font-medium">{tracker}</dt>
-									<dd>
-										{(unsupported?.length ?? 0) > 0
-											? 'Skipped'
-											: criteriaLabels(criteria)
-													.map(({ text }) => text)
-													.join(' · ') || 'Title search'}
-									</dd>
-									{(unsupported?.length ?? 0) > 0 && (
-										<dd>
-											(Unsupported:{' '}
-											{fields
-												.filter(({ key }) => unsupported?.includes(key))
-												.map(({ label }) => label)
-												.join(', ')}
-											)
-										</dd>
-									)}
-								</div>
-							))}
-						</dl>
 					)}
 				</div>
+			)}
+			{trackerCriteria && trackerCriteria.length > 0 && (
+				<dl aria-label="Criteria by tracker" className="flex flex-wrap gap-x-4 gap-y-1 text-tiny text-default-600">
+					{trackerCriteria.map(({ tracker, criteria, unsupported }) => (
+						<div key={tracker} className="flex flex-wrap gap-1">
+							<dt className="font-medium">{tracker}</dt>
+							<dd>
+								{unsupported && unsupported.length > 0
+									? `Skipped (Unsupported: ${fields
+											.filter(({ key }) => unsupported.includes(key))
+											.map(({ label }) => label)
+											.join(', ')})`
+									: criteriaLabels(criteria).join(' · ') || 'Title search'}
+							</dd>
+						</div>
+					))}
+				</dl>
 			)}
 		</div>
 	)

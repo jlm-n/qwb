@@ -8,9 +8,9 @@ const endedEarly = 'The tracker search ended before every source responded.'
 
 interface TrackerSearchInput {
 	target: TrackerTargetRef
-	query?: string
+	query: string
 	trackers?: string[]
-	criteria?: TrackerSearchCriteria
+	criteria: TrackerSearchCriteria
 }
 
 export interface TrackerSearchSourceStatus {
@@ -178,7 +178,6 @@ function hasUsableRetryResults(data: TrackerSearchResponse, tracker: string) {
 export function useProgressiveTrackerSearch() {
 	const [state, setState] = useState<SearchState>({ sources: [], pending: false })
 	const [lastTrackers, setLastTrackers] = useState<string[]>()
-	const [detectedCriteria, setDetectedCriteria] = useState<TrackerSearchCriteria>()
 	const initial = useRef<AbortController>()
 	const retries = useRef(new Map<string, AbortController>())
 	const submitted = useRef<TrackerSearchInput>()
@@ -207,9 +206,6 @@ export function useProgressiveTrackerSearch() {
 				}
 				if (result?.trackers) {
 					setLastTrackers(result.trackers)
-				}
-				if (!input.criteria && result?.criteria) {
-					setDetectedCriteria(result.criteria)
 				}
 			} catch (error) {
 				if (!controller.signal.aborted) {
@@ -263,7 +259,6 @@ export function useProgressiveTrackerSearch() {
 		...state,
 		hasSearched: Boolean(state.pending || state.data || state.error),
 		availableTrackers: state.data?.trackers ?? lastTrackers,
-		detectedCriteria,
 		run,
 		retry,
 	}

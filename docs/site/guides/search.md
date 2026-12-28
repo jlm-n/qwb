@@ -17,20 +17,20 @@ AnimeZ requires an account with download permission and Member rank or higher. S
 
 ## Open the search
 
-- In **Movies**, **TV Shows**, or **Watchlist**, choose **Find torrents** for the media you want. In **TV Shows**, searching from the show targets complete series packs. Use the season or episode action to narrow the search. [Manage the Library](./library.md)
-- In **Files**, select **Search for torrent** from the file or folder actions. QWB searches by its indexed name. For a file, the search field starts with its filename, which you can edit.
+- In **Movies**, **TV Shows**, or **Watchlist**, choose **Find torrents** for the media you want. The season and episode actions prefill those numbers. [Manage the Library](./library.md)
+- In **Files**, select **Search for torrent** from the file or folder actions. The release name starts with the selected file or folder name.
 - In **Torrents**, open the context menu for a torrent and choose **Find alternatives**. QWB fills in the title, year, and any season or episode numbers it detects. It omits technical tags and the release group when it recognizes them. Edit the query if needed, then select **Search**. The source summary shows the original torrent's size and the release tags inferred from its name. The **Size difference** column compares each result with that torrent. [Manage torrents](./torrents.md)
 
-Search panels opened from the Library run their first query when they open. **Find alternatives** waits for you to select **Search**.
+Every panel prefills the search fields from the selected source. Select **Search** to query the trackers with the values shown in the form.
 
-Results appear as each tracker responds. The source status shows which trackers are still searching, returned results, or encountered an error. Use **Retry** on a failed source to search that tracker again and keep the other results in the table.
+Results appear as each tracker responds. The source status shows which trackers are still searching, returned results, or encountered an error. Use **Retry** on a failed source to repeat the submitted search for that tracker and keep the other results in the table.
 
 ## Refine criteria and filter results
 
-1. In **Trackers**, select the sources to query. Enter a text query and select **Search**.
-2. Open **Advanced search** to review or edit the TMDB, IMDb, or TVDB IDs and the season and episode numbers. **Use detected criteria** restores the detected values. **Use title only** searches by title. Clear the release name to search using only the supplied IDs and numbers. The panel shows which criteria each tracker used and which trackers were skipped because they could not apply a custom criterion.
+1. In **Trackers**, select the sources to query. Edit the release name, media type, TMDB, IMDb or TVDB ID, season or episode directly in the form.
+2. Use **Clear criteria** to keep only the release name. Clear the release name to search by a provider ID with optional season and episode numbers. After **Search**, the panel shows which criteria each tracker used and marks trackers that could not apply a selected criterion as skipped.
 3. Use the counted release-type buttons above the results. Open **Filters** to select resolutions, groups, codecs, and video formats. Result tags also toggle their filters. Selected values in the same category generally match with **OR**. Selecting both DV and HDR requires both formats. When a tag filter is active, QWB loads the remaining available tracker pages.
-4. Use **Filter releases** to narrow the displayed results. A pattern starting with `/`, such as `/2160p|1080p`, filters the loaded results using a regular expression. Matching ignores case by default. This also works in the query field, where the pattern remains local to QWB.
+4. Use **Filter releases** to narrow the displayed results. A pattern starting with `/`, such as `/2160p|1080p`, filters the loaded results using a regular expression. Matching ignores case by default. A pattern entered in the release name also filters loaded results locally. Use **Filter releases** to keep the original release name while filtering.
 
 A provider ID search requests up to 100 releases per UNIT3D page. QWB retries an oversized first response with smaller pages. It displays the first results and loads one more available page in the background from each tracker that used an ID and returned fewer than 100 usable results. The table page selector navigates the results already loaded. Use **More from** next to it to fetch further results from an individual tracker. The loaded count combines the results QWB has received and kept across trackers, before table filters.
 
@@ -50,7 +50,7 @@ When a MediaInfo or BDInfo report is available, the release row shows the audio 
 
 Select **MediaInfo** on a UNIT3D or C411 result to load its report when track information is unavailable in the search response. QWB makes one detail request for the selected release and reuses the summary while the search drawer is open. [UNIT3D torrent API](https://hdinnovations.github.io/UNIT3D/torrent_api.html#fetch-a-torrent) · [C411 MediaInfo client](https://git.c411.org/c411/c411-app/src/branch/main/lib/services/c411_api/torrent_detail_reader.dart#L68)
 
-QWB can combine an ID search with a title search to find releases with incomplete tracker metadata. **Cross-seed opportunities** identifies releases across different trackers that have the same recognized resolution and exact size. Use the MCP workflow to verify a candidate against a completed source torrent. [Verify a cross-seed](#verify-a-cross-seed)
+To find releases with incomplete tracker metadata, clear the IDs and submit a title search. **Cross-seed opportunities** identifies releases across different trackers that have the same recognized resolution and exact size. Use the MCP workflow to verify a candidate against a completed source torrent. [Verify a cross-seed](#verify-a-cross-seed)
 
 ## Add a release
 

@@ -219,22 +219,41 @@ test.each([
 	{ label: 'Season 2', target: { kind: 'season', showKey: 'tvdb_12', season: 2 } },
 	{ label: 'Specials', target: { kind: 'season', showKey: 'tvdb_12', season: 0 } },
 ])('opens the shared tracker search for $label when episodes are already present', async ({ label, target }) => {
-	const search = vi
-		.fn<typeof fetch>()
-		.mockResolvedValue(Response.json({ targetLabel: `Fixture Show ${label}`, releases: [], errors: [] }))
+	const query = 'Fixture Show'
+	const criteria = { tvdbId: 12, season: target.season ?? 2, episode: target.kind === 'episode' ? 1 : undefined, mediaType: 'tv' }
+	const search = vi.fn<typeof fetch>().mockImplementation((input) => {
+		const path = new URL(String(input)).pathname
+		return Promise.resolve(
+			Response.json(
+				path.endsWith('/tracker-search-options')
+					? { trackers: ['Aither'], query, criteria, trackerCriteria: [] }
+					: { targetLabel: `${query} ${label}`, releases: [], errors: [] }
+			)
+		)
+	})
 	vi.stubGlobal('fetch', search)
 	showEpisodes([{ ...episode(2, 1, 'On disk', 'present'), torrentStatus: 'complete' }, episode(0, 1, 'Behind the scenes', 'present')])
 
 	if (target.season === 0) {
 		fireEvent.click(specialsButton())
 	}
-	fireEvent.click(screen.getByRole('button', { name: `Find torrents for Fixture Show ${label}` }))
-	expect(within(await screen.findByRole('dialog')).getByText(`Fixture Show ${label}`)).toBeTruthy()
-	await waitFor(() => expect(search).toHaveBeenCalledTimes(1))
-	const [url, init] = search.mock.calls[0]
+	fireEvent.click(screen.getByRole('button', { name: `Find torrents for ${query} ${label}` }))
+	const dialog = within(await screen.findByRole('dialog'))
+	expect(dialog.getByText(`${query} ${label}`)).toBeTruthy()
+	const input = dialog.getByLabelText<HTMLInputElement>('Tracker search query')
+	await waitFor(() => expect(input.value).toBe(query))
+	expect(dialog.getByLabelText<HTMLInputElement>('Season').value).toBe(String(criteria.season))
+	expect(dialog.getByLabelText<HTMLInputElement>('Episode').value).toBe(criteria.episode === undefined ? '' : String(criteria.episode))
+	expect(search).toHaveBeenCalledTimes(1)
+	expect(new URL(String(search.mock.calls[0][0])).pathname).toBe('/api/library/v1/media/tracker-search-options')
+	const submit = dialog.getByRole<HTMLButtonElement>('button', { name: 'Search' })
+	await waitFor(() => expect(submit.disabled).toBe(false))
+	fireEvent.click(submit)
+	await waitFor(() => expect(search).toHaveBeenCalledTimes(2))
+	const [url, init] = search.mock.calls[1]
 	expect(new URL(String(url)).pathname).toBe('/api/library/v1/media/tracker-search')
 	expect(init?.method).toBe('POST')
-	expect(JSON.parse(String(init?.body))).toEqual({ target })
+	expect(JSON.parse(String(init?.body))).toEqual({ target, query, criteria })
 })
 
 test('hides season and episode search when trackers are unavailable', () => {

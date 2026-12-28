@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/jlm-n/qwb/internal/c411"
+	"github.com/jlm-n/qwb/internal/discovery"
 	"github.com/jlm-n/qwb/internal/qbittorrent"
 	"github.com/jlm-n/qwb/internal/trackers"
 )
@@ -288,5 +289,133 @@ func TestNativeTrackerSearchKeepsPrivateReleaseAndOwnerBoundContinuation(t *test
 	call(trackerSearchPath, "user-a", body, http.StatusGone, nil)
 	if _, err := search.Selection("user-a", first.Releases[0].ID); err == nil {
 		t.Fatal("an expired result could still be used to add a torrent")
+	}
+}
+
+func TestTrackerSearchOptionsPrefillAllSourcesWithoutSearching(t *testing.T) {
+	const hash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	var calls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	defer upstream.Close()
+	path := filepath.Join(t.TempDir(), "inventory.sqlite")
+	seedLibrary(t, path)
+	service, err := Open(path, Options{Writable: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+	if _, err := service.saveWatchedMovie(context.Background(), discovery.MovieRelease{
+		Metadata: discovery.MovieMetadata{ID: 942, Title: "Watched Film", IMDbID: "tt1234567"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	source := fakeCrossSeedSource(func(context.Context) (qbittorrent.Snapshot, error) {
+		return qbittorrent.Snapshot{Torrents: map[string]qbittorrent.Fields{
+			hash: {"name": json.RawMessage(`"Fixture.Movie.2025.1080p.WEB-DL-GROUP"`), "progress": json.RawMessage(`1`),
+				"tracker": json.RawMessage(fmt.Sprintf("%q", upstream.URL+"/origin/announce")), "size": json.RawMessage(`123`)},
+		}}, nil
+	})
+	search, err := service.NewTrackerSearch(trackers.Options{Unit3D: []trackers.Unit3DConfig{
+		{Name: "Fixture", URL: upstream.URL + "/target", Token: "fixture-token"},
+	}}, func(*http.Request) string { return "fixture-user" }, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, target, query, media string
+		tmdb, tvdb                 int64
+		imdb                       string
+		season, episode            int
+	}{
+		{name: "movie", target: `{"kind":"movie","tmdbId":22,"movieKey":"tmdb_22"}`, query: "Local Film", media: "movie", tmdb: 22, season: -1, episode: -1},
+		{name: "watchlist", target: `{"kind":"movie","tmdbId":942}`, query: "Watched Film", media: "movie", tmdb: 942, imdb: "tt1234567", season: -1, episode: -1},
+		{name: "show", target: `{"kind":"show","showKey":"tvdb_15"}`, query: "Local Show", media: "tv", tmdb: 123, tvdb: 15, season: -1, episode: -1},
+		{name: "specials", target: `{"kind":"season","showKey":"tvdb_15","season":0}`, query: "Local Show", media: "tv", tmdb: 123, tvdb: 15, season: 0, episode: -1},
+		{name: "episode", target: `{"kind":"episode","showKey":"tvdb_15","episodeId":12}`, query: "Local Show", media: "tv", tmdb: 123, tvdb: 15, season: 1, episode: 2},
+		{name: "folder", target: `{"kind":"folder","root":"movies","path":"Local.Film.2023"}`, query: "Local.Film.2023", media: "movie", season: -1, episode: -1},
+		{name: "file", target: `{"kind":"file","root":"movies","path":"Local.Film.2023/Special.Edition/film.mkv"}`, query: "film", media: "movie", season: -1, episode: -1},
+		{name: "alternatives", target: fmt.Sprintf(`{"kind":"torrent","hash":%q}`, hash), query: "Fixture Movie 2025", season: -1, episode: -1},
+		{name: "cross-seed", target: fmt.Sprintf(`{"kind":"cross-seed","hash":%q}`, hash), query: "fixture movie 2025 1080p group", season: -1, episode: -1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var prefill trackers.SearchOptions
+			callLibrary(t, search.Handler(), http.MethodPost, "/media/tracker-search-options", `{"target":`+tc.target+`}`, http.StatusOK, &prefill)
+			coords := func(value *int) int {
+				if value == nil {
+					return -1
+				}
+				return *value
+			}
+			if c := prefill.Criteria; prefill.Query != tc.query || c.MediaType != tc.media || c.TMDBID != tc.tmdb || c.TVDBID != tc.tvdb ||
+				c.IMDBID != tc.imdb || coords(c.Season) != tc.season || coords(c.Episode) != tc.episode {
+				t.Fatalf("unexpected search prefill: %+v", prefill)
+			}
+		})
+	}
+	if got := calls.Load(); got != 0 {
+		t.Errorf("options issued %d tracker requests", got)
+	}
+}
+
+func TestExplicitTrackerSearchNeverRecoversClearedSourceCriteria(t *testing.T) {
+	var calls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		call := calls.Add(1)
+		query := r.URL.Query()
+		if query.Has("tvdbId") || query.Has("seasonNumber") || query.Has("episodeNumber") || query.Has("categories[]") {
+			t.Errorf("request inherited hidden source fields: %v", query)
+		}
+		if call < 3 {
+			if query.Get("name") != "Different.Title Proper" || query.Has("tmdbId") || (call == 2 && query.Get("page") != "2") {
+				t.Errorf("request or continuation changed the submitted title-only search: %v", query)
+			}
+			if call == 1 {
+				_, _ = io.WriteString(w, `{"data":[],"links":{"next":"/api/torrents/filter?page=2&name=ignored&tvdbId=15"}}`)
+				return
+			}
+		} else if query.Has("name") || query.Get("tmdbId") != "333" {
+			t.Errorf("ID-only search restored the title or replaced the ID: %v", query)
+		}
+		_, _ = io.WriteString(w, `{"data":[{"id":1,"attributes":{"name":"Different Movie Proper","category":"Movie","tmdb_id":333,"download_link":"download/1"}}]}`)
+	}))
+	defer upstream.Close()
+	path := filepath.Join(t.TempDir(), "inventory.sqlite")
+	seedLibrary(t, path)
+	service, err := Open(path, Options{Writable: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+	search, err := service.NewTrackerSearch(trackers.Options{Unit3D: []trackers.Unit3DConfig{
+		{Name: "Fixture", URL: upstream.URL, Token: "fixture-token"},
+	}}, func(*http.Request) string { return "fixture-user" }, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := search.Handler()
+	const source = `{"target":{"kind":"episode","showKey":"tvdb_15","episodeId":12},`
+	for _, filters := range []string{`"criteria":{}}`, `"criteria":{"mediaType":"tv","season":1}}`, `"query":"Different Title","criteria":{"mediaType":"movie","episode":3}}`} {
+		callLibrary(t, handler, http.MethodPost, "/media/tracker-search", source+filters, http.StatusBadRequest, nil)
+	}
+	if calls.Load() != 0 {
+		t.Fatal("an empty or contradictory explicit search sent a tracker request")
+	}
+	var first trackerSearchResponse
+	callLibrary(t, handler, http.MethodPost, "/media/tracker-search", source+`"query":"Different.Title Proper","criteria":{}}`, http.StatusOK, &first)
+	if len(first.More) != 1 || calls.Load() != 1 {
+		t.Fatalf("expected one search and one continuation: %+v (%d calls)", first, calls.Load())
+	}
+	var next trackerSearchResponse
+	callLibrary(t, handler, http.MethodPost, "/media/tracker-search", fmt.Sprintf(`{"continuationId":%q}`, first.More[0].ID), http.StatusOK, &next)
+	if len(next.Releases) != 1 || next.Releases[0].Name != "Different Movie Proper" || calls.Load() != 2 {
+		t.Fatalf("continuation silently filtered out the proposed movie: %+v (%d calls)", next, calls.Load())
+	}
+	var byID trackerSearchResponse
+	callLibrary(t, handler, http.MethodPost, "/media/tracker-search", source+`"query":"","criteria":{"tmdbId":333,"mediaType":"movie"}}`, http.StatusOK, &byID)
+	if len(byID.Releases) != 1 || calls.Load() != 3 {
+		t.Fatalf("explicit ID or media type was not preserved: %+v (%d calls)", byID, calls.Load())
 	}
 }

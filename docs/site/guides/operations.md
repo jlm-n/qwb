@@ -96,7 +96,7 @@ In Unraid, open **Docker → qwb → Logs**. From the command line, use `docker 
 | Administrator cannot sign in after changing the initial account variables | Check `QWB_GO_AUTH_DATABASE` and sign in with the existing passkey. For a lost passkey, use `qwb recover YOUR_USERNAME` with the server configuration. |
 | Torrents list does not load | Verify the WebUI address from the container, the port, the qBittorrent version, and its API token. `/healthz` checks the QWB server’s availability only. |
 | Files are missing or marked unknown | Check the mounts, read and traversal permissions, any marker files, and the paths used by qBittorrent. Check when files and torrents were last refreshed. |
-| Metadata or tracker results are missing | Check the provider configuration first. In **Find torrents**, review the selected trackers and the criteria shown under **Advanced search**. |
+| Metadata or tracker results are missing | Check the provider configuration first. In **Find torrents**, review the selected trackers and the values in the search fields. |
 | Container fails to restart after a migration | Check its logs. Verify that `/data` is writable and accessible to `PUID`/`PGID`. When rolling back to an older image, restore a copy of the pre-migration backup. |
 | MCP returns `404`, `401`, or `403` | `404` can indicate that MCP is disabled or that the proxy does not route `/mcp`. For `401`, check the token and forwarding of `Authorization`. If the client sends `Origin`, it must match `QWB_ORIGIN` to avoid `403`. |
 

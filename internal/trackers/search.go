@@ -36,6 +36,15 @@ func (criteria Criteria) validate() bool {
 		criteria.IMDBID != "" && NormalizeIMDBID(criteria.IMDBID) == "" {
 		return false
 	}
+	switch criteria.MediaType {
+	case "", "tv":
+	case "movie":
+		if criteria.TVDBID > 0 || criteria.Season != nil || criteria.Episode != nil {
+			return false
+		}
+	default:
+		return false
+	}
 	for _, value := range []*int{criteria.Season, criteria.Episode} {
 		if value != nil && (*value < 0 || *value > 9_999) {
 			return false
@@ -44,25 +53,43 @@ func (criteria Criteria) validate() bool {
 	return true
 }
 
-func (service *Service) SearchOptions(ctx context.Context, target Target) SearchOptions {
-	criteria := Criteria{TMDBID: target.TMDBID, TVDBID: target.TVDBID,
+// hasSearch requires text or a provider ID for an explicit lookup. A category or coordinate alone is too broad.
+func (criteria Criteria) hasSearch(name string) bool {
+	return strings.TrimSpace(name) != "" || criteria.hasID()
+}
+
+func (criteria Criteria) mediaKind() string {
+	if criteria.TVDBID > 0 || criteria.Season != nil || criteria.Episode != nil {
+		return "tv"
+	}
+	return criteria.MediaType
+}
+
+func (service *Service) SearchOptions(request Request) SearchOptions {
+	target := request.Target
+	criteria := Criteria{MediaType: targetMediaKind(target), TMDBID: target.TMDBID, TVDBID: target.TVDBID,
 		IMDBID: NormalizeIMDBID(target.IMDBID), Season: target.Season, Episode: target.Episode}
-	result := SearchOptions{Trackers: service.Names(), Criteria: criteria, TrackerCriteria: make([]TrackerCriteria, 0, len(service.sites))}
-	for _, site := range service.sites {
-		effective := criteria
-		effective.IMDBID = ""
-		if saved := service.matches.cachedReference(ctx, keyFor(site, target)).value; saved != nil {
-			effective.TMDBID, effective.TVDBID = saved.tmdbID, 0
-		} else if target.TVDBID > 0 {
-			effective.TMDBID = 0
+	query := strings.TrimSpace(target.Title)
+	if target.Kind == "cross-seed" {
+		if traits := crossSeedTraits(query); traits.title != "" {
+			parts := append([]string{traits.title, traits.year}, traits.tags...)
+			query = strings.Join(append(parts, traits.group), " ")
 		}
-		result.TrackerCriteria = append(result.TrackerCriteria, TrackerCriteria{Tracker: site.name, Criteria: effective})
 	}
-	if service.c411 != nil {
-		result.TrackerCriteria = append(result.TrackerCriteria, TrackerCriteria{Tracker: c411Name, Criteria: c411AutomaticCriteria(target)})
-	}
-	if service.animez != nil {
-		result.TrackerCriteria = append(result.TrackerCriteria, TrackerCriteria{Tracker: animeZName})
+	characters := []rune(query)
+	result := SearchOptions{Query: string(characters[:min(200, len(characters))]), Criteria: criteria,
+		Trackers: []string{}, TrackerCriteria: []TrackerCriteria{}}
+	for _, tracker := range service.searchTrackers(request) {
+		result.Trackers = append(result.Trackers, tracker.name)
+		report := TrackerCriteria{Tracker: tracker.name, Criteria: criteria}
+		switch {
+		case tracker.site != nil:
+		case tracker.name == c411Name:
+			report = c411ExplicitCriteria(criteria)
+		default:
+			report, _ = animeZExplicitCriteria(criteria)
+		}
+		result.TrackerCriteria = append(result.TrackerCriteria, report)
 	}
 	return result
 }
@@ -70,6 +97,23 @@ func (service *Service) SearchOptions(ctx context.Context, target Target) Search
 type searchTracker struct {
 	name string
 	site *site
+}
+
+func (service *Service) searchTrackers(request Request) []searchTracker {
+	crossSeed := request.Target.Kind == "cross-seed"
+	available := make([]searchTracker, 0, len(service.sites)+2)
+	for _, site := range service.sites {
+		if !crossSeed || !usesTracker(site, request.ExistingTrackerHosts) {
+			available = append(available, searchTracker{site.name, site})
+		}
+	}
+	if service.c411 != nil && (!crossSeed || !usesC411(request.ExistingTrackerHosts)) {
+		available = append(available, searchTracker{name: c411Name})
+	}
+	if service.animez != nil && (!crossSeed || !usesAnimeZ(request.ExistingTrackerHosts)) {
+		available = append(available, searchTracker{name: animeZName})
+	}
+	return available
 }
 
 type trackerResponse struct {
@@ -105,6 +149,9 @@ func (service *Service) SearchWithUpdates(ctx context.Context, request Request, 
 	if !criteria.validate() {
 		return Result{}, errors.New("Enter valid tracker search criteria.")
 	}
+	if request.Advanced != nil && !criteria.hasSearch(request.Query) {
+		return Result{}, errors.New("Enter a search query or a metadata ID.")
+	}
 	criteria.IMDBID = NormalizeIMDBID(criteria.IMDBID)
 	ctx, cancel := context.WithCancel(context.WithValue(ctx, searchTraceKey{}, rand.Text()))
 	defer cancel()
@@ -112,24 +159,13 @@ func (service *Service) SearchWithUpdates(ctx context.Context, request Request, 
 		TraceID: traceID(ctx), Criteria: criteria, Releases: make([]Candidate, 0), Errors: make([]TrackerError, 0),
 		TrackerCriteria: make([]TrackerCriteria, 0), AvailableTrackers: make([]string, 0),
 	}
-	selected := make([]searchTracker, 0, len(service.sites)+2)
-	include := func(tracker searchTracker) {
+	available := service.searchTrackers(request)
+	selected := make([]searchTracker, 0, len(available))
+	for _, tracker := range available {
 		result.AvailableTrackers = append(result.AvailableTrackers, tracker.name)
 		if request.Trackers == nil || slices.Contains(request.Trackers, tracker.name) {
 			selected = append(selected, tracker)
 		}
-	}
-	for _, site := range service.sites {
-		if target.Kind == "cross-seed" && usesTracker(site, request.ExistingTrackerHosts) {
-			continue
-		}
-		include(searchTracker{site.name, site})
-	}
-	if service.c411 != nil && (target.Kind != "cross-seed" || !usesC411(request.ExistingTrackerHosts)) {
-		include(searchTracker{name: c411Name})
-	}
-	if service.animez != nil && (target.Kind != "cross-seed" || !usesAnimeZ(request.ExistingTrackerHosts)) {
-		include(searchTracker{name: animeZName})
 	}
 	if notify != nil {
 		names := make([]string, 0, len(selected))
@@ -219,29 +255,16 @@ func (result *Result) appendTrackerResponse(name string, response trackerRespons
 }
 
 func (service *Service) searchSite(ctx context.Context, site *site, request Request, criteria Criteria) (Page, Criteria, error) {
-	target := request.Target
-	override := normalizeQuery(extension.ReplaceAllString(request.Query, ""))
-	baseName := mediaQuery(target)
 	projection := releaseProjection(request)
 	if request.Advanced != nil {
-		name := override
-		if name == "" && !criteria.hasID() {
-			name = baseName
-		}
-		if name == "" && !criteria.hasFilters() {
-			return Page{}, criteria, nil
-		}
-		kind := ""
-		if target.Kind == "movie" {
-			kind = "movie"
-		} else if target.Kind == "show" || target.Kind == "season" || target.Kind == "episode" {
-			kind = "tv"
-		}
+		kind := criteria.mediaKind()
 		matches := func(attributes map[string]json.RawMessage) bool { return matchesAdvanced(attributes, criteria, kind) }
-		page, err := service.searchPage(ctx, site, unit3DQuery{criteria: criteria, name: name}, matches, projection)
+		page, err := service.searchPage(ctx, site, unit3DQuery{criteria: criteria, name: strings.TrimSpace(request.Query)}, matches, projection)
 		return page, criteria, err
 	}
-	return service.searchAutomatic(ctx, site, target, override, baseName, request, projection)
+	target := request.Target
+	override := normalizeQuery(extension.ReplaceAllString(request.Query, ""))
+	return service.searchAutomatic(ctx, site, target, override, mediaQuery(target), request, projection)
 }
 
 func (service *Service) searchAutomatic(ctx context.Context, site *site, target Target, override, baseName string, request Request, project func(Candidate) (Candidate, bool)) (Page, Criteria, error) {

@@ -15,36 +15,42 @@ func usesAnimeZ(hosts []string) bool {
 	return includesTrackerHost(hosts, "animez.to") || includesTrackerHost(hosts, "animetorrents.me") || includesTrackerHost(hosts, "animetorrents.com")
 }
 
+func animeZExplicitCriteria(criteria Criteria) (TrackerCriteria, []string) {
+	report := TrackerCriteria{Tracker: animeZName, Criteria: criteria}
+	var unsupported []string
+	for _, field := range []struct {
+		present   bool
+		key, name string
+	}{
+		{criteria.TMDBID != 0, "tmdbId", "TMDB ID"}, {criteria.TVDBID != 0, "tvdbId", "TVDB ID"},
+		{criteria.IMDBID != "", "imdbId", "IMDb ID"}, {criteria.Season != nil, "season", "season"},
+		{criteria.Episode != nil, "episode", "episode"},
+	} {
+		if field.present {
+			report.Unsupported = append(report.Unsupported, field.key)
+			unsupported = append(unsupported, field.name)
+		}
+	}
+	if len(unsupported) > 0 {
+		report.Criteria = Criteria{}
+	}
+	return report, unsupported
+}
+
 func (service *Service) searchAnimeZ(ctx context.Context, request Request, criteria Criteria) (Page, TrackerCriteria, error) {
+	if request.Advanced != nil {
+		report, unsupported := animeZExplicitCriteria(criteria)
+		if len(unsupported) > 0 {
+			return Page{Error: fmt.Sprintf("This tracker does not support the selected search criteria (%s).", strings.Join(unsupported, ", "))}, report, nil
+		}
+		name := strings.TrimSpace(request.Query)
+		page, err := service.animeZPage(ctx, name, criteria.MediaType, 1, animeZFilter(name, Target{}, ""), releaseProjection(request))
+		return page, report, err
+	}
 	report := TrackerCriteria{Tracker: animeZName}
 	target := request.Target
 	query := normalizeQuery(animeExtension.ReplaceAllString(request.Query, ""))
 	kind := targetMediaKind(target)
-	if request.Advanced != nil {
-		var labels []string
-		for _, field := range []struct {
-			present   bool
-			key, name string
-		}{
-			{criteria.TMDBID != 0, "tmdbId", "TMDB ID"}, {criteria.TVDBID != 0, "tvdbId", "TVDB ID"},
-			{criteria.IMDBID != "", "imdbId", "IMDb ID"}, {criteria.Season != nil, "season", "season"},
-			{criteria.Episode != nil, "episode", "episode"},
-		} {
-			if field.present {
-				report.Unsupported = append(report.Unsupported, field.key)
-				labels = append(labels, field.name)
-			}
-		}
-		if len(labels) > 0 {
-			return Page{Error: fmt.Sprintf("This tracker does not support the selected search criteria (%s).", strings.Join(labels, ", "))}, report, nil
-		}
-		if query == "" {
-			query = normalizeQuery(animeExtension.ReplaceAllString(target.Title, ""))
-		}
-		page, err := service.animeZPage(ctx, query, "", 1, animeZFilter(query, Target{}, ""), releaseProjection(request))
-		return page, report, err
-	}
-
 	name := query
 	if name == "" {
 		name = normalizeQuery(animeExtension.ReplaceAllString(target.Title, ""))
