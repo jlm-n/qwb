@@ -13,10 +13,7 @@ import (
 
 const c411Name = "C411"
 
-func (service *Service) ReleaseMediaInfo(ctx context.Context, release Candidate) (ReleaseMediaInfo, error) {
-	if service.c411 == nil || release.Tracker != c411Name || !release.MediaInfoAvailable {
-		return ReleaseMediaInfo{}, nil
-	}
+func (service *Service) c411ReleaseMediaInfo(ctx context.Context, release Candidate) (ReleaseMediaInfo, error) {
 	report, err := service.c411.MediaInfo(ctx, release.InfoHash)
 	if err != nil || report == "" {
 		return ReleaseMediaInfo{}, err
@@ -25,10 +22,7 @@ func (service *Service) ReleaseMediaInfo(ctx context.Context, release Candidate)
 	if streams.audio == nil || streams.subtitles == nil {
 		streams.useMissing(readBDInfo(report))
 	}
-	return ReleaseMediaInfo{
-		Available:       streams.audio != nil || streams.subtitles != nil,
-		AudioTrackCount: streams.audio, SubtitleLanguages: streams.subtitles,
-	}, nil
+	return streams.mediaInfo(), nil
 }
 
 func usesC411(hosts []string) bool {

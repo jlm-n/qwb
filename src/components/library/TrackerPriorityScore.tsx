@@ -43,7 +43,7 @@ export function TrackerPriorityScore({ priority, releaseName }: { priority: Trac
 					aria-label={`Priority score ${total} out of ${TRACKER_PRIORITY_MAX} for ${releaseName}`}
 					size="sm"
 					variant="flat"
-					className="h-7 min-w-0 px-2 font-semibold tabular-nums max-md:min-h-11 max-md:min-w-11"
+					className="h-7 min-w-0 px-2 font-semibold tabular-nums max-md:min-h-8 max-md:min-w-8"
 				>
 					{total}
 				</Button>

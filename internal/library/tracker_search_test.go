@@ -141,7 +141,7 @@ func TestNativeTrackerSearchKeepsPrivateReleaseAndOwnerBoundContinuation(t *test
 	hash := strings.Repeat("a", 40)
 	otherHash := strings.Repeat("c", 40)
 	v2Hash := strings.Repeat("b", 64)
-	var pages, downloads, snapshots atomic.Int32
+	var pages, reports, downloads, snapshots atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer fixture-token" {
 			t.Error("qwb did not authenticate the tracker request")
@@ -163,6 +163,12 @@ func TestNativeTrackerSearchKeepsPrivateReleaseAndOwnerBoundContinuation(t *test
 				{"id":11,"info_hash":%q,"attributes":{"name":"Fixture Film 2160p","type":"Remux","resolution":"2160p","tmdb_id":22,"size":500,"times_completed":1,"media_info":"General\nComplete name : private-filename\n\nVideo\n\nAudio #1\nLanguage : English\n\nAudio #2\nLanguage : English\n\nText #1\nLanguage : English\n\nText #2\nLanguage : French", "download_link":"download/11?secret=fixture-private"}},
 				{"id":13,"attributes":{"name":"Fixture Film 2160p","tmdb_id":22,"size":500,"info_hash":%q,"download_link":"download/13?secret=fixture-private"}}
 			],"links":{"next":"/tracker/api/torrents/filter?page=2"}}`, strings.ToUpper(hash), otherHash)
+		case "/tracker/api/torrents/13":
+			reports.Add(1)
+			if r.URL.RawQuery != "" || r.Header.Get("Accept") != "application/json" {
+				t.Error("unit3d detail lookup should use a bare JSON endpoint")
+			}
+			_, _ = io.WriteString(w, `{"id":"13","attributes":{"media_info":null,"bd_info":"Audio: French / DTS-HD Master Audio\nSubtitle: French / 2 kbps","download_link":"download/13?secret=fixture-private"}}`)
 		case "/tracker/download/11":
 			downloads.Add(1)
 			if r.URL.Query().Get("secret") != "fixture-private" {
@@ -238,6 +244,20 @@ func TestNativeTrackerSearchKeepsPrivateReleaseAndOwnerBoundContinuation(t *test
 	}
 	if !first.Releases[0].AlreadyInQbittorrent || first.Releases[1].AlreadyInQbittorrent || strings.Contains(firstBody, hash) || strings.Contains(firstBody, otherHash) {
 		t.Fatalf("presence should use exact private hashes even for identical display names and sizes: %s", firstBody)
+	}
+	if reports.Load() != 0 || first.Releases[0].MediaInfoAvailable || !first.Releases[1].MediaInfoAvailable {
+		t.Fatalf("only releases missing inline stream data should offer a detail lookup: %s", firstBody)
+	}
+	lookup := fmt.Sprintf(`{"resultId":%q}`, first.Releases[1].ID)
+	call(trackerMediaInfoPath, "user-b", lookup, http.StatusGone, nil)
+	if reports.Load() != 0 {
+		t.Fatal("an unauthorized request reached the tracker details endpoint")
+	}
+	var report trackers.ReleaseMediaInfo
+	call(trackerMediaInfoPath, "user-a", lookup, http.StatusOK, &report)
+	if reports.Load() != 1 || !report.Available || report.AudioTrackCount == nil || *report.AudioTrackCount != 1 ||
+		report.SubtitleLanguages == nil || !slices.Equal(*report.SubtitleLanguages, []string{"fr"}) {
+		t.Fatalf("expected one request with normalized UNIT3D track data: %+v", report)
 	}
 	selection, data, err := search.Download(context.Background(), "user-a", first.Releases[0].ID)
 	if err != nil || selection.Source.TMDBID != 22 || selection.Release.ReleaseType != "Remux" ||

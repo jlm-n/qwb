@@ -68,6 +68,8 @@ type requestError struct {
 
 func (err *requestError) Error() string { return err.message }
 
+func (err *requestError) HTTPStatus() int { return err.status }
+
 func invalidPath(address *url.URL) bool {
 	return strings.ContainsRune(address.Path, '\\') || blockedEscape.MatchString(address.EscapedPath())
 }
@@ -313,10 +315,12 @@ func candidate(site *site, item item) (Candidate, bool) {
 		return Candidate{}, false
 	}
 	streams := readUnit3DStreams(attributes)
+	id := positive(item.ID)
 	return Candidate{
 		Tracker: site.name, Name: name, DetailsURL: itemURL(site, item), DownloadURL: download.String(),
 		ReleaseType: readReleaseLabel(attributes["type"]), Resolution: readReleaseLabel(attributes["resolution"]),
 		AudioTrackCount: streams.audio, SubtitleLanguages: streams.subtitles,
+		MediaInfoAvailable: id > 0 && streams.audio == nil && streams.subtitles == nil, unit3DID: id,
 		Size: readInteger(attributes["size"]), Seeders: readInteger(attributes["seeders"]),
 		Completed: readInteger(attributes["times_completed"]), InfoHash: itemHash(item),
 	}, true

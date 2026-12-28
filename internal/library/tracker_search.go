@@ -200,16 +200,17 @@ func (search *TrackerSearch) releaseMediaInfo(r *http.Request) (any, error) {
 	if err == nil {
 		return result, nil
 	}
+	tracker := selection.Release.Tracker
 	var upstream interface{ HTTPStatus() int }
 	if errors.As(err, &upstream) {
 		switch upstream.HTTPStatus() {
 		case http.StatusUnauthorized, http.StatusForbidden:
-			return nil, apiError{http.StatusBadGateway, "C411 refused MediaInfo access. Check the configured API key."}
+			return nil, apiError{http.StatusBadGateway, tracker + " refused MediaInfo access. Check the configured API key."}
 		case http.StatusTooManyRequests:
 			return nil, apiError{http.StatusTooManyRequests, err.Error()}
 		}
 	}
-	return nil, apiError{http.StatusBadGateway, "Could not load MediaInfo from C411."}
+	return nil, apiError{http.StatusBadGateway, "Could not load MediaInfo from " + tracker + "."}
 }
 
 func (search *TrackerSearch) readSearch(r *http.Request) (string, trackerInput, error) {

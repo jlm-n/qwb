@@ -8,6 +8,7 @@ import { useTrackerResultPages } from '@/hooks/useTrackerResultPages'
 import { compileSearchPattern, normalizeTorrentSearchPrefill } from '@/lib/search'
 import { type TrackerReleasePriority, calculateTrackerReleasePriorities } from '@/lib/trackerReleasePriority'
 import {
+	type TrackerReleaseType,
 	crossSeedOpportunityIds,
 	trackerReleaseCodecs,
 	trackerReleaseExactResolution,
@@ -15,7 +16,6 @@ import {
 	trackerReleaseMedium,
 	trackerReleaseResolution,
 	trackerReleaseType,
-	trackerReleaseTypeOrder,
 	trackerReleaseVideoFormats,
 } from '@/lib/trackerReleaseTags'
 import {
@@ -35,7 +35,6 @@ import {
 	Accordion,
 	AccordionItem,
 	Button,
-	Checkbox,
 	Chip,
 	Drawer,
 	DrawerBody,
@@ -69,7 +68,13 @@ import {
 } from './TrackerSearchCriteriaControls.tsx'
 import { TrackerSearchStatus } from './TrackerSearchStatus.tsx'
 import { MediaError } from './mediaStatus.tsx'
-import { codecLabels, releaseTypeLabels, useTrackerReleaseFilters, videoFormatLabels } from './trackerReleaseFilters.tsx'
+import {
+	TrackerReleaseFiltersPopover,
+	codecLabels,
+	releaseTypeLabels,
+	useTrackerReleaseFilters,
+	videoFormatLabels,
+} from './trackerReleaseFilters.tsx'
 
 function trackerLink(url: string | null): URL | undefined {
 	try {
@@ -143,9 +148,63 @@ function releaseSearchFields(release: TrackerRelease) {
 	]
 }
 
-function groupByReleaseType(release: TrackerRelease) {
-	const key = trackerReleaseType(release) ?? 'other'
-	return { key, label: releaseTypeLabels[key], order: trackerReleaseTypeOrder.indexOf(key) }
+const releaseTypeFacets = [
+	'remux',
+	'web-dl',
+	'encode',
+	'full-disc',
+	'webrip',
+	'hdtv',
+	'other',
+] as const satisfies readonly TrackerReleaseType[]
+
+function ReleaseTypeFilter({ label, count, selected, onPress }: { label: string; count: number; selected: boolean; onPress: () => void }) {
+	const formattedCount = count.toLocaleString()
+	return (
+		<Button
+			aria-label={`${label} ${formattedCount}`}
+			aria-pressed={selected}
+			color={selected ? 'primary' : 'default'}
+			variant="flat"
+			size="sm"
+			radius="full"
+			className="min-w-0 shrink-0 gap-1.5 px-2.5 font-medium max-md:min-h-9"
+			onPress={onPress}
+		>
+			{label}
+			<span className="rounded-full bg-content1/65 px-1.5 text-tiny tabular-nums dark:bg-white/10">{formattedCount}</span>
+		</Button>
+	)
+}
+
+function ReleaseTypeFilters({ releases, filters }: { releases: TrackerRelease[]; filters: ReturnType<typeof useTrackerReleaseFilters> }) {
+	const counts = new Map<TrackerReleaseType, number>()
+	for (const release of releases) {
+		const type = trackerReleaseType(release) ?? 'other'
+		counts.set(type, (counts.get(type) ?? 0) + 1)
+	}
+	const selectedTypes = filters.selected.type
+	return (
+		<fieldset
+			aria-label="Release type"
+			className="flex min-w-0 basis-full items-center gap-1.5 overflow-x-auto px-1 py-1 [scrollbar-width:thin] xl:flex-1 xl:basis-0"
+		>
+			<ReleaseTypeFilter label="All" count={releases.length} selected={selectedTypes.length === 0} onPress={filters.clearTypes} />
+			{releaseTypeFacets.map((type) => {
+				const count = counts.get(type) ?? 0
+				const selected = selectedTypes.includes(type)
+				return count > 0 || selected ? (
+					<ReleaseTypeFilter
+						key={type}
+						label={releaseTypeLabels[type]}
+						count={count}
+						selected={selected}
+						onPress={() => filters.toggle('type', type)}
+					/>
+				) : null
+			})}
+		</fieldset>
+	)
 }
 
 function ReleaseTracks({ tracks }: { tracks: TrackerReleaseTracks }) {
@@ -174,7 +233,7 @@ function ReleaseTracks({ tracks }: { tracks: TrackerReleaseTracks }) {
 
 type TrackerMediaInfoRequests = ReturnType<typeof useTrackerReleaseMediaInfo>
 
-function C411ReleaseMediaInfo({ release, mediaInfo }: { release: TrackerRelease; mediaInfo: TrackerMediaInfoRequests }) {
+function ReleaseMediaInfo({ release, mediaInfo }: { release: TrackerRelease; mediaInfo: TrackerMediaInfoRequests }) {
 	const state = mediaInfo.states.get(release.id)
 	const [expanded, setExpanded] = useState(state !== undefined)
 	const panelId = useId()
@@ -196,8 +255,8 @@ function C411ReleaseMediaInfo({ release, mediaInfo }: { release: TrackerRelease;
 				aria-controls={panelId}
 				aria-expanded={expanded}
 				size="sm"
-				variant="flat"
-				className="min-w-0 max-md:min-h-9"
+				variant="light"
+				className="min-w-0 gap-1 px-1 text-default-600 max-md:min-h-9"
 				startContent={<IconFileInfo size={15} aria-hidden="true" />}
 				isLoading={state?.status === 'loading'}
 				onPress={toggle}
@@ -231,12 +290,12 @@ function releaseColumns(
 			compact: { span: 'full' },
 			sort: (release) => release.name,
 			cell: (release) => (
-				<div className="whitespace-normal [overflow-wrap:anywhere] lg:w-0 lg:min-w-full">
+				<div className="whitespace-normal [overflow-wrap:anywhere] max-lg:pr-10 lg:w-0 lg:min-w-full">
 					<span className="block font-medium leading-snug" title={release.name}>
 						{release.name}
 					</span>
 					{release.mediaInfoAvailable ? (
-						<C411ReleaseMediaInfo release={release} mediaInfo={mediaInfo} />
+						<ReleaseMediaInfo release={release} mediaInfo={mediaInfo} />
 					) : (
 						<ReleaseTracks tracks={release} />
 					)}
@@ -271,7 +330,7 @@ function releaseColumns(
 		{
 			key: 'priority',
 			label: 'Priority',
-			compact: { showLabel: true },
+			compact: { cellClassName: 'max-lg:absolute max-lg:right-1.5 max-lg:top-1.5' },
 			sort: (release) => priorities.get(release.id)?.total ?? null,
 			cell: (release) => {
 				const priority = priorities.get(release.id)
@@ -286,21 +345,21 @@ const releaseMetricColumns: MediaColumn<TrackerRelease>[] = [
 	{
 		key: 'size',
 		label: 'Size',
-		compact: { showLabel: true },
+		compact: { cellClassName: 'max-lg:hidden' },
 		sort: (release) => release.size,
 		cell: (release) => <span className="tabular-nums">{release.size === null ? '—' : prettyBytes(release.size)}</span>,
 	},
 	{
 		key: 'seeders',
 		label: 'Seeders',
-		compact: { showLabel: true },
+		compact: { cellClassName: 'max-lg:hidden' },
 		sort: (release) => release.seeders,
 		cell: (release) => <span className="tabular-nums">{release.seeders?.toLocaleString() ?? '—'}</span>,
 	},
 	{
 		key: 'completed',
 		label: 'Completed',
-		compact: { showLabel: true },
+		compact: { cellClassName: 'max-lg:hidden' },
 		sort: (release) => release.completed,
 		cell: (release) => <span className="tabular-nums">{release.completed?.toLocaleString() ?? '—'}</span>,
 	},
@@ -309,7 +368,7 @@ const releaseMetricColumns: MediaColumn<TrackerRelease>[] = [
 const sizeDifferenceColumn: MediaColumn<TrackerRelease> = {
 	key: 'size-difference',
 	label: 'Size difference',
-	compact: { showLabel: true },
+	compact: { span: 'full', showLabel: true },
 	sort: (row) => (row.sizeDifference === undefined ? null : Math.abs(row.sizeDifference)),
 	cell: (row) => {
 		const delta = row.sizeDifference
@@ -323,12 +382,12 @@ const sizeDifferenceColumn: MediaColumn<TrackerRelease> = {
 const trackerColumn: MediaColumn<TrackerRelease> = {
 	key: 'tracker',
 	label: 'Tracker',
-	compact: { span: 'half' },
+	compact: { span: 'half', cellClassName: 'max-lg:self-center' },
 	sort: (release) => release.tracker,
 	cell: (release) => {
 		const link = trackerLink(release.detailsUrl)
 		const chip = <TrackerChip tracker={release.tracker} />
-		return link ? (
+		const tracker = link ? (
 			<HeroLink
 				href={link.href}
 				isExternal={true}
@@ -339,6 +398,19 @@ const trackerColumn: MediaColumn<TrackerRelease> = {
 			</HeroLink>
 		) : (
 			chip
+		)
+		const stats = [
+			typeof release.size === 'number' ? prettyBytes(release.size) : null,
+			typeof release.seeders === 'number'
+				? `${release.seeders.toLocaleString()} ${release.seeders === 1 ? 'seeder' : 'seeders'}`
+				: null,
+			typeof release.completed === 'number' ? `${release.completed.toLocaleString()} completed` : null,
+		].filter(Boolean)
+		return (
+			<div className="flex items-center gap-x-1.5 gap-y-0.5 max-lg:flex-wrap lg:block">
+				{tracker}
+				{stats.length > 0 && <span className="text-tiny tabular-nums text-default-600 lg:hidden">{stats.join(' · ')}</span>}
+			</div>
 		)
 	},
 }
@@ -387,14 +459,14 @@ function AddStoppedButton({
 	}, [job, release.id, settle])
 
 	return (
-		<div className="flex min-w-32 flex-col items-start gap-1 max-lg:min-w-0 max-lg:items-stretch">
+		<div className="flex min-w-32 flex-col items-start gap-1 max-lg:min-w-0 max-lg:items-end">
 			<Button
 				aria-label={isDisabled ? `${label} for ${release.name}` : `${label}: ${release.name}`}
 				aria-busy={isLoading}
 				size="sm"
 				className={clsx('max-md:min-h-11 max-md:whitespace-normal', alreadyPresent && 'data-[disabled=true]:opacity-100')}
 				color={alreadyPresent ? 'success' : 'primary'}
-				variant={alreadyPresent ? 'flat' : 'solid'}
+				variant="flat"
 				isLoading={isLoading}
 				isDisabled={isDisabled}
 				onPress={() => start(release.id)}
@@ -486,6 +558,7 @@ function TrackerReleaseTable({
 	releases,
 	filters,
 	regex,
+	regexQuery,
 	onPreviewCrossSeed,
 	downloads,
 }: {
@@ -499,6 +572,7 @@ function TrackerReleaseTable({
 	releases: TrackerRelease[]
 	filters: ReturnType<typeof useTrackerReleaseFilters>
 	regex: ReturnType<typeof compileSearchPattern>
+	regexQuery?: string
 } & ReleaseActions) {
 	const crossSeed = kind === 'cross-seed'
 	const showSizeDifference = crossSeed || kind === 'torrent'
@@ -513,14 +587,6 @@ function TrackerReleaseTable({
 				},
 			}),
 		[kind, releases, mediaInfo.states]
-	)
-	const [showFilters, setShowFilters] = useState(false)
-	const filterPanelId = useId()
-	const [grouped, setGrouped] = useLibraryTablePreference<boolean>(
-		tableId,
-		'groupByType',
-		!crossSeed,
-		(value): value is boolean => typeof value === 'boolean'
 	)
 	const [opportunitiesOnly, setOpportunitiesOnly] = useLibraryTablePreference<boolean>(
 		tableId,
@@ -542,13 +608,14 @@ function TrackerReleaseTable({
 	const opportunities = opportunitiesOnly
 		? crossSeedOpportunityIds(releases, crossSeed ? search.data?.targetLabel : undefined)
 		: undefined
-	const rows = releases.filter(
+	const facetRows = releases.filter(
 		(release) =>
 			!(hideAlreadyAdded && alreadyInQbittorrent(release)) &&
 			(!opportunities || opportunities.has(release.id)) &&
-			filters.matches(release) &&
+			filters.matchesTechnical(release) &&
 			(!regex || releaseSearchFields(release).some(regex.matches))
 	)
+	const rows = facetRows.filter(filters.matchesType)
 	const columns = [
 		...releaseColumns(filters, mediaInfo, priorities),
 		...(showSizeDifference ? [sizeDifferenceColumn] : []),
@@ -563,53 +630,26 @@ function TrackerReleaseTable({
 				key={tableId}
 				tableId={tableId}
 				compactCards={true}
+				compactRowClassName="max-lg:relative max-lg:!gap-y-1"
 				fillViewport={true}
 				fillColumn="name"
 				label="Tracker releases"
 				columns={columns}
 				rows={rows}
 				rowKey={(row) => row.id}
-				groupBy={grouped ? groupByReleaseType : undefined}
-				pageResetKey={JSON.stringify([grouped, filters.selected, opportunitiesOnly, hideAlreadyAdded, search.data?.traceId])}
+				pageResetKey={JSON.stringify([filters.selected, opportunitiesOnly, hideAlreadyAdded, regexQuery, search.data?.traceId])}
 				searchLabel="Filter releases"
 				searchFields={releaseSearchFields}
-				searchClassName="min-w-0 flex-1 max-md:basis-full md:max-w-sm"
+				searchClassName="min-w-0 flex-1 xl:ml-auto xl:max-w-56"
+				leadingControls={(filterRowsBySearch) => <ReleaseTypeFilters releases={filterRowsBySearch(facetRows)} filters={filters} />}
 				controls={
-					<div className="flex min-w-0 flex-wrap items-center gap-2">
-						<Button
-							size="sm"
-							variant="flat"
-							color={grouped ? 'primary' : 'default'}
-							aria-pressed={grouped}
-							onPress={() => setGrouped(!grouped)}
-						>
-							Group by type
-						</Button>
-						<Button
-							size="sm"
-							variant="flat"
-							color={filters.active || opportunitiesOnly || hideAlreadyAdded ? 'primary' : 'default'}
-							className="lg:hidden"
-							aria-expanded={showFilters}
-							aria-controls={filterPanelId}
-							endContent={<IconCaretDownFilled width={12} aria-hidden="true" />}
-							onPress={() => setShowFilters(!showFilters)}
-						>
-							Filters
-						</Button>
-						<div
-							id={filterPanelId}
-							className={clsx('flex flex-wrap items-center gap-2 max-lg:w-full', !showFilters && 'max-lg:hidden')}
-						>
-							{filters.controls}
-							<Checkbox size="sm" isSelected={opportunitiesOnly} onValueChange={setOpportunitiesOnly}>
-								Cross-seed opportunities
-							</Checkbox>
-							<Checkbox size="sm" isSelected={hideAlreadyAdded} onValueChange={setHideAlreadyAdded}>
-								Hide already in qBittorrent
-							</Checkbox>
-						</div>
-					</div>
+					<TrackerReleaseFiltersPopover
+						filters={filters}
+						opportunitiesOnly={opportunitiesOnly}
+						setOpportunitiesOnly={setOpportunitiesOnly}
+						hideAlreadyAdded={hideAlreadyAdded}
+						setHideAlreadyAdded={setHideAlreadyAdded}
+					/>
 				}
 				initialSort={
 					crossSeed ? { column: 'size-difference', direction: 'ascending' } : { column: 'completed', direction: 'descending' }
@@ -698,10 +738,9 @@ const compactDrawerStyles = {
 	base: 'max-md:h-full max-md:max-h-full max-md:rounded-none',
 	closeButton: 'max-md:right-1 max-md:top-[max(0.25rem,env(safe-area-inset-top))] max-md:grid max-md:size-11 max-md:place-items-center',
 	header: 'max-md:px-3 max-md:pb-2 max-md:pr-14 max-md:pt-[max(0.75rem,env(safe-area-inset-top))]',
-	label: 'max-md:line-clamp-2 max-md:break-words [overflow-wrap:anywhere]',
+	label: 'max-md:line-clamp-2 [overflow-wrap:anywhere]',
 	body: 'max-md:min-w-0 max-md:px-3 max-md:py-2 max-md:pb-[max(0.5rem,env(safe-area-inset-bottom))]',
 	previewFooter: 'max-md:flex-wrap max-md:px-3 max-md:pb-[max(1rem,env(safe-area-inset-bottom))]',
-	resultsFooter: 'max-md:hidden',
 }
 function initialTrackerLookup(query: string | undefined) {
 	// The server can look up the original torrent by hash even when its name exceeds the explicit query limit.
@@ -805,6 +844,7 @@ function useTrackerQuery(tableId: string, initialQuery?: string, submitInitialQu
 		value: activePattern || (lookupQuery ?? initialQuery ?? ''),
 		submitted: (lookupQuery?.trim() ?? defaultLookup) || undefined,
 		regex: compileSearchPattern(activePattern),
+		regexQuery: activePattern,
 		change,
 	}
 }
@@ -872,6 +912,13 @@ function TrackerResults({
 		(regex && !trackerSelectionChanged && !waitingForSearch && criteriaDraft === lastCriteriaDraft)
 	)
 	const checkingPages = useTrackerBackgroundPages(pages, filters.active, hidden || search.pending)
+	const trackerStatus = (
+		<TrackerSearchStatus
+			sources={search.sources}
+			releases={pages.releases}
+			onRetry={(tracker) => search.retry(tracker, () => pages.resetTracker(tracker))}
+		/>
+	)
 
 	const runSearch = useCallback(
 		(trackers?: string[], query?: string, criteria?: TrackerSearchCriteria) => searchRequest({ target, query, trackers, criteria }),
@@ -894,7 +941,7 @@ function TrackerResults({
 	}, [manualSearch, runSearch, initialTrackers])
 
 	return (
-		<div className={hidden ? 'hidden' : 'flex min-h-0 min-w-0 flex-1 flex-col gap-3 max-md:gap-2'}>
+		<div className={hidden ? 'hidden' : 'flex min-h-0 min-w-0 flex-1 flex-col gap-2'}>
 			<Form
 				className="shrink-0 items-stretch"
 				onSubmit={(event) => {
@@ -909,8 +956,8 @@ function TrackerResults({
 			>
 				<div className="flex flex-wrap items-end gap-2 max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-stretch">
 					<Input
-						label="Tracker search query"
-						placeholder="Optional release name"
+						aria-label="Tracker search query"
+						placeholder="Search trackers"
 						className="min-w-40 flex-1 max-md:col-span-2 max-md:min-w-0"
 						classNames={{ input: 'max-md:text-base' }}
 						isClearable={true}
@@ -933,22 +980,20 @@ function TrackerResults({
 						Search
 					</Button>
 				</div>
-				{!crossSeed && (
+				{crossSeed ? (
+					trackerStatus
+				) : (
 					<TrackerSearchCriteriaControls
 						detected={detectedCriteria ?? searchOptions?.criteria ?? initialTrackerCriteria(target)}
 						draft={criteriaDraft}
 						onChange={setCriteriaDraft}
 						trackerCriteria={search.data?.trackerCriteria ?? searchOptions?.trackerCriteria}
 						pendingDetection={checkingOptions || (!manualSearch && search.pending && !detectedCriteria)}
+						status={trackerStatus}
 					/>
 				)}
 			</Form>
 			<SourceTorrentSummary torrent={sourceTorrent} />
-			<TrackerSearchStatus
-				sources={search.sources}
-				releases={pages.releases}
-				onRetry={(tracker) => search.retry(tracker, () => pages.resetTracker(tracker))}
-			/>
 			{pages.errors.map(({ tracker, message }) => (
 				<MediaError key={tracker} message={`${tracker} — ${message}`} />
 			))}
@@ -963,6 +1008,7 @@ function TrackerResults({
 				releases={pages.releases}
 				filters={filters}
 				regex={regex}
+				regexQuery={query.regexQuery}
 				onPreviewCrossSeed={onPreviewCrossSeed}
 				downloads={downloads}
 			/>
@@ -1021,11 +1067,16 @@ export function TrackerSearchDialog({
 			hideCloseButton={add.pending}
 		>
 			<DrawerContent>
-				<DrawerHeader className={clsx('flex flex-col gap-1', compactDrawerStyles.header)}>
-					<span tabIndex={-1} ref={headingRef} className="outline-none">
+				<DrawerHeader
+					className={clsx(
+						'flex flex-col gap-1 border-b border-divider bg-gradient-to-r from-primary/10 to-transparent',
+						compactDrawerStyles.header
+					)}
+				>
+					<span tabIndex={-1} ref={headingRef} className="text-xl font-semibold tracking-tight outline-none md:text-2xl">
 						{crossSeed ? (selection ? 'Review cross-seed' : 'Find cross-seed candidates') : 'Find torrents'}
 					</span>
-					<span className={clsx('break-all text-small font-normal text-default-600', compactDrawerStyles.label)}>
+					<span className={clsx('text-small font-normal text-default-600', compactDrawerStyles.label)}>
 						{target.kind === 'show' ? `${label} · Complete series` : label}
 					</span>
 				</DrawerHeader>
@@ -1040,29 +1091,23 @@ export function TrackerSearchDialog({
 						onPreviewCrossSeed={crossSeed ? selectRelease : undefined}
 					/>
 				</DrawerBody>
-				<DrawerFooter
-					className={clsx('shrink-0', selection ? compactDrawerStyles.previewFooter : compactDrawerStyles.resultsFooter)}
-				>
-					{selection ? (
+				{selection && (
+					<DrawerFooter className={clsx('shrink-0', compactDrawerStyles.previewFooter)}>
 						<Button variant="flat" onPress={backToResults} isDisabled={add.pending}>
 							Back to results
 						</Button>
-					) : (
-						<Button variant="flat" onPress={onClose}>
-							Close
-						</Button>
-					)}
-					{selection && preview.error && (
-						<Button color="primary" onPress={() => selectRelease(selection)}>
-							Retry preview
-						</Button>
-					)}
-					{canConfirm && (
-						<Button color="primary" isLoading={add.pending} onPress={() => confirmAdd(previewData.id)}>
-							{addAttempted || previewData.confirmed ? 'Check status' : 'Recheck and seed'}
-						</Button>
-					)}
-				</DrawerFooter>
+						{preview.error && (
+							<Button color="primary" onPress={() => selectRelease(selection)}>
+								Retry preview
+							</Button>
+						)}
+						{canConfirm && (
+							<Button color="primary" isLoading={add.pending} onPress={() => confirmAdd(previewData.id)}>
+								{addAttempted || previewData.confirmed ? 'Check status' : 'Recheck and seed'}
+							</Button>
+						)}
+					</DrawerFooter>
+				)}
 			</DrawerContent>
 		</Drawer>
 	)

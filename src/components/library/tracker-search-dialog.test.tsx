@@ -42,7 +42,7 @@ const vividGroup = /^vivid$/i
 const defaultTagColorClass = /^(bg|text)-(default|primary)/
 const trackSummaryText = /audio tracks?|No subtitles/
 const c411Release: TrackerRelease = { ...release, id: 'c411-media', name: 'C411 release', tracker: 'C411', mediaInfoAvailable: true }
-const c411MediaInfoPath = '/api/library/v1/media/tracker-release-mediainfo'
+const trackerMediaInfoPath = '/api/library/v1/media/tracker-release-mediainfo'
 
 afterEach(() => {
 	cleanup()
@@ -156,11 +156,10 @@ test('marks exact qBittorrent copies and can hide them without hiding unverified
 	expect(status.disabled).toBe(true)
 	expect(panel.getByRole<HTMLButtonElement>('button', { name: `Add stopped: ${other.name}` }).disabled).toBe(false)
 	fireEvent.click(status)
-	const filter = panel.getByRole('checkbox', { name: 'Hide already in qBittorrent' })
-	fireEvent.click(filter)
+	await toggleTechnicalFilter(panel, 'Hide already in qBittorrent')
 	expect(panel.queryByText(present.name)).toBeNull()
 	expect(panel.getByText(other.name)).toBeTruthy()
-	fireEvent.click(filter)
+	await toggleTechnicalFilter(panel, 'Hide already in qBittorrent')
 	expect(panel.getByText(present.name)).toBeTruthy()
 	expect(sent()).toEqual([])
 })
@@ -203,6 +202,7 @@ test('shows a completed tracker while others are waiting and retries only the tr
 	expect(await panel.findByText(release.name)).toBeTruthy()
 	expect(panel.getByLabelText('Aither status').textContent).toBe('1 result')
 	expect(panel.getByLabelText('Blutopia status').textContent).toBe('Searching…')
+	expect(within(panel.getByRole('group', { name: 'Release type' })).getByRole('button', { name: 'All 1', pressed: true })).toBeTruthy()
 	await act(() => {
 		write({ type: 'tracker', tracker: 'Blutopia', releases: [], errors: [{ tracker: 'Blutopia', message: 'Fixture error' }], more: [] })
 		write({ type: 'done' })
@@ -213,8 +213,10 @@ test('shows a completed tracker while others are waiting and retries only the tr
 	fireEvent.click(retry)
 	expect(await panel.findByText(retried.name)).toBeTruthy()
 	expect(panel.getByText(release.name)).toBeTruthy()
-	expect(panel.getByLabelText('Blutopia status').textContent).toBe('1 result')
-	expect(panel.queryByRole('button', { name: 'Retry Blutopia' })).toBeNull()
+	expect(within(panel.getByRole('group', { name: 'Release type' })).getByRole('button', { name: 'All 2', pressed: true })).toBeTruthy()
+	fireEvent.click(panel.getByRole('button', { name: '2 trackers responded' }))
+	expect((await screen.findByLabelText('Blutopia status')).textContent).toBe('1 result')
+	expect(screen.queryByRole('button', { name: 'Retry Blutopia' })).toBeNull()
 	expect(requests).toHaveBeenCalledTimes(2)
 	expect(JSON.parse(String(requests.mock.calls[1][1]?.body))).toEqual({
 		target: episodeTarget,
@@ -242,7 +244,7 @@ test('loads C411 tracks once on demand and keeps the summary in the search resul
 	fireEvent.click(action)
 	fireEvent.click(action)
 	await waitFor(() => expect(panel.getByText('Loading MediaInfo')).toBeTruthy())
-	expect(sent()).toEqual([['POST', c411MediaInfoPath, { resultId: c411Release.id }]])
+	expect(sent()).toEqual([['POST', trackerMediaInfoPath, { resultId: c411Release.id }]])
 	await act(() => finish(Response.json({ available: true, audioTrackCount: 2, subtitleLanguages: ['fr', 'en'] })))
 	expect(await panel.findByText('2 audio tracks')).toBeTruthy()
 	const subtitles = within(panel.getByRole('list', { name: 'Subtitle languages' }))
@@ -268,8 +270,41 @@ test('can retry a C411 MediaInfo error and caches a missing report', async () =>
 	const action = panel.getByRole('button', { name: 'MediaInfo for C411 release' })
 	fireEvent.click(action)
 	fireEvent.click(action)
-	const mediaInfoRequest = ['POST', c411MediaInfoPath, { resultId: c411Release.id }]
+	const mediaInfoRequest = ['POST', trackerMediaInfoPath, { resultId: c411Release.id }]
 	expect(sent()).toEqual([mediaInfoRequest, mediaInfoRequest])
+})
+
+test('loads omitted Blutopia tracks on demand', async () => {
+	const blutopia: TrackerRelease = {
+		...release,
+		id: 'blutopia-report',
+		name: 'Blutopia release',
+		tracker: 'Blutopia',
+		detailsUrl: 'https://blutopia.cc/torrents/99',
+		mediaInfoAvailable: true,
+	}
+	const { panel, requests, sent } = await openFinder(episodeTarget, stopped, [blutopia])
+	const readPriority = () =>
+		Number(
+			panel.getByRole('button', { name: (name) => name.startsWith('Priority score ') && name.endsWith(blutopia.name) }).textContent
+		)
+	const initialScore = readPriority()
+	const row = within(panel.getByRole('rowheader', { name: (name) => name.startsWith(blutopia.name) }))
+	expect(row.queryByText('1 audio track')).toBeNull()
+	expect(sent()).toEqual([])
+	requests.mockResolvedValueOnce(Response.json({ available: true, audioTrackCount: 1, subtitleLanguages: ['fr', 'en'] }))
+	const action = row.getByRole('button', { name: 'MediaInfo for Blutopia release' })
+	fireEvent.click(action)
+	const languages = within(await row.findByRole('list', { name: 'Subtitle languages' }))
+	expect(languages.getByText('FR')).toBeTruthy()
+	expect(languages.getByText('EN')).toBeTruthy()
+	expect(row.getByText('1 audio track')).toBeTruthy()
+	expect(readPriority()).toBeGreaterThan(initialScore)
+	fireEvent.click(action)
+	expect(row.queryByRole('list', { name: 'Subtitle languages' })).toBeNull()
+	fireEvent.click(action)
+	expect(row.getByRole('list', { name: 'Subtitle languages' })).toBeTruthy()
+	expect(sent()).toEqual([['POST', trackerMediaInfoPath, { resultId: blutopia.id }]])
 })
 
 test('preloads one page for each tracker using a provider ID and keeps other continuations manual', async () => {
@@ -413,8 +448,9 @@ test('shows detected IDs and lets the user override them or search by title', as
 	)
 	const panel = within(await screen.findByRole('dialog'))
 	await panel.findByText(release.name)
-	expect(panel.getByText('TMDB ID 1161657')).toBeTruthy()
+	expect(panel.queryByText('TMDB ID 1161657')).toBeNull()
 	fireEvent.click(panel.getByRole('button', { name: 'Advanced search' }))
+	expect(within(panel.getByLabelText('Criteria by tracker')).getByText('TMDB ID 1161657')).toBeTruthy()
 	const tmdb = panel.getByLabelText<HTMLInputElement>('TMDB ID')
 	const imdb = panel.getByLabelText<HTMLInputElement>('IMDb ID')
 	const search = panel.getByRole<HTMLButtonElement>('button', { name: 'Search' })
@@ -513,7 +549,6 @@ test('displays tags and release groups in separate sortable columns and keeps Tr
 	]
 	const releases = examples.map(({ name }, index) => ({ ...release, id: `result-${index}`, name }))
 	const { panel, sent } = await openFinder(episodeTarget, stopped, releases)
-	fireEvent.click(panel.getByRole('button', { name: 'Group by type', pressed: true }))
 	const grid = within(panel.getByRole('grid', { name: 'Tracker releases' }))
 	const headers = grid.getAllByRole('columnheader').map((header) => header.textContent)
 	expect(headers.slice(0, 5)).toEqual(['Release', 'Tags', 'Release group', 'Priority', 'Size'])
@@ -554,21 +589,24 @@ test('displays tags and release groups in separate sortable columns and keeps Tr
 	expect(sent()).toEqual([])
 })
 
-test('groups releases by tracker metadata and sorts within each section', async () => {
+test('counts and filters release types across a flat, sortable list', async () => {
 	const disc = { ...release, id: 'disc', name: 'Fixture.S01.BluRay.x265-DISC', releaseType: 'Full Disc', resolution: '2160p', size: 900 }
 	const dvd = { ...release, id: 'dvd', name: 'Fixture.S01.NTSC.4xDVD9-DVD', tracker: 'C411', size: 200, completed: 2 }
 	const remux = { ...release, id: 'remux', name: 'Fixture.S01.720p.WEB-DL-CUT', releaseType: 'Remux', resolution: '1080p', size: 300 }
 	const web = { ...release, id: 'web', name: 'Fixture.S01.720p.WEB-DL-STREAM', tracker: 'C411', size: 50, completed: 10 }
 	const { panel, requests } = await openFinder(episodeTarget, stopped, [web, remux, disc, dvd])
 	const grid = within(panel.getByRole('grid', { name: 'Tracker releases' }))
-	const headings = () => grid.queryAllByRole('heading').map((heading) => heading.textContent)
 	const names = () => grid.getAllByRole('link', { name: viewTrackerRelease }).map((link) => link.getAttribute('aria-label'))
 	const expected = (...rows: TrackerRelease[]) => rows.map(({ name, tracker }) => `View ${name} on ${tracker}`)
 	const details = (row: TrackerRelease) => within(grid.getByRole('rowheader', { name: row.name }).closest('tr') as HTMLTableRowElement)
 
-	expect(headings()).toEqual(['Full Disc', 'Remux', 'WEB-DL'])
-	expect(names()).toEqual(expected(disc, dvd, remux, web))
-	expect(grid.getByRole('heading', { name: 'Full Disc' }).closest('tr')?.textContent).toContain('2')
+	const types = within(panel.getByRole('group', { name: 'Release type' }))
+	expect(grid.queryByRole('heading')).toBeNull()
+	expect(panel.queryByRole('button', { name: 'Group by type' })).toBeNull()
+	expect(types.getByRole('button', { name: 'All 4', pressed: true })).toBeTruthy()
+	expect(types.getByRole('button', { name: 'Full Disc 2', pressed: false })).toBeTruthy()
+	expect(types.getByRole('button', { name: 'Remux 1', pressed: false })).toBeTruthy()
+	expect(types.getByRole('button', { name: 'WEB-DL 1', pressed: false })).toBeTruthy()
 	expect(details(disc).getByText('Blu-ray')).toBeTruthy()
 	expect(details(dvd).getByText('DVD')).toBeTruthy()
 	expect(details(remux).getByRole('button', { name: '1080p', pressed: false })).toBeTruthy()
@@ -576,35 +614,74 @@ test('groups releases by tracker metadata and sorts within each section', async 
 	fireEvent.keyDown(panel.getByRole('button', { name: 'Sort tracker releases' }), { key: 'ArrowDown' })
 	const sortMenu = within(await screen.findByRole('menu', { name: 'Sort tracker releases' }))
 	fireEvent.click(sortMenu.getByRole('menuitemradio', { name: 'Size ascending' }))
-	await waitFor(() => expect(names()).toEqual(expected(dvd, disc, remux, web)))
-	fireEvent.click(details(remux).getByRole('button', { name: 'Remux', pressed: false }))
-	expect(headings()).toEqual(['Remux'])
+	await waitFor(() => expect(names()).toEqual(expected(web, dvd, remux, disc)))
+	fireEvent.click(types.getByRole('button', { name: 'Remux 1', pressed: false }))
+	expect(details(remux).getByRole('button', { name: 'Remux', pressed: true })).toBeTruthy()
 	expect(names()).toEqual(expected(remux))
-	fireEvent.click(panel.getByRole('button', { name: 'Clear tag filters' }))
-	fireEvent.click(panel.getByRole('button', { name: 'Group by type', pressed: true }))
-	expect(headings()).toEqual([])
-	expect(names()).toEqual(expected(web, dvd, remux, disc))
+	fireEvent.click(types.getByRole('button', { name: 'Full Disc 2', pressed: false }))
+	expect(names()).toEqual(expected(dvd, remux, disc))
+	expect(types.getByRole('button', { name: 'All 4', pressed: false })).toBeTruthy()
+	const localFilter = panel.getByRole('textbox', { name: 'Filter releases' })
+	fireEvent.change(localFilter, { target: { value: 'CUT' } })
+	expect(types.getByRole('button', { name: 'Full Disc 0', pressed: true })).toBeTruthy()
+	fireEvent.click(types.getByRole('button', { name: 'All 1', pressed: false }))
+	expect(names()).toEqual(expected(remux))
+	fireEvent.change(localFilter, { target: { value: '' } })
+	fireEvent.click(types.getByRole('button', { name: 'WEB-DL 1', pressed: false }))
+	expect(names()).toEqual(expected(web))
 	expect(requests).toHaveBeenCalledTimes(1)
 
 	cleanup()
 	const reopened = await openFinder(episodeTarget, stopped, [web, remux, disc, dvd])
-	expect(reopened.panel.getByRole('button', { name: 'Group by type', pressed: false })).toBeTruthy()
+	expect(
+		within(reopened.panel.getByRole('group', { name: 'Release type' })).getByRole('button', { name: 'WEB-DL 1', pressed: true })
+	).toBeTruthy()
 })
 
+async function openTechnicalFilters(panel: ReturnType<typeof within>) {
+	const existing = screen.queryByRole('dialog', { name: 'Release filters' })
+	if (existing) {
+		return within(existing)
+	}
+	fireEvent.click(panel.getByRole('button', { name: 'Filters' }))
+	return within(await screen.findByRole('dialog', { name: 'Release filters' }))
+}
+
+async function closeTechnicalFilters() {
+	const filters = screen.queryByRole('dialog', { name: 'Release filters' })
+	if (filters) {
+		fireEvent.keyDown(filters, { key: 'Escape' })
+		await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Release filters' })).toBeNull())
+	}
+}
+
+async function toggleTechnicalFilter(panel: ReturnType<typeof within>, name: string) {
+	const filters = await openTechnicalFilters(panel)
+	fireEvent.click(filters.getByRole('checkbox', { name }))
+	await closeTechnicalFilters()
+}
+
+async function clearTagFilters(panel: ReturnType<typeof within>) {
+	const filters = await openTechnicalFilters(panel)
+	fireEvent.click(filters.getByRole('button', { name: 'Clear tag filters' }))
+	await closeTechnicalFilters()
+}
+
 async function selectReleaseFilters(panel: ReturnType<typeof within>, label: string, names: (string | RegExp)[]) {
-	fireEvent.keyDown(panel.getByRole('button', { name: label }), { key: 'ArrowDown' })
+	const filters = await openTechnicalFilters(panel)
+	fireEvent.keyDown(filters.getByRole('button', { name: label }), { key: 'ArrowDown' })
 	const menu = within(await screen.findByRole('menu', { name: label }))
 	for (const name of names) {
 		fireEvent.click(menu.getByRole('menuitemcheckbox', { name }))
 	}
 	fireEvent.keyDown(menu.getByRole('menuitemcheckbox', { name: names.at(-1) }), { key: 'Escape' })
 	await waitFor(() => expect(screen.queryByRole('menu', { name: label })).toBeNull())
+	await closeTechnicalFilters()
 }
 
 test.each([
 	['Resolution', '2160p'],
 	['Release group', 'VIVID'],
-	['Release type', 'WEB-DL'],
 	['Codec', 'H264'],
 	['Codec', 'AV1'],
 	['Video formats', 'DV'],
@@ -620,7 +697,8 @@ test.each([
 	const uncheckedColors = rowColors(false)
 	expect(uncheckedColors.length).toBeGreaterThan(0)
 
-	fireEvent.keyDown(panel.getByRole('button', { name: filterName }), { key: 'ArrowDown' })
+	const filters = await openTechnicalFilters(panel)
+	fireEvent.keyDown(filters.getByRole('button', { name: filterName }), { key: 'ArrowDown' })
 	const menu = within(await screen.findByRole('menu', { name: filterName }))
 	const unselectedOption = menu.getByRole('menuitemcheckbox', { name: tagName, checked: false })
 	const optionColors = (option: HTMLElement) => {
@@ -636,6 +714,7 @@ test.each([
 	expect(checkedColors).not.toEqual(uncheckedColors)
 	fireEvent.keyDown(selectedOption, { key: 'Escape' })
 	await waitFor(() => expect(screen.queryByRole('menu', { name: filterName })).toBeNull())
+	await closeTechnicalFilters()
 	expect(rowColors(true)).toEqual(checkedColors)
 })
 
@@ -668,7 +747,9 @@ test('toggles tags in the shared filters without replacing other selections or q
 	fireEvent.click(tag(1, 'Remux', false))
 	expect(tag(1, 'Remux', true)).toBeTruthy()
 	expect(shown()).toEqual([1])
-	await selectReleaseFilters(panel, 'Release type', ['Encode', 'WEBRip'])
+	const types = within(panel.getByRole('group', { name: 'Release type' }))
+	fireEvent.click(types.getByRole('button', { name: 'Encode 1' }))
+	fireEvent.click(types.getByRole('button', { name: 'WEBRip 1' }))
 	expect(shown()).toEqual([1, 2, 5])
 	fireEvent.click(tag(2, 'WEBRip', true))
 	expect(tag(5, 'Encode', true)).toBeTruthy()
@@ -712,13 +793,15 @@ test('shares the H264, H265 and AV1 selections between codec tags and the Codec 
 	fireEvent.click(tag(0, 'H264', false))
 	expect(shown()).toEqual([0, 3])
 
-	fireEvent.keyDown(panel.getByRole('button', { name: 'Codec' }), { key: 'ArrowDown' })
+	const filters = await openTechnicalFilters(panel)
+	fireEvent.keyDown(filters.getByRole('button', { name: 'Codec' }), { key: 'ArrowDown' })
 	const menu = within(await screen.findByRole('menu', { name: 'Codec' }))
 	expect(menu.getByRole('menuitemcheckbox', { name: 'H264', checked: true })).toBeTruthy()
 	fireEvent.click(menu.getByRole('menuitemcheckbox', { name: 'H265', checked: false }))
 	fireEvent.click(menu.getByRole('menuitemcheckbox', { name: 'AV1', checked: false }))
 	fireEvent.keyDown(menu.getByRole('menuitemcheckbox', { name: 'AV1', checked: true }), { key: 'Escape' })
 	await waitFor(() => expect(screen.queryByRole('menu', { name: 'Codec' })).toBeNull())
+	await closeTechnicalFilters()
 	expect(shown()).toEqual([0, 1, 2, 3, 4, 5])
 	expect(tag(1, 'H265', true)).toBeTruthy()
 	expect(tag(5, 'AV1', true)).toBeTruthy()
@@ -730,7 +813,7 @@ test('shares the H264, H265 and AV1 selections between codec tags and the Codec 
 	fireEvent.click(tag(0, 'H264', true))
 	expect(shown()).toEqual([1])
 	expect(tag(1, 'H265', true)).toBeTruthy()
-	fireEvent.click(panel.getByRole('button', { name: 'Clear tag filters' }))
+	await clearTagFilters(panel)
 	expect(shown()).toEqual([0, 1, 2, 3, 4, 5, 6])
 
 	const query = panel.getByLabelText('Tracker search query')
@@ -772,9 +855,9 @@ test('combines multiple resolution, release group, and video format filters with
 	await selectReleaseFilters(panel, 'Video formats', ['DV', 'HDR'])
 	expect(shown()).toEqual([0, 2])
 	fireEvent.change(query, { target: { value: '/^DV$/' } })
-	fireEvent.click(panel.getByRole('checkbox', { name: 'Cross-seed opportunities' }))
+	await toggleTechnicalFilter(panel, 'Cross-seed opportunities')
 	expect(shown()).toEqual([0])
-	fireEvent.click(panel.getByRole('button', { name: 'Clear tag filters' }))
+	await clearTagFilters(panel)
 	expect(shown()).toEqual([0, 1])
 	expect(requests).toHaveBeenCalledTimes(1)
 })
@@ -804,14 +887,17 @@ test('keeps loading tracker pages through zero matches while a tag filter is act
 	)
 	expect(await panel.findByText(third.name)).toBeTruthy()
 	expect(panel.queryByText(second.name)).toBeNull()
+	const types = within(panel.getByRole('group', { name: 'Release type' }))
+	expect(types.getByRole('button', { name: 'WEB-DL 1' })).toBeTruthy()
 	expect(sent()).toEqual([
 		['POST', '/api/library/v1/media/tracker-search', { continuationId: 'page-2' }],
 		['POST', '/api/library/v1/media/tracker-search', { continuationId: 'page-3' }],
 	])
-	fireEvent.click(panel.getByRole('button', { name: 'Clear tag filters' }))
+	await clearTagFilters(panel)
 	expect(panel.getByText(first.name)).toBeTruthy()
 	expect(panel.getByText(second.name)).toBeTruthy()
 	expect(panel.getByText(third.name)).toBeTruthy()
+	expect(types.getByRole('button', { name: 'WEB-DL 3' })).toBeTruthy()
 	expect(requests).toHaveBeenCalledTimes(3)
 })
 
@@ -836,7 +922,7 @@ test('returns to the first results page when a tag filter is changed or cleared'
 	expect(panel.queryByText(releases[5].name)).toBeNull()
 	goToPageTwo()
 	expect(currentPage()).toBe('2')
-	fireEvent.click(panel.getByRole('button', { name: 'Clear tag filters' }))
+	await clearTagFilters(panel)
 	await waitFor(() => expect(currentPage()).toBe('1'))
 	expect(panel.getByText(releases[0].name)).toBeTruthy()
 	expect(sent()).toEqual([])
@@ -886,11 +972,13 @@ test('offers release groups from newly loaded tracker pages', async () => {
 	const initial = { ...release, name: 'Fixture.Show.S01E02.1080p.WEB-DL-FIRST' }
 	const candidate = { ...release, id: 'later-page', name: 'Fixture.Show.S01E02.2160p.WEB-DL-NEW', tracker: 'Blutopia' }
 	const { panel, requests, sent } = await openFinder(episodeTarget, stopped, [initial], [{ tracker: 'Blutopia', id: 'more-blutopia' }])
-	fireEvent.keyDown(panel.getByRole('button', { name: 'Release group' }), { key: 'ArrowDown' })
+	const filters = await openTechnicalFilters(panel)
+	fireEvent.keyDown(filters.getByRole('button', { name: 'Release group' }), { key: 'ArrowDown' })
 	const initialMenu = within(await screen.findByRole('menu', { name: 'Release group' }))
 	expect(initialMenu.queryByRole('menuitemcheckbox', { name: 'NEW' })).toBeNull()
 	fireEvent.keyDown(initialMenu.getByRole('menuitemcheckbox', { name: 'FIRST' }), { key: 'Escape' })
 	await waitFor(() => expect(screen.queryByRole('menu', { name: 'Release group' })).toBeNull())
+	await closeTechnicalFilters()
 
 	requests.mockResolvedValueOnce(Response.json({ targetLabel: 'Fixture Show', releases: [candidate], errors: [], more: [] }))
 	fireEvent.click(panel.getByRole('button', { name: 'More from Blutopia' }))
@@ -916,8 +1004,7 @@ test('filters cross-seed opportunities using exact sizes and resolutions across 
 		expect(panel.getByText(name)).toBeTruthy()
 	}
 
-	const filter = panel.getByRole('checkbox', { name: 'Cross-seed opportunities' })
-	fireEvent.click(filter)
+	await toggleTechnicalFilter(panel, 'Cross-seed opportunities')
 	await waitFor(() => expect(panel.getAllByRole('link', { name: viewTrackerRelease })).toHaveLength(2))
 	for (const { name } of entries.slice(0, 2)) {
 		expect(panel.getByText(name)).toBeTruthy()
@@ -927,7 +1014,7 @@ test('filters cross-seed opportunities using exact sizes and resolutions across 
 	await waitFor(() => expect(panel.getAllByRole('link', { name: viewTrackerRelease })).toHaveLength(1))
 	expect(panel.getByText(entries[0].name)).toBeTruthy()
 	fireEvent.change(query, { target: { value: '' } })
-	fireEvent.click(filter)
+	await toggleTechnicalFilter(panel, 'Cross-seed opportunities')
 	await waitFor(() => expect(panel.getAllByRole('link', { name: viewTrackerRelease })).toHaveLength(entries.length))
 	expect(requests).toHaveBeenCalledTimes(1)
 })
@@ -942,7 +1029,7 @@ test('finds a cross-seed opportunity after loading a page from another tracker',
 		detailsUrl: 'https://blutopia.cc/torrents/99',
 	}
 	const { panel, requests, sent } = await openFinder(episodeTarget, stopped, [initial], [{ tracker: 'Blutopia', id: 'more-blutopia' }])
-	fireEvent.click(panel.getByRole('checkbox', { name: 'Cross-seed opportunities' }))
+	await toggleTechnicalFilter(panel, 'Cross-seed opportunities')
 	await waitFor(() => expect(panel.queryByText(initial.name)).toBeNull())
 	requests.mockResolvedValueOnce(Response.json({ targetLabel: 'Fixture Show', releases: [candidate], errors: [], more: [] }))
 	fireEvent.click(panel.getByRole('button', { name: 'More from Blutopia' }))
@@ -960,7 +1047,7 @@ test('filters the dedicated cross-seed panel against the selected torrent', asyn
 		{ ...match, id: 'unknown-size', name: 'Fixture.Show.S01E02.1080p.WEB-DL-UNKNOWN', sizeDifference: undefined },
 	]
 	const { panel, requests } = await openFinder({ kind: 'cross-seed', hash: 'b'.repeat(40) }, stopped, releases)
-	fireEvent.click(panel.getByRole('checkbox', { name: 'Cross-seed opportunities' }))
+	await toggleTechnicalFilter(panel, 'Cross-seed opportunities')
 	await waitFor(() => expect(panel.getAllByRole('link', { name: viewTrackerRelease })).toHaveLength(1))
 	expect(panel.getByRole('button', { name: `Preview cross-seed for ${match.name}` })).toBeTruthy()
 	expect(requests).toHaveBeenCalledTimes(1)

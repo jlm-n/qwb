@@ -1,7 +1,7 @@
 import type { TrackerSearchCriteria, TrackerSearchCriteriaByTracker, TrackerTargetRef } from '@/types/library-acquisition'
 import { Button, Chip, Input } from '@heroui/react'
 import { IconChevronDown } from '@tabler/icons-react'
-import { useId, useState } from 'react'
+import { type ReactNode, useId, useState } from 'react'
 
 const fields = [
 	{ key: 'tmdbId', label: 'TMDB ID', numeric: true },
@@ -76,12 +76,14 @@ export function TrackerSearchCriteriaControls({
 	onChange,
 	trackerCriteria,
 	pendingDetection,
+	status,
 }: {
 	detected: TrackerSearchCriteria
 	draft: TrackerCriteriaDraft | null
 	onChange: (draft: TrackerCriteriaDraft | null) => void
 	trackerCriteria?: TrackerSearchCriteriaByTracker[]
 	pendingDetection: boolean
+	status: ReactNode
 }) {
 	const [expanded, setExpanded] = useState(false)
 	const panelId = useId()
@@ -90,11 +92,14 @@ export function TrackerSearchCriteriaControls({
 
 	return (
 		<div className="flex min-w-0 flex-col gap-2">
-			<div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+			<div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+				{status ?? <span />}
 				<Button
 					type="button"
 					size="sm"
-					variant="flat"
+					variant="light"
+					color="primary"
+					className="col-start-2 row-start-1 min-w-0 gap-1 px-2"
 					aria-expanded={expanded}
 					aria-controls={panelId}
 					endContent={<IconChevronDown size={14} aria-hidden="true" className={expanded ? 'rotate-180' : undefined} />}
@@ -102,18 +107,25 @@ export function TrackerSearchCriteriaControls({
 				>
 					Advanced search
 				</Button>
-				{summary.length > 0 && <span className="text-tiny text-default-600">{draft ? 'Custom' : 'Detected'}</span>}
-				{summary.map(({ key, text }) => (
-					<Chip key={key} size="sm" variant="flat">
-						{text}
-					</Chip>
-				))}
-				{summary.length === 0 && (
-					<span className="text-small text-default-600">{pendingDetection && !draft ? 'Checking for IDs…' : 'Title only'}</span>
-				)}
 			</div>
 			{expanded && (
 				<div id={panelId} className="max-h-[36dvh] space-y-3 overflow-y-auto rounded-medium border border-divider p-2 sm:p-3">
+					<div className="flex flex-wrap items-center gap-1.5">
+						{summary.length > 0 ? (
+							<>
+								<span className="text-tiny text-default-600">{draft ? 'Custom' : 'Detected'}</span>
+								{summary.map(({ key, text }) => (
+									<Chip key={key} size="sm" variant="flat">
+										{text}
+									</Chip>
+								))}
+							</>
+						) : (
+							<span className="text-tiny text-default-600">
+								{pendingDetection && !draft ? 'Checking for IDs…' : 'Title only'}
+							</span>
+						)}
+					</div>
 					<div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
 						{fields.map(({ key, label, numeric, ...options }) => {
 							const value = values[key] ?? ''

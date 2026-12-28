@@ -99,6 +99,7 @@ test('prefills a completed torrent’s title, year and episode for Find alternat
 	await panel.findByText('Press Search to find releases.')
 	const cleanQuery = 'Fixture Show 2024 S02E03'
 	expect(panel.getByLabelText<HTMLInputElement>('Tracker search query').value).toBe(cleanQuery)
+	fireEvent.click(panel.getByRole('button', { name: 'Advanced search' }))
 	expect(await panel.findByText('TVDB ID 12')).toBeTruthy()
 	const source = within(panel.getByRole('region', { name: 'Source torrent' }))
 	expect(source.getByText('30 GB')).toBeTruthy()

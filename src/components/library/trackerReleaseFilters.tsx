@@ -7,12 +7,22 @@ import {
 	trackerReleaseGroup,
 	trackerReleaseResolution,
 	trackerReleaseType,
-	trackerReleaseTypeOrder,
 	trackerReleaseVideoFormats,
 } from '@/lib/trackerReleaseTags'
 import type { TrackerRelease } from '@/types/library-acquisition'
-import { Button, Dropdown, DropdownItem, DropdownMenu, DropdownTrigger, type Selection } from '@heroui/react'
-import { IconCaretDownFilled } from '@tabler/icons-react'
+import {
+	Button,
+	Checkbox,
+	Dropdown,
+	DropdownItem,
+	DropdownMenu,
+	DropdownTrigger,
+	Popover,
+	PopoverContent,
+	PopoverTrigger,
+	type Selection,
+} from '@heroui/react'
+import { IconCaretDownFilled, IconFilter } from '@tabler/icons-react'
 import { ReleaseTagChip, type ReleaseTagFilter } from './ReleaseTagChip.tsx'
 
 const resolutionOptions = [
@@ -37,8 +47,6 @@ export const releaseTypeLabels: Record<TrackerReleaseType, string> = {
 	hdtv: 'HDTV',
 	other: 'Other',
 }
-const typeOptions = trackerReleaseTypeOrder.map((key) => ({ key, label: releaseTypeLabels[key] }))
-
 function isFilterSelection(value: unknown): value is string[] {
 	return Array.isArray(value) && value.every((key) => typeof key === 'string')
 }
@@ -123,22 +131,20 @@ export function useTrackerReleaseFilters(tableId: string, releases: readonly Tra
 	const [codecs, setCodecs] = useLibraryTablePreference<string[]>(tableId, 'codecs', [], isFilterSelection)
 	const selected = { resolution: resolutions, group: groups, format: formats, type: types, codec: codecs }
 	const setSelection = { resolution: setResolutions, group: setGroups, format: setFormats, type: setTypes, codec: setCodecs }
-	const active = Object.values(selected).some((values) => values.length > 0)
+	const technicalCount = [resolutions, groups, formats, codecs].filter((values) => values.length > 0).length
+	const active = technicalCount > 0 || types.length > 0
 
 	function toggle(filter: ReleaseTagFilter, key: string) {
 		const values = selected[filter]
 		setSelection[filter](values.includes(key) ? values.filter((value) => value !== key) : [...values, key])
 	}
 
-	function matches(release: TrackerRelease) {
+	function matchesTechnical(release: TrackerRelease) {
 		const { name } = release
 		if (resolutions.length > 0 && !resolutions.includes(trackerReleaseResolution(release))) {
 			return false
 		}
 		if (groups.length > 0 && !groups.includes(trackerReleaseGroup(name)?.toLowerCase() ?? '')) {
-			return false
-		}
-		if (types.length > 0 && !types.includes(trackerReleaseType(release) ?? 'other')) {
 			return false
 		}
 		return (
@@ -147,19 +153,25 @@ export function useTrackerReleaseFilters(tableId: string, releases: readonly Tra
 		)
 	}
 
-	function clear() {
+	function matchesType(release: TrackerRelease) {
+		return types.length === 0 || types.includes(trackerReleaseType(release) ?? 'other')
+	}
+
+	function clearTechnical() {
 		setResolutions([])
 		setGroups([])
 		setFormats([])
-		setTypes([])
 		setCodecs([])
 	}
 
 	return {
 		active,
-		matches,
+		matchesTechnical,
+		matchesType,
 		selected,
 		toggle,
+		clearTypes: () => setTypes([]),
+		technicalCount,
 		controls: (
 			<>
 				<ReleaseFilter
@@ -176,15 +188,58 @@ export function useTrackerReleaseFilters(tableId: string, releases: readonly Tra
 					selected={groups}
 					onChange={setGroups}
 				/>
-				<ReleaseFilter filter="type" label="Release type" options={typeOptions} selected={types} onChange={setTypes} />
 				<ReleaseFilter filter="codec" label="Codec" options={codecOptions} selected={codecs} onChange={setCodecs} />
 				<ReleaseFilter filter="format" label="Video formats" options={formatOptions} selected={formats} onChange={setFormats} />
-				{active && (
-					<Button size="sm" variant="light" onPress={clear}>
+				{technicalCount > 0 && (
+					<Button size="sm" variant="light" onPress={clearTechnical}>
 						Clear tag filters
 					</Button>
 				)}
 			</>
 		),
 	}
+}
+
+export function TrackerReleaseFiltersPopover({
+	filters,
+	opportunitiesOnly,
+	setOpportunitiesOnly,
+	hideAlreadyAdded,
+	setHideAlreadyAdded,
+}: {
+	filters: ReturnType<typeof useTrackerReleaseFilters>
+	opportunitiesOnly: boolean
+	setOpportunitiesOnly: (value: boolean) => void
+	hideAlreadyAdded: boolean
+	setHideAlreadyAdded: (value: boolean) => void
+}) {
+	const activeCount = filters.technicalCount + Number(opportunitiesOnly) + Number(hideAlreadyAdded)
+	return (
+		<Popover placement="bottom-end" offset={6}>
+			<PopoverTrigger>
+				<Button
+					aria-label="Filters"
+					size="sm"
+					variant="flat"
+					color={activeCount ? 'primary' : 'default'}
+					className="shrink-0 gap-1.5 px-2.5 max-md:min-h-9"
+					startContent={<IconFilter size={15} aria-hidden="true" />}
+				>
+					Filters
+					{activeCount > 0 && <span className="rounded-small bg-background/70 px-1.5 text-tiny tabular-nums">{activeCount}</span>}
+				</Button>
+			</PopoverTrigger>
+			<PopoverContent aria-label="Release filters" className="w-72 max-w-[calc(100vw-1.5rem)] items-stretch gap-3 p-3">
+				<div className="flex flex-wrap gap-2">{filters.controls}</div>
+				<div className="flex flex-col gap-2 border-t border-divider pt-2">
+					<Checkbox size="sm" isSelected={opportunitiesOnly} onValueChange={setOpportunitiesOnly}>
+						Cross-seed opportunities
+					</Checkbox>
+					<Checkbox size="sm" isSelected={hideAlreadyAdded} onValueChange={setHideAlreadyAdded}>
+						Hide already in qBittorrent
+					</Checkbox>
+				</div>
+			</PopoverContent>
+		</Popover>
+	)
 }

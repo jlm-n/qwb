@@ -943,7 +943,7 @@ test('searches for movie replacements and manages individual movie files', async
 	const movieSearch = within(await screen.findByRole('dialog'))
 	expect(await movieSearch.findByText('No releases found.')).toBeTruthy()
 	expect(search).toHaveBeenNthCalledWith(1, { target: { kind: 'movie', tmdbId: title.metadata?.id, movieKey: title.key } })
-	fireEvent.click(movieSearch.getByText('Close'))
+	fireEvent.click(movieSearch.getByRole('button', { name: 'Close' }))
 	await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 
 	const row = within(rowFor(screen.getByText(filePath)))
@@ -953,7 +953,7 @@ test('searches for movie replacements and manages individual movie files', async
 	const fileSearch = within(await screen.findByRole('dialog'))
 	expect(await fileSearch.findByText('No releases found.')).toBeTruthy()
 	expect(search).toHaveBeenNthCalledWith(2, { target: fileTarget })
-	fireEvent.click(fileSearch.getByText('Close'))
+	fireEvent.click(fileSearch.getByRole('button', { name: 'Close' }))
 	await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 
 	fireEvent.click(row.getByRole('button', { name: `Delete indexed file ${filePath}` }))

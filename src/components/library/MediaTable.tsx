@@ -38,7 +38,7 @@ export interface MediaColumn<Row> {
 	sortable?: boolean
 	rowHeader?: boolean
 	virtualWidth?: number
-	compact?: { span?: 'half' | 'three-quarters' | 'full'; showLabel?: boolean }
+	compact?: { span?: 'half' | 'three-quarters' | 'full'; showLabel?: boolean; cellClassName?: string }
 }
 
 interface MediaRowGroup {
@@ -115,10 +115,11 @@ function tableLayout(fillViewport: boolean, paginate: boolean, viewportHeight: n
 	}
 }
 
-function compactTableClasses(slots: ReturnType<typeof tableLayout>['slots']) {
+function compactTableClasses(slots: ReturnType<typeof tableLayout>['slots'], rowClassName = '') {
 	return {
 		...slots,
 		...compactTableSlots,
+		tr: `${compactTableSlots.tr} ${rowClassName}`,
 		td: `${slots.td} ${compactTableSlots.td}`,
 		wrapper: `${slots.wrapper} max-lg:border-0 max-lg:bg-transparent max-lg:p-0`,
 	}
@@ -138,7 +139,10 @@ function renderMediaCell<Row>(column: MediaColumn<Row>, row: Row, fillColumn: st
 	const compact = compactCards ? column.compact : undefined
 	const span = compact?.span ? compactColumnSpan[compact.span] : ''
 	return (
-		<TableCell key={column.key} className={`text-small ${columnSizing(column.key, fillColumn, compactCards)} ${span}`}>
+		<TableCell
+			key={column.key}
+			className={`text-small ${columnSizing(column.key, fillColumn, compactCards)} ${span} ${compact?.cellClassName ?? ''}`}
+		>
 			{compact?.showLabel && <span className="block text-tiny text-default-600 lg:hidden">{column.label}</span>}
 			{column.cell(row)}
 		</TableCell>
@@ -325,12 +329,13 @@ function useMediaTablePaging<Row>(
 	}
 }
 
-function renderToolbar(search: ReactNode, controls: ReactNode, mobileSort: ReactNode) {
-	if (!(search || controls || mobileSort)) {
+function renderToolbar(leadingControls: ReactNode, search: ReactNode, controls: ReactNode, mobileSort: ReactNode) {
+	if (!(leadingControls || search || controls || mobileSort)) {
 		return null
 	}
 	return (
 		<div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+			{leadingControls}
 			{search}
 			{controls}
 			{mobileSort}
@@ -376,6 +381,7 @@ function CompactTableSort<Row>({
 			</DropdownTrigger>
 			<DropdownMenu
 				aria-label={sortLabel}
+				classNames={{ list: 'max-h-[min(20rem,42dvh)] overflow-y-auto overscroll-contain' }}
 				items={options}
 				selectionMode="single"
 				selectedKeys={sort ? [`${sort.column}:${sort.direction}`] : []}
@@ -386,7 +392,11 @@ function CompactTableSort<Row>({
 					}
 				}}
 			>
-				{(option) => <DropdownItem key={option.key}>{option.label}</DropdownItem>}
+				{(option) => (
+					<DropdownItem key={option.key} className="shrink-0">
+						{option.label}
+					</DropdownItem>
+				)}
 			</DropdownMenu>
 		</Dropdown>
 	)
@@ -404,12 +414,14 @@ type MediaTableProps<Row> = {
 	allowAllRows?: boolean
 	fillColumn?: string
 	compactCards?: boolean
+	compactRowClassName?: string
 	searchLabel?: string
 	searchClassName?: string
 	searchFields?: (row: Row) => string[]
 	renderCard?: (row: Row) => ReactNode
 	loading?: boolean
 	emptyContent: ReactNode
+	leadingControls?: (filterRowsBySearch: (rows: Row[]) => Row[]) => ReactNode
 	controls?: ReactNode | ((filterRowsBySearch: (rows: Row[]) => Row[]) => ReactNode)
 	paginationActions?: ReactNode
 	summary?: MediaTableSummary
@@ -569,6 +581,7 @@ export function MediaTable<Row>({
 	fillViewport = false,
 	fillColumn,
 	compactCards = false,
+	compactRowClassName,
 	searchLabel,
 	searchClassName,
 	searchFields,
@@ -581,6 +594,7 @@ export function MediaTable<Row>({
 	pageResetKey,
 	loading,
 	emptyContent,
+	leadingControls,
 	controls,
 	paginationActions,
 	summary,
@@ -616,7 +630,7 @@ export function MediaTable<Row>({
 	)
 	const layout = tableLayout(fillViewport, paginate, viewportHeight)
 	const virtualized = !(groupsByRow ?? renderRowDetails) && pagination.rowsPerPage === 'all' && items.length > virtualRowThreshold
-	const tableClasses = compactCards ? compactTableClasses(layout.slots) : layout.slots
+	const tableClasses = compactCards ? compactTableClasses(layout.slots, compactRowClassName) : layout.slots
 	const { virtualScrollRef, resetScroll } = useTableScroll(scrollRef, pageResetKey)
 	const sortDescriptor = remote?.sort ?? sort
 	const saveSort =
@@ -649,6 +663,7 @@ export function MediaTable<Row>({
 	return (
 		<div data-library-table="" {...layout.area}>
 			{renderToolbar(
+				leadingControls?.(filterRowsBySearch),
 				searchInput,
 				typeof controls === 'function' ? controls(filterRowsBySearch) : controls,
 				(compactCards || renderCard) && (

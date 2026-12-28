@@ -81,6 +81,7 @@ type Candidate struct {
 	DetailsURL           *string   `json:"detailsUrl"`
 	DownloadURL          string    `json:"-"`
 	InfoHash             string    `json:"-"`
+	unit3DID             int64
 }
 
 type ReleaseMediaInfo struct {

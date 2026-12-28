@@ -556,7 +556,7 @@ test('searches and deletes an individual file without targeting its folder or si
 	fireEvent.change(query, { target: { value: 'Episode 1 1080p' } })
 	fireEvent.click(trackerDialog.getByRole('button', { name: 'Search' }))
 	await waitFor(() => expect(search).toHaveBeenLastCalledWith({ target: trackerTarget, query: 'Episode 1 1080p' }))
-	fireEvent.click(trackerDialog.getByText('Close'))
+	fireEvent.click(trackerDialog.getByRole('button', { name: 'Close' }))
 	await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 
 	fireEvent.click(row.getByRole('button', { name: `Delete indexed file ${location}` }))
