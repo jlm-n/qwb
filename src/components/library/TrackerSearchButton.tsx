@@ -60,6 +60,7 @@ import { ReleaseSubtitleLanguages } from './MediaFileTags.tsx'
 import { type MediaColumn, MediaTable } from './MediaTable.tsx'
 import { type ReleaseTag, ReleaseTagChip } from './ReleaseTagChip.tsx'
 import { TrackerPriorityScore } from './TrackerPriorityScore.tsx'
+import { TrackerReleaseColumnsMenu } from './TrackerReleaseColumnsMenu.tsx'
 import {
 	type TrackerCriteriaDraft,
 	TrackerSearchCriteriaControls,
@@ -137,6 +138,7 @@ function releaseSearchFields(release: TrackerRelease) {
 		release.tracker,
 		release.releaseType ?? '',
 		release.resolution ?? '',
+		release.tmdbId === undefined ? '' : String(release.tmdbId),
 		trackerReleaseGroup(release.name) ?? '',
 		trackerReleaseMedium(release) ?? '',
 		...releaseTags(release).flatMap(({ filter, key, label }) => {
@@ -280,8 +282,10 @@ function ReleaseMediaInfo({ release, mediaInfo }: { release: TrackerRelease; med
 function releaseColumns(
 	filters: ReleaseTagSelection,
 	mediaInfo: TrackerMediaInfoRequests,
-	priorities: ReadonlyMap<string, TrackerReleasePriority>
+	priorities: ReadonlyMap<string, TrackerReleasePriority>,
+	hiddenColumns: ReadonlySet<string>
 ): MediaColumn<TrackerRelease>[] {
+	const trackerVisible = !hiddenColumns.has('tracker')
 	return [
 		{
 			key: 'name',
@@ -290,7 +294,12 @@ function releaseColumns(
 			compact: { span: 'full' },
 			sort: (release) => release.name,
 			cell: (release) => (
-				<div className="whitespace-normal [overflow-wrap:anywhere] max-lg:pr-10 lg:w-0 lg:min-w-full">
+				<div
+					className={clsx(
+						'whitespace-normal [overflow-wrap:anywhere] lg:w-0 lg:min-w-full',
+						!hiddenColumns.has('priority') && 'max-lg:pr-10'
+					)}
+				>
 					<span className="block font-medium leading-snug" title={release.name}>
 						{release.name}
 					</span>
@@ -337,7 +346,7 @@ function releaseColumns(
 				return priority && <TrackerPriorityScore priority={priority} releaseName={release.name} />
 			},
 		},
-		...releaseMetricColumns,
+		...releaseMetricColumns.map((column) => (trackerVisible ? column : { ...column, compact: { showLabel: true } })),
 	]
 }
 
@@ -379,40 +388,73 @@ const sizeDifferenceColumn: MediaColumn<TrackerRelease> = {
 	},
 }
 
-const trackerColumn: MediaColumn<TrackerRelease> = {
-	key: 'tracker',
-	label: 'Tracker',
-	compact: { span: 'half', cellClassName: 'max-lg:self-center' },
-	sort: (release) => release.tracker,
-	cell: (release) => {
-		const link = trackerLink(release.detailsUrl)
-		const chip = <TrackerChip tracker={release.tracker} />
-		const tracker = link ? (
-			<HeroLink
-				href={link.href}
-				isExternal={true}
-				aria-label={`View ${release.name} on ${release.tracker}`}
-				className="whitespace-nowrap text-primary hover:underline"
-			>
-				{chip}
-			</HeroLink>
-		) : (
-			chip
-		)
-		const stats = [
-			typeof release.size === 'number' ? prettyBytes(release.size) : null,
-			typeof release.seeders === 'number'
-				? `${release.seeders.toLocaleString()} ${release.seeders === 1 ? 'seeder' : 'seeders'}`
-				: null,
-			typeof release.completed === 'number' ? `${release.completed.toLocaleString()} completed` : null,
-		].filter(Boolean)
-		return (
-			<div className="flex items-center gap-x-1.5 gap-y-0.5 max-lg:flex-wrap lg:block">
-				{tracker}
-				{stats.length > 0 && <span className="text-tiny tabular-nums text-default-600 lg:hidden">{stats.join(' · ')}</span>}
-			</div>
-		)
-	},
+function tmdbColumn(filter: ReturnType<typeof useTrackerReleaseFilters>['tmdb']): MediaColumn<TrackerRelease> {
+	return {
+		key: 'tmdb',
+		label: 'TMDB',
+		compact: { span: 'full', cellClassName: 'max-lg:has-[[data-missing-tmdb]]:hidden' },
+		sort: (release) => release.tmdbId ?? null,
+		cell: ({ tmdbId }) => {
+			if (tmdbId === undefined) {
+				return <span data-missing-tmdb="">—</span>
+			}
+			const selected = filter.id === tmdbId
+			return (
+				<Button
+					aria-label={`Filter by TMDB ID ${tmdbId}`}
+					aria-pressed={selected}
+					color={selected ? 'primary' : 'default'}
+					variant="flat"
+					size="sm"
+					className="min-w-0 gap-1 px-2 tabular-nums max-md:min-h-9 lg:h-6"
+					onPress={() => filter.setQuery(selected ? '' : String(tmdbId))}
+				>
+					<span className="text-default-600 lg:hidden">TMDB</span>
+					{tmdbId}
+				</Button>
+			)
+		},
+	}
+}
+
+function trackerColumn(hiddenColumns: ReadonlySet<string>): MediaColumn<TrackerRelease> {
+	return {
+		key: 'tracker',
+		label: 'Tracker',
+		compact: { span: 'half', cellClassName: 'max-lg:self-center' },
+		sort: (release) => release.tracker,
+		cell: (release) => {
+			const link = trackerLink(release.detailsUrl)
+			const chip = <TrackerChip tracker={release.tracker} />
+			const tracker = link ? (
+				<HeroLink
+					href={link.href}
+					isExternal={true}
+					aria-label={`View ${release.name} on ${release.tracker}`}
+					className="whitespace-nowrap text-primary hover:underline"
+				>
+					{chip}
+				</HeroLink>
+			) : (
+				chip
+			)
+			const stats = [
+				!hiddenColumns.has('size') && typeof release.size === 'number' && prettyBytes(release.size),
+				!hiddenColumns.has('seeders') &&
+					typeof release.seeders === 'number' &&
+					`${release.seeders.toLocaleString()} ${release.seeders === 1 ? 'seeder' : 'seeders'}`,
+				!hiddenColumns.has('completed') &&
+					typeof release.completed === 'number' &&
+					`${release.completed.toLocaleString()} completed`,
+			].filter(Boolean)
+			return (
+				<div className="flex items-center gap-x-1.5 gap-y-0.5 max-lg:flex-wrap lg:block">
+					{tracker}
+					{stats.length > 0 && <span className="text-tiny tabular-nums text-default-600 lg:hidden">{stats.join(' · ')}</span>}
+				</div>
+			)
+		},
+	}
 }
 
 interface SearchProps {
@@ -600,6 +642,13 @@ function TrackerReleaseTable({
 		false,
 		(value): value is boolean => typeof value === 'boolean'
 	)
+	const [hiddenColumns, setHiddenColumns] = useLibraryTablePreference<string[]>(
+		tableId,
+		'hiddenColumns',
+		[],
+		(value): value is string[] => Array.isArray(value) && value.every((key) => typeof key === 'string')
+	)
+	const hiddenKeys = new Set(hiddenColumns)
 	function alreadyInQbittorrent(release: TrackerRelease) {
 		const status = downloads.states.get(release.id)?.outcome?.status
 		return Boolean(release.alreadyInQbittorrent || status === 'added' || status === 'existing')
@@ -616,12 +665,18 @@ function TrackerReleaseTable({
 			(!regex || releaseSearchFields(release).some(regex.matches))
 	)
 	const rows = facetRows.filter(filters.matchesType)
-	const columns = [
-		...releaseColumns(filters, mediaInfo, priorities),
+	const allColumns = [
+		...releaseColumns(filters, mediaInfo, priorities, hiddenKeys),
+		tmdbColumn(filters.tmdb),
 		...(showSizeDifference ? [sizeDifferenceColumn] : []),
-		trackerColumn,
+		trackerColumn(hiddenKeys),
 		releaseActionColumn({ onPreviewCrossSeed, downloads }),
 	]
+	const columns = allColumns.filter(({ key }) => key === 'name' || !hiddenKeys.has(key))
+	const defaultSort = crossSeed ? 'size-difference' : 'completed'
+	const initialSort = hiddenKeys.has(defaultSort)
+		? { column: 'name', direction: 'ascending' as const }
+		: { column: defaultSort, direction: crossSeed ? ('ascending' as const) : ('descending' as const) }
 
 	return (
 		<>
@@ -637,30 +692,42 @@ function TrackerReleaseTable({
 				columns={columns}
 				rows={rows}
 				rowKey={(row) => row.id}
-				pageResetKey={JSON.stringify([filters.selected, opportunitiesOnly, hideAlreadyAdded, regexQuery, search.data?.traceId])}
+				pageResetKey={JSON.stringify([
+					filters.selected,
+					filters.tmdb.query,
+					opportunitiesOnly,
+					hideAlreadyAdded,
+					regexQuery,
+					search.data?.traceId,
+				])}
 				searchLabel="Filter releases"
 				searchFields={releaseSearchFields}
-				searchClassName="min-w-0 flex-1 xl:ml-auto xl:max-w-56"
+				searchClassName="min-w-0 flex-1 max-[360px]:basis-full xl:ml-auto xl:max-w-56"
 				leadingControls={(filterRowsBySearch) => <ReleaseTypeFilters releases={filterRowsBySearch(facetRows)} filters={filters} />}
 				controls={
-					<TrackerReleaseFiltersPopover
-						filters={filters}
-						opportunitiesOnly={opportunitiesOnly}
-						setOpportunitiesOnly={setOpportunitiesOnly}
-						hideAlreadyAdded={hideAlreadyAdded}
-						setHideAlreadyAdded={setHideAlreadyAdded}
-					/>
+					<div className="flex shrink-0 items-center gap-1.5">
+						<TrackerReleaseFiltersPopover
+							filters={filters}
+							opportunitiesOnly={opportunitiesOnly}
+							setOpportunitiesOnly={setOpportunitiesOnly}
+							hideAlreadyAdded={hideAlreadyAdded}
+							setHideAlreadyAdded={setHideAlreadyAdded}
+						/>
+						<TrackerReleaseColumnsMenu
+							columns={allColumns}
+							hiddenColumns={hiddenColumns}
+							onHiddenColumnsChange={setHiddenColumns}
+						/>
+					</div>
 				}
-				initialSort={
-					crossSeed ? { column: 'size-difference', direction: 'ascending' } : { column: 'completed', direction: 'descending' }
-				}
+				initialSort={initialSort}
 				loading={(search.pending || checkingPages) && rows.length === 0}
 				paginationActions={paginationActions}
 				summary={moreAvailable ? (count) => <output>{loadedReleaseCount(count, releases.length)}</output> : undefined}
 				emptyContent={emptyReleaseMessage({
 					waitingForSearch,
 					searchError: search.error,
-					tagsFiltered: filters.active || hideAlreadyAdded,
+					tagsFiltered: filters.active || filters.tmdb.invalid || hideAlreadyAdded,
 					opportunitiesOnly,
 				})}
 			/>

@@ -3,6 +3,7 @@ package trackers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -85,6 +86,50 @@ func TestMovieLookupVerifiesManifestFallbackAndRejectsConflicts(t *testing.T) {
 			got, outcome := resolveMovieEvidence(testcase.entries, source, movieReleaseIdentity(source.Name), testcase.complete)
 			if got != testcase.want {
 				t.Fatalf("got id %d (%s), want %d", got, outcome, testcase.want)
+			}
+		})
+	}
+}
+
+func TestTrackerMediaLookupUsesVerifiedUNIT3DRelease(t *testing.T) {
+	hash := strings.Repeat("a", 40)
+	wrongHash := strings.Repeat("b", 40)
+	for _, tc := range []struct {
+		name, comment, path, body string
+		show, conflict            bool
+		id                        int64
+	}{
+		{"movie details", "https://tracker.example/site/torrents/12?api_token=untrusted#bookmark", "/site/api/torrents/12", `{"id":"12","attributes":{"category":"Movies","tmdb_id":45,"size":123,"num_file":1}}`, false, false, 45},
+		{"show details", "https://tracker.example/site/torrents/12", "/site/api/torrents/12", `{"data":{"id":"12","attributes":{"category":"TV","tvdb_id":77,"tmdb_id":44,"size":123}}}`, true, false, 77},
+		{"wrong resource", "https://tracker.example/site/torrents/12", "/site/api/torrents/12", `{"id":"83","attributes":{"category":"Movies","tmdb_id":45}}`, false, true, 0},
+		{"wrong hash", "https://tracker.example/site/torrents/12", "/site/api/torrents/12", `{"id":"12","attributes":{"category":"Movies","tmdb_id":45,"info_hash":"` + wrongHash + `"}}`, false, true, 0},
+		{"wrong size", "https://tracker.example/site/torrents/12", "/site/api/torrents/12", `{"id":"12","attributes":{"category":"Movies","tmdb_id":45,"size":456}}`, false, true, 0},
+		{"wrong media kind", "https://tracker.example/site/torrents/12", "/site/api/torrents/12", `{"id":"12","attributes":{"category":"Movies","tmdb_id":45}}`, true, true, 0},
+		{"other origin falls back to exact hash", "https://other.example/site/torrents/12", "/site/api/torrents/filter", `{"data":[{"attributes":{"category":"TV","tvdb_id":77,"info_hash":"` + hash + `"}}]}`, true, false, 77},
+		{"outside configured base path", "https://tracker.example/another/torrents/12", "/site/api/torrents/filter", `{"data":[{"attributes":{"category":"TV","tvdb_id":77,"info_hash":"` + hash + `"}}]}`, true, false, 77},
+		{"show name with another hash", "", "/site/api/torrents/filter", `{"data":[{"attributes":{"category":"TV","tvdb_id":77,"info_hash":"` + wrongHash + `"}}]}`, true, false, 0},
+		{"same hash conflicting TVDB IDs", "", "/site/api/torrents/filter", `{"data":[{"attributes":{"category":"TV","tvdb_id":77,"info_hash":"` + hash + `"}},{"attributes":{"category":"TV","tvdb_id":78,"info_hash":"` + hash + `"}}]}`, true, true, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			service, err := New(Options{Unit3D: []Unit3DConfig{{Name: "Fixture", URL: "https://tracker.example/site", Token: "fixture-search-key"}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var calls atomic.Int32
+			service.client.Transport = c411RoundTrip(func(r *http.Request) (*http.Response, error) {
+				calls.Add(1)
+				if r.URL.Host != "tracker.example" || r.URL.Path != tc.path || r.URL.Query().Has("api_token") || r.Header.Get("Authorization") != "Bearer fixture-search-key" {
+					t.Error("unexpected tracker endpoint or authentication")
+				}
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
+			})
+			lookup := service.LookupMovieTMDBID
+			if tc.show {
+				lookup = service.LookupShowTVDBID
+			}
+			id, err := lookup(t.Context(), MovieSource{Hash: hash, Name: "Local.Release.2020.1080p-GROUP", Tracker: "announce.tracker.example", DetailsURL: tc.comment, Size: 123, FileCount: 1})
+			if id != tc.id || (err != nil) != tc.conflict || err != nil && !errors.Is(err, ErrTorrentMediaConflict) || calls.Load() != 1 {
+				t.Fatalf("got ID %d, error %v and %d tracker calls", id, err, calls.Load())
 			}
 		})
 	}

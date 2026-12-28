@@ -25,7 +25,7 @@ func TestC411SearchReportsUnsupportedOverridesAndKeepsRelevantSeason(t *testing.
 		}
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`
 			<rss xmlns:torznab="http://torznab.com/schemas/2015/feed"><channel>
-			<item><title>The.Show.S02.1080p</title><enclosure url="/1" length="100"/><torznab:attr name="category" value="5000"/></item>
+			<item><title>The.Show.S02.1080p</title><enclosure url="/1" length="100"/><torznab:attr name="category" value="5000"/><torznab:attr name="tmdbid" value="942"/></item>
 			<item><title>The.Show.S01.1080p</title><enclosure url="/2" length="100"/><torznab:attr name="category" value="5000"/></item>
 			<item><title>The.Show.S02.1080p</title><enclosure url="https://foreign.invalid/torrent" length="100"/><torznab:attr name="category" value="5000"/></item>
 			<torznab:response offset="0" total="4"/></channel></rss>`))}, nil
@@ -50,7 +50,7 @@ func TestC411SearchReportsUnsupportedOverridesAndKeepsRelevantSeason(t *testing.
 		t.Fatalf("unsupported C411 criteria reached the provider: %+v, %v", result, err)
 	}
 	result, err = service.Search(ctx, Request{Target: target, SourceSize: &size, Trackers: []string{c411Name}})
-	if err != nil || len(result.Errors) != 0 || len(result.Releases) != 1 || result.Releases[0].Name != "The.Show.S02.1080p" ||
+	if err != nil || len(result.Errors) != 0 || len(result.Releases) != 1 || result.Releases[0].Name != "The.Show.S02.1080p" || result.Releases[0].TMDBID != 942 ||
 		result.Releases[0].SizeDifference == nil || *result.Releases[0].SizeDifference != 12 || len(result.Pages) != 1 || calls != 1 {
 		t.Fatalf("unexpected C411 season result: %+v, %v", result, err)
 	}

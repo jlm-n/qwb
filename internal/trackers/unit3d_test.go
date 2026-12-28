@@ -51,6 +51,30 @@ func TestUnit3DReleaseLabelsAreOptionalSafeDisplayStrings(t *testing.T) {
 	}
 }
 
+func TestUnit3DReleaseTMDBID(t *testing.T) {
+	for _, test := range []struct {
+		attributes string
+		want       int64
+	}{
+		{`{"tmdb_id":741}`, 741},
+		{`{"tmdb_id":"741","tmdb_tv_id":741}`, 741},
+		{`{"tmdb_movie_id":741}`, 741},
+		{`{"tmdb_tv_id":741}`, 741},
+		{`{"tmdb_id":741,"tmdb_movie_id":742}`, 0},
+		{`{"tmdb_id":9007199254740992,"tmdb_movie_id":"https://example.test/741","tmdb_tv_id":-1}`, 0},
+		{`{"tmdb_id":0}`, 0},
+		{`{}`, 0},
+	} {
+		var attributes map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(test.attributes), &attributes); err != nil {
+			t.Fatal(err)
+		}
+		if got := unit3DTMDBID(attributes); got != test.want {
+			t.Errorf("release TMDB ID from %s = %d, want %d", test.attributes, got, test.want)
+		}
+	}
+}
+
 func TestUnit3DUsesPersistedTrackerIDsAndRebuildsPagination(t *testing.T) {
 	const taggedHash = "1111111111111111111111111111111111111111"
 	const unlinkedHash = "2222222222222222222222222222222222222222"
@@ -148,7 +172,7 @@ func TestUnit3DUsesPersistedTrackerIDsAndRebuildsPagination(t *testing.T) {
 		t.Fatalf("unexpected tracker search: %+v, %v", result, err)
 	}
 	if release := result.Releases[0]; release.Size == nil || *release.Size != 123 || release.DetailsURL == nil ||
-		*release.DetailsURL != upstream.URL+"/one/torrents/1" || release.InfoHash != taggedHash {
+		*release.DetailsURL != upstream.URL+"/one/torrents/1" || release.InfoHash != taggedHash || release.TMDBID != 17 {
 		t.Fatalf("unexpected public release projection: %+v", release)
 	}
 	next, err := result.Pages[0].Next(context.Background())

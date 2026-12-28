@@ -3,7 +3,7 @@ import type { MediaMatchSave } from '@/api/useMediaMatch'
 import { compileSearchPattern } from '@/lib/search'
 import type { MediaCandidate, MediaTitle } from '@/types/library-media'
 import { Button, Form, Input, Link, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Spinner } from '@heroui/react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { MediaPoster } from './MediaPoster.tsx'
 import { MediaError, movieMatchReviewReason } from './mediaStatus.tsx'
 
@@ -17,26 +17,78 @@ export function MediaMatchSaveNotice({ saveState }: { saveState?: MediaMatchSave
 	return <output className="text-small text-default-600">Saving the match for {saveState.title.title}…</output>
 }
 
-export function MediaMatchDialog({
-	title,
-	onClose,
-	onSave,
-	saveState,
-}: { title: MediaTitle; onClose: () => void; onSave: (id: number) => void; saveState?: MediaMatchSave }) {
-	const [search, setSearch] = useState(title.title)
+function automaticMatchAction(title: MediaTitle) {
+	if (title.metadata || title.matchStatus === 'matched') {
+		return
+	}
+	if (title.kind === 'movie') {
+		return 'auto-match'
+	}
+	if (title.torrentStatus === 'complete') {
+		return 'match-from-trackers'
+	}
+}
+
+function useAutomaticMatch(title: MediaTitle, path: string, onResult: (title: MediaTitle) => void) {
+	const [action] = useState(() => automaticMatchAction(title))
+	const [result, setResult] = useState<MediaTitle | null>()
+	const matchResult = useRef(onResult)
+	useLayoutEffect(() => {
+		matchResult.current = onResult
+	}, [onResult])
+
+	useEffect(() => {
+		if (!action) {
+			return
+		}
+		const controller = new AbortController()
+		const { signal } = controller
+		async function checkMatch() {
+			const response = await requestLibraryMedia<{ title?: MediaTitle }>(`${path}/${action}`, signal, 'POST').catch(() => null)
+			if (signal.aborted) {
+				return
+			}
+			const updatedTitle = response?.title
+			if (updatedTitle?.matchStatus !== 'matched') {
+				setResult(updatedTitle ?? null)
+			}
+			if (updatedTitle && (updatedTitle.matchStatus === 'matched' || updatedTitle.matchStatus === 'needs-review')) {
+				matchResult.current(updatedTitle)
+			}
+		}
+		// Run the mutation only after the dialog's StrictMode mount check.
+		const scheduled = setTimeout(checkMatch, 0)
+		return () => {
+			clearTimeout(scheduled)
+			controller.abort()
+		}
+	}, [action, path])
+
+	const checkingMatch = action !== undefined && result === undefined
+	const checkingLabel = action === 'auto-match' ? 'Looking for an automatic TMDB match' : 'Checking linked torrents for a match'
+	return {
+		checkingMatch,
+		review: result ?? title,
+		loadingLabel: checkingMatch ? checkingLabel : 'Looking up metadata matches',
+	}
+}
+
+function matchReviewReason(title: MediaTitle) {
+	if (title.kind === 'show' && title.matchReview?.reason === 'tracker-id-conflict') {
+		return 'Linked torrents point to different TVDB entries.'
+	}
+	return movieMatchReviewReason(title)
+}
+
+function useMatchCandidates(path: string, waitingForMatch: boolean) {
 	const [requested, setRequested] = useState({ query: '' })
 	const [candidates, setCandidates] = useState<MediaCandidate[]>()
 	const [searchError, setSearchError] = useState<string>()
-	const dismissButton = useRef<HTMLButtonElement>(null)
-	const path = `titles/${encodeURIComponent(title.key)}`
-	const provider = title.kind === 'movie' ? 'TMDB' : 'TVDB'
-	const reviewReason = movieMatchReviewReason(title)
-	const searching = candidates === undefined && searchError === undefined
-	const saving = saveState?.candidateId !== undefined
-	const regex = compileSearchPattern(search)
-	const visible = regex ? candidates?.filter((candidate) => [candidate.title, ...candidate.aliases].some(regex.matches)) : candidates
 
 	useEffect(() => {
+		if (waitingForMatch) {
+			return
+		}
 		const controller = new AbortController()
 		const query = requested.query ? `?${new URLSearchParams({ q: requested.query })}` : ''
 		requestLibraryMedia<{ candidates: MediaCandidate[] }>(`${path}/matches${query}`, controller.signal)
@@ -51,7 +103,43 @@ export function MediaMatchDialog({
 				}
 			})
 		return () => controller.abort()
-	}, [path, requested])
+	}, [path, requested, waitingForMatch])
+
+	function requestMatches(query: string) {
+		setSearchError(undefined)
+		setCandidates(undefined)
+		setRequested({ query: query.trim() })
+	}
+
+	return { candidates, searchError, requestMatches }
+}
+
+export function MediaMatchDialog({
+	title,
+	onClose,
+	onSave,
+	onAutomaticResult,
+	saveState,
+}: {
+	title: MediaTitle
+	onClose: () => void
+	onSave: (id: number) => void
+	onAutomaticResult: (title: MediaTitle) => void
+	saveState?: MediaMatchSave
+}) {
+	const [search, setSearch] = useState(title.title)
+	const dismissButton = useRef<HTMLButtonElement>(null)
+	const path = `titles/${encodeURIComponent(title.key)}`
+	const provider = title.kind === 'movie' ? 'TMDB' : 'TVDB'
+	const { checkingMatch, review, loadingLabel } = useAutomaticMatch(title, path, onAutomaticResult)
+	const { candidates, searchError, requestMatches } = useMatchCandidates(path, checkingMatch)
+	const reviewReason = matchReviewReason(review)
+	const searching = candidates === undefined && searchError === undefined
+	const saving = saveState?.candidateId !== undefined
+	const regex = compileSearchPattern(search)
+	const inputDisabled = saving || checkingMatch
+	const searchDisabled = inputDisabled || Boolean(regex)
+	const visible = regex ? candidates?.filter((candidate) => [candidate.title, ...candidate.aliases].some(regex.matches)) : candidates
 
 	return (
 		<Modal isOpen={true} onClose={onClose} scrollBehavior="inside">
@@ -68,30 +156,34 @@ export function MediaMatchDialog({
 						className="flex-row items-end"
 						onSubmit={(event) => {
 							event.preventDefault()
-							if (regex) {
+							if (searchDisabled) {
 								return
 							}
-							setSearchError(undefined)
-							setCandidates(undefined)
-							setRequested({ query: search.trim() })
+							requestMatches(search)
 						}}
 					>
 						<Input
 							label={`Search ${provider}`}
 							value={search}
 							onValueChange={setSearch}
-							isDisabled={saving}
+							isDisabled={inputDisabled}
 							description={regex && 'Filtering loaded matches'}
 							isInvalid={Boolean(regex?.error)}
 							errorMessage={regex?.error}
 						/>
-						<Button type="submit" variant="flat" isDisabled={saving || Boolean(regex)} isLoading={searching}>
+						<Button type="submit" variant="flat" isDisabled={searchDisabled} isLoading={searching}>
 							Search
 						</Button>
 					</Form>
 					<MediaError message={searchError} />
 					{(saving || saveState?.title.key === title.key) && <MediaMatchSaveNotice saveState={saveState} />}
-					{searching && <Spinner size="sm" aria-label="Looking up metadata matches" className="self-center py-2" />}
+					{searching && (
+						<Spinner
+							size="sm"
+							label={loadingLabel}
+							classNames={{ base: 'flex-row self-center py-2', label: 'm-0 text-small' }}
+						/>
+					)}
 					{visible?.length === 0 && !regex?.error && (
 						<p className="text-small text-default-600">
 							{regex ? 'No loaded matches fit this pattern.' : 'No matches found. Try another title.'}

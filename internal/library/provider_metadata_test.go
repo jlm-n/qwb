@@ -357,3 +357,146 @@ func TestShowHeaderFetchesAndCachesUnindexedHeaderWhenProviderConfigured(t *test
 		t.Fatalf("Expected saved header with TVDB disabled: %#v", header)
 	}
 }
+
+func TestPreferredMovieCandidateRequiresAnExactTitleAndYear(t *testing.T) {
+	year := intPointer(2023)
+	group := mediaGroup{kind: "movie", title: "L’été bleu", year: year, folders: []string{"L'Ete.Bleu.2023.AKA.Blue.Summer.1080p.BluRay"}}
+	exact := candidate{ID: 1, Title: "Another localized title", Aliases: []string{"Blue Summer"}, Year: year}
+	fuzzy := candidate{ID: 2, Title: "Blue Summer Returns", Year: year}
+	remake := candidate{ID: 3, Title: "L’été bleu", Year: intPointer(2024)}
+	otherExact := candidate{ID: 4, Title: "L’été bleu", Year: year}
+	for _, tc := range []struct {
+		name       string
+		year       *int
+		candidates []candidate
+		matchID    int64
+		reason     string
+	}{
+		{name: "exact alias among other suggestions", year: year, candidates: []candidate{fuzzy, remake, exact}, matchID: exact.ID},
+		{name: "same year but different title", year: year, candidates: []candidate{fuzzy}, reason: "title-conflict"},
+		{name: "multiple exact identities", year: year, candidates: []candidate{exact, otherExact}, reason: "multiple-same-year"},
+		{name: "exact title from another year", year: year, candidates: []candidate{remake}, reason: "no-same-year"},
+		{name: "no known local release year", candidates: []candidate{exact}, reason: "missing-year"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			group.year = tc.year
+			match, review := preferredCandidate(&group, tc.candidates)
+			if tc.matchID != 0 {
+				if match == nil || match.ID != tc.matchID || review != nil {
+					t.Fatalf("expected exact match %d, got %+v and %s", tc.matchID, match, review)
+				}
+				return
+			}
+			var note struct{ Reason string }
+			if err := json.Unmarshal(review, &note); err != nil || match != nil || note.Reason != tc.reason {
+				t.Fatalf("expected review for %q, got %+v and %s (%v)", tc.reason, match, review, err)
+			}
+		})
+	}
+}
+
+type automaticMovieFixtureProvider struct {
+	fakeMetadataProviders
+	candidate   discovery.MovieMetadata
+	query       string
+	searchYears []*int
+	fetchedID   int64
+}
+
+func (p *automaticMovieFixtureProvider) SearchMovie(_ context.Context, query string, year *int) ([]discovery.MovieMetadata, error) {
+	p.query = query
+	p.searchYears = append(p.searchYears, year)
+	if year != nil && p.candidate.Year != nil && *year != *p.candidate.Year {
+		return nil, nil
+	}
+	return []discovery.MovieMetadata{p.candidate}, nil
+}
+
+func (p *automaticMovieFixtureProvider) Movie(_ context.Context, id int64) (discovery.MovieMetadata, error) {
+	p.fetchedID = id
+	if id != p.candidate.ID {
+		return discovery.MovieMetadata{}, fmt.Errorf("unexpected movie lookup: %d", id)
+	}
+	return p.candidate, nil
+}
+
+func TestAutoMatchMovieOnlyPersistsExactTMDBMatch(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		title      string
+		year       int
+		reason     string
+		background bool
+	}{
+		{name: "exact", title: "Local Film", year: 2023},
+		{name: "same year but different title", title: "Local Film Returns", year: 2023, reason: "title-conflict"},
+		{name: "nearby release from unfiltered fallback", title: "Local Film", year: 2024, reason: "no-same-year"},
+		{name: "exact on scheduled metadata refresh", title: "Local Film", year: 2023, background: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "inventory.sqlite")
+			seedLibrary(t, path)
+			key := observationKey("movie", "Local.Film.2023", "Local Film", intPointer(2023))
+			provider := &automaticMovieFixtureProvider{candidate: discovery.MovieMetadata{ID: 67, Title: tc.title, Year: intPointer(tc.year)}}
+			service, err := Open(path, Options{Writable: true, Providers: provider})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = service.Close() })
+			if _, err := service.db.Exec("DELETE FROM media_matches WHERE entry_key=?", key); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := service.db.Exec("DELETE FROM media_identities WHERE identity_key='tmdb_22'"); err != nil {
+				t.Fatal(err)
+			}
+			titlePath := "/media/titles/" + key
+			handler := service.Handler()
+			status := "matched"
+			if tc.reason != "" {
+				status = "needs-review"
+			}
+			if tc.background {
+				service.beginMetadataRefresh("tmdb", false)
+				service.metadataJobs.wg.Wait()
+				var inventory struct{ Refreshes map[string]freshness }
+				callLibrary(t, handler, http.MethodGet, "/status", "", http.StatusOK, &inventory)
+				movieScan := inventory.Refreshes["movies"]
+				if movieScan.RefreshedAt == nil || *movieScan.RefreshedAt != "2025-01-02T00:00:00Z" {
+					t.Fatalf("metadata refresh changed the existing movie inventory: %+v", movieScan)
+				}
+			} else {
+				var result struct{ Title mediaTitle }
+				callLibrary(t, handler, http.MethodPost, titlePath+"/auto-match", "", http.StatusOK, &result)
+				if result.Title.MatchStatus != status {
+					t.Fatalf("expected %s from the automatic match, got %+v", status, result.Title)
+				}
+			}
+			if provider.query != "Local Film" || len(provider.searchYears) == 0 || provider.searchYears[0] == nil || *provider.searchYears[0] != 2023 {
+				t.Fatalf("expected first TMDB search for Local Film in 2023, got %q with years %v", provider.query, provider.searchYears)
+			}
+			if tc.year != 2023 && (len(provider.searchYears) != 2 || provider.searchYears[1] != nil) {
+				t.Fatalf("expected a second TMDB search without a year filter, got %v", provider.searchYears)
+			}
+			var detail mediaDetail
+			callLibrary(t, handler, http.MethodGet, titlePath, "", http.StatusOK, &detail)
+			if detail.Title.MatchStatus != status || len(detail.Files) != 1 {
+				t.Fatalf("expected %s to persist with the existing file, got %+v", status, detail)
+			}
+			if tc.reason == "" {
+				if detail.Title.Key != "tmdb_67" || detail.Title.Metadata == nil || detail.Title.Metadata.ID != 67 || provider.fetchedID != 67 {
+					t.Fatalf("expected verified TMDB ID 67, got %+v (fetched %d)", detail.Title, provider.fetchedID)
+				}
+				return
+			}
+			var review struct{ Reason string }
+			if err := json.Unmarshal(detail.Title.MatchReview, &review); err != nil || review.Reason != tc.reason || detail.Title.Metadata != nil || provider.fetchedID != 0 {
+				t.Fatalf("expected %q review with no provider detail lookup, got %+v (fetched %d, review %q, decode error %v)", tc.reason, detail.Title, provider.fetchedID, review.Reason, err)
+			}
+			var matches struct{ Candidates []candidate }
+			callLibrary(t, handler, http.MethodGet, titlePath+"/matches", "", http.StatusOK, &matches)
+			if len(matches.Candidates) != 1 || matches.Candidates[0].ID != 67 {
+				t.Fatalf("expected the fuzzy result to remain available for manual review, got %+v", matches)
+			}
+		})
+	}
+}

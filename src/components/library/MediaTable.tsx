@@ -601,9 +601,10 @@ export function MediaTable<Row>({
 	onRowContextMenu,
 }: MediaTableProps<Row>) {
 	const [search, setSearch] = useLibraryTablePreference(tableId, 'search', '', isSearch)
-	const [sort, setSort] = useLibraryTablePreference(tableId, 'sort', initialSort, (value): value is SortDescriptor =>
+	const [savedSort, setSort] = useLibraryTablePreference(tableId, 'sort', initialSort, (value): value is SortDescriptor =>
 		isSort(value, columns)
 	)
+	const sort = isSort(savedSort, columns) ? savedSort : initialSort
 	const hasSearch = Boolean(searchFields)
 	const searchPattern = useMemo(() => compileMediaSearch(hasSearch ? search : ''), [hasSearch, search])
 	const { matches, error } = searchPattern

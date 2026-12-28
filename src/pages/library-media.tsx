@@ -70,6 +70,7 @@ const matchFilters = [
 	{ status: 'needs-review', label: 'Needs review' },
 ] as const
 type MatchFilter = (typeof matchFilters)[number]['status'] | null
+type MatchFilterCounts = Record<NonNullable<MatchFilter>, number>
 const showStatuses = {
 	continuing: { label: 'Running', color: 'success', icon: IconBroadcast },
 	ended: { label: 'Completed', color: 'default', icon: IconFlag },
@@ -78,7 +79,7 @@ const showStatuses = {
 const showStatusFilterItems = { all: { label: 'All statuses' }, ...showStatuses }
 type ShowStatusFilter = keyof typeof showStatusFilterItems
 type ShowStatusCounts = Record<ShowStatusFilter, number>
-type ShowFilterCounts = Record<NonNullable<MatchFilter> | 'missing', number> & { statuses: ShowStatusCounts }
+type ShowFilterCounts = MatchFilterCounts & { missing: number; statuses: ShowStatusCounts }
 
 function isMatchFilter(value: unknown): value is MatchFilter {
 	return value === null || matchFilters.some(({ status }) => status === value)
@@ -117,6 +118,16 @@ function showFilterCounts(
 		counts.missing += Number(matchesStatus && matchesMetadata && missing)
 		if (matchStatus !== 'matched') {
 			counts[matchStatus] += Number(matchesStatus && matchesMissing)
+		}
+	}
+	return counts
+}
+
+function movieMatchCounts(titles: MediaTitle[], availability: MediaAvailability): MatchFilterCounts {
+	const counts = { unmatched: 0, 'needs-review': 0 }
+	for (const title of titles) {
+		if (title.matchStatus !== 'matched' && matchesAvailability(title, availability)) {
+			counts[title.matchStatus]++
 		}
 	}
 	return counts
@@ -182,23 +193,20 @@ function ShowStatusDropdown({
 
 function MetadataMatchFilters({
 	kind,
-	titles,
-	showCounts,
+	counts,
 	value,
 	onChange,
 }: {
 	kind: MediaKind
-	titles?: MediaTitle[]
-	showCounts?: ShowFilterCounts
+	counts?: MatchFilterCounts
 	value: MatchFilter
 	onChange: (value: MatchFilter) => void
 }) {
-	const reviewCount = kind === 'movie' ? titles?.filter((title) => title.matchStatus === 'needs-review').length : undefined
-	const countLabel = kind === 'show' ? 'matching TV shows' : 'in the movie review queue'
+	const countLabel = kind === 'show' ? 'matching TV shows' : 'matching movies'
 	return (
 		<ButtonGroup size="sm" variant="flat" aria-label="Metadata match filters">
 			{matchFilters.map(({ status, label }) => {
-				const count = (showCounts?.[status] ?? (status === 'needs-review' ? reviewCount : undefined))?.toLocaleString()
+				const count = counts?.[status].toLocaleString()
 				return (
 					<Button
 						key={status}
@@ -355,7 +363,7 @@ const showColumns: MediaColumn<MediaTitle>[] = [
 	},
 ]
 
-function libraryTitleColumns(kind: MediaKind, reviewButton: (title: MediaTitle) => ReactNode): MediaColumn<MediaTitle>[] {
+function libraryTitleColumns(kind: MediaKind, matchButton: (title: MediaTitle) => ReactNode): MediaColumn<MediaTitle>[] {
 	if (kind === 'show') {
 		return showColumns
 	}
@@ -364,7 +372,7 @@ function libraryTitleColumns(kind: MediaKind, reviewButton: (title: MediaTitle) 
 			? {
 					...column,
 					virtualWidth: 116,
-					cell: (title) => (title.matchStatus === 'needs-review' ? reviewButton(title) : column.cell(title)),
+					cell: (title) => (title.matchStatus === 'matched' ? column.cell(title) : matchButton(title)),
 				}
 			: column
 	)
@@ -552,10 +560,13 @@ export function LibraryMediaPage({ kind }: { kind: MediaKind }) {
 		matchesFilters,
 	} = useLibraryMediaFilters(kind)
 	const [presentation, setPresentation] = useLibraryPresentation(tableId)
-	const { saveState, save } = useMediaMatch((_detail, originalKey) => {
-		setMatchTitle((current) => (current?.key === originalKey ? undefined : current))
+	function updateMatch(next: MediaTitle, originalKey: string) {
+		if (next.matchStatus === 'matched') {
+			setMatchTitle((current) => (current?.key === originalKey ? undefined : current))
+		}
 		setRevision((value) => value + 1)
-	})
+	}
+	const { saveState, save } = useMediaMatch((detail, originalKey) => updateMatch(detail.title, originalKey))
 	const capabilities = useLibraryCapabilities()
 	const { revision: refreshRevision } = useLibraryRefreshes()
 	const provider = kind === 'movie' ? 'tmdb' : 'tvdb'
@@ -568,24 +579,25 @@ export function LibraryMediaPage({ kind }: { kind: MediaKind }) {
 		setMenuKey(undefined)
 		setMatchTitle(title)
 	}
-	function reviewMatchButton(title: MediaTitle) {
-		return title.kind === 'movie' && title.matchStatus === 'needs-review' ? (
+	function movieMatchButton(title: MediaTitle) {
+		const review = title.matchStatus === 'needs-review'
+		return (
 			<Button
 				size="sm"
 				color="primary"
 				variant="flat"
 				isDisabled={!canMatch}
-				aria-label={`Review match for ${title.title}`}
+				aria-label={review ? `Review match for ${title.title}` : `Match ${title.title}`}
 				onPress={() => openMatch(title)}
 			>
-				Review match
+				{review ? 'Review match' : 'Match'}
 			</Button>
-		) : null
+		)
 	}
 	function matchActions(title: MediaTitle) {
 		return canMatch ? (
 			<div className="flex flex-wrap items-center gap-1">
-				{reviewMatchButton(title)}
+				{title.kind === 'movie' && title.matchStatus === 'needs-review' && movieMatchButton(title)}
 				<MediaTitleMenu
 					title={title}
 					isOpen={menuKey === title.key}
@@ -601,7 +613,7 @@ export function LibraryMediaPage({ kind }: { kind: MediaKind }) {
 		event.preventDefault()
 		openMatch(title)
 	}
-	const columns = libraryTitleColumns(kind, reviewMatchButton)
+	const columns = libraryTitleColumns(kind, movieMatchButton)
 
 	return (
 		<LibraryTablePage label={`${label} library`} title={label}>
@@ -637,20 +649,16 @@ export function LibraryMediaPage({ kind }: { kind: MediaKind }) {
 				emptyContent={error ? 'Media titles unavailable.' : 'No titles match the current filters.'}
 				onRowContextMenu={canMatch ? openRowMatch : undefined}
 				controls={(filterRowsBySearch) => {
-					const counts =
-						kind === 'show' && data
-							? showFilterCounts(filterRowsBySearch(data.titles), matchFilter, onlyMissingEpisodes, showStatus)
+					const searchedTitles = data && filterRowsBySearch(data.titles)
+					const showCounts =
+						kind === 'show' && searchedTitles
+							? showFilterCounts(searchedTitles, matchFilter, onlyMissingEpisodes, showStatus)
 							: undefined
-					const missing = counts?.missing.toLocaleString()
+					const matchCounts = kind === 'movie' && searchedTitles ? movieMatchCounts(searchedTitles, availability) : showCounts
+					const missing = showCounts?.missing.toLocaleString()
 					return (
 						<div className="flex flex-wrap items-center gap-2">
-							<MetadataMatchFilters
-								kind={kind}
-								titles={data?.titles}
-								showCounts={counts}
-								value={matchFilter}
-								onChange={setMatchFilter}
-							/>
+							<MetadataMatchFilters kind={kind} counts={matchCounts} value={matchFilter} onChange={setMatchFilter} />
 							{kind === 'show' ? (
 								<Button
 									size="sm"
@@ -667,7 +675,7 @@ export function LibraryMediaPage({ kind }: { kind: MediaKind }) {
 								<MediaAvailabilityFilter value={availability} onChange={setAvailability} />
 							)}
 							{kind === 'show' && (
-								<ShowStatusDropdown value={showStatus} counts={counts?.statuses} onChange={setShowStatus} />
+								<ShowStatusDropdown value={showStatus} counts={showCounts?.statuses} onChange={setShowStatus} />
 							)}
 							<LibraryPresentationSwitch value={presentation} onChange={setPresentation} />
 						</div>
@@ -680,6 +688,7 @@ export function LibraryMediaPage({ kind }: { kind: MediaKind }) {
 					title={matchTitle}
 					onClose={() => setMatchTitle(undefined)}
 					onSave={(id) => save(matchTitle, id)}
+					onAutomaticResult={(next) => updateMatch(next, matchTitle.key)}
 					saveState={saveState}
 				/>
 			)}
@@ -913,7 +922,7 @@ function TitleContent({
 }: {
 	detail: MediaTitleDetail
 	episodeLink?: EpisodeLink
-	onMatched: (detail: MediaTitleDetail) => void
+	onMatched: (title: MediaTitle) => void
 	onChanged: () => void
 	onDeleted: () => void
 }) {
@@ -923,10 +932,15 @@ function TitleContent({
 	const [metadataRevision, setMetadataRevision] = useState(0)
 	const { title } = detail
 	const mediaInfo = useScopedMediaInfoRefresh(onChanged)
-	const { saveState, save } = useMediaMatch((next) => {
-		setMatchOpen(false)
-		onMatched(next)
-	})
+	function updateMatch(next: MediaTitle) {
+		if (next.matchStatus === 'matched') {
+			setMatchOpen(false)
+			onMatched(next)
+		} else {
+			onChanged()
+		}
+	}
+	const { saveState, save } = useMediaMatch((next) => updateMatch(next.title))
 	const capabilities = useLibraryCapabilities()
 	const provider = title.kind === 'movie' ? 'tmdb' : 'tvdb'
 	const canMatch = (capabilities.status ? capabilities[provider] : detail.providers?.[provider]) ?? true
@@ -984,6 +998,7 @@ function TitleContent({
 					title={title}
 					onClose={() => setMatchOpen(false)}
 					onSave={(id) => save(title, id)}
+					onAutomaticResult={updateMatch}
 					saveState={saveState}
 				/>
 			)}
@@ -1025,10 +1040,10 @@ export function LibraryMediaTitlePage() {
 					onChanged={() => setRevision((value) => value + 1)}
 					onDeleted={() => navigate(libraryPath[data.title.kind], { replace: true })}
 					onMatched={(next) => {
-						if (next.title.key === key || data.title.key !== key) {
+						if (next.key === key || data.title.key !== key) {
 							setRevision((value) => value + 1)
 						} else {
-							navigate(`${libraryPath[next.title.kind]}/${encodeURIComponent(next.title.key)}`, { replace: true })
+							navigate(`${libraryPath[next.kind]}/${encodeURIComponent(next.key)}`, { replace: true })
 						}
 					}}
 				/>

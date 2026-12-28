@@ -1,6 +1,6 @@
 # Deploy QWB with Docker
 
-QWB 1.3.8 runs the Go API and its embedded web app in a single server process. The image is available for `linux/amd64` and `linux/arm64`. It connects to qBittorrent 5.2 or later using a server-side API token. Pin `ghcr.io/jlm-n/qwb:1.3.8` to deploy this version.
+QWB 1.3.9 runs the Go API and its embedded web app in a single server process. The image is available for `linux/amd64` and `linux/arm64`. It connects to qBittorrent 5.2 or later using a server-side API token. Pin `ghcr.io/jlm-n/qwb:1.3.9` to deploy this version.
 
 <a id="go-backend-preview"></a>
 
@@ -8,7 +8,7 @@ QWB 1.3.8 runs the Go API and its embedded web app in a single server process. T
 
 1. Finish any torrent additions still in progress on the old server. Stop it and back up the entire `/data` volume, including `qwb.conf`, the SQLite databases and any SQLite sidecar files. [Back up data](site/guides/operations.md#back-up-data)
 2. Reuse the `/data` and media mounts, qBittorrent credentials, account origin, process UID/GID and MCP token. The Go server uses the saved inventory and Monitoring databases. Owners of existing Go accounts can reuse their Go authentication database and origin.
-3. Set the image to `ghcr.io/jlm-n/qwb:1.3.8`. The image listens on port `15173` by default. To preserve an existing `5173` container port and proxy configuration, set `QWB_PORT=5173`. Configure the [HTTPS proxy](#secure-browser-access) before starting QWB.
+3. Set the image to `ghcr.io/jlm-n/qwb:1.3.9`. The image listens on port `15173` by default. To preserve an existing `5173` container port and proxy configuration, set `QWB_PORT=5173`. Configure the [HTTPS proxy](#secure-browser-access) before starting QWB.
 4. Installations coming from Better Auth use a separate `/data/auth-go.sqlite`. Keep `auth.sqlite` in the backup for rollback. Set the [Go authentication variables](#configure-authentication), issue a first administrator invitation, then invite the previous users to register passkeys in Go.
 
 To verify the saved inventory before scanning media, set all five [automatic refresh intervals](site/guides/configuration.md#refresh-intervals) to `0` during the upgrade. Check the existing library data and qBittorrent status before restoring your usual schedules. If you also use YouTube, keep its sources paused during the check to suspend scheduled downloads.
@@ -52,7 +52,7 @@ Use the [Compose example](../compose.example.yaml). It loads runtime settings fr
 
 | Compose option | Default or example |
 | --- | --- |
-| `QWB_IMAGE` | `ghcr.io/jlm-n/qwb:1.3.8` pins the Go release |
+| `QWB_IMAGE` | `ghcr.io/jlm-n/qwb:1.3.9` pins the Go release |
 | `QWB_ENV_FILE` | `./tools/.env` |
 | `QWB_HOST_BIND` | `127.0.0.1` |
 | `QWB_HOST_PORT` | `5173` |
@@ -96,7 +96,7 @@ Copy the [QWB template](../tools/unraid.xml) to `/boot/config/plugins/dockerMan/
 
 | Setting | Value |
 | --- | --- |
-| Repository | `ghcr.io/jlm-n/qwb:1.3.8` |
+| Repository | `ghcr.io/jlm-n/qwb:1.3.9` |
 | Network | Bridge or a private Docker network shared with the reverse proxy |
 | Proxy backend port | `5173/tcp` in the template. The port mapping must match `QWB_PORT`. |
 | `QWB_ORIGIN` | Exact browser HTTPS origin, such as `https://qwb.example.net` |
@@ -151,11 +151,11 @@ QWB_PATREON_DOWNLOAD_CONCURRENCY=1
 
 ## Build and publish
 
-Push a version tag to publish the container to GHCR. A stable tag such as `v1.3.8` publishes that version and also updates `latest`. A prerelease gets its own version tag. Both release types include `linux/amd64` and `linux/arm64`. [GitHub release workflow](../.github/workflows/release.yml)
+Push a version tag to publish the container to GHCR. A stable tag such as `v1.3.9` publishes that version and also updates `latest`. A prerelease gets its own version tag. Both release types include `linux/amd64` and `linux/arm64`. [GitHub release workflow](../.github/workflows/release.yml)
 
 ```sh
-git tag -a v1.3.8 -m 'Release QWB v1.3.8'
-git push origin v1.3.8
+git tag -a v1.3.9 -m 'Release QWB v1.3.9'
+git push origin v1.3.9
 ```
 
 The workflow uses the repository’s `GITHUB_TOKEN` to publish the image. If an existing GHCR package rejects the push, grant the repository **Write** access under the package’s **Manage Actions access** settings. [GitHub package access settings](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility)

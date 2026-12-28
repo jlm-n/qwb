@@ -233,7 +233,7 @@ func TestNativeTrackerSearchKeepsPrivateReleaseAndOwnerBoundContinuation(t *test
 	var first trackerSearchResponse
 	firstBody := call(trackerSearchPath, "user-a", input, http.StatusOK, &first)
 	if first.TargetLabel != "Local Film (2023)" || len(first.Releases) != 2 || len(first.More) != 1 ||
-		first.Releases[0].ReleaseType != "Remux" || first.Releases[0].Resolution != "2160p" ||
+		first.Releases[0].ReleaseType != "Remux" || first.Releases[0].Resolution != "2160p" || first.Releases[0].TMDBID != 22 ||
 		!trackerResultID.MatchString(first.Releases[0].ID) || !trackerResultID.MatchString(first.More[0].ID) {
 		t.Fatalf("unexpected first tracker page: %+v", first)
 	}
@@ -273,7 +273,7 @@ func TestNativeTrackerSearchKeepsPrivateReleaseAndOwnerBoundContinuation(t *test
 	before := call(trackerSearchPath, "user-a", body, http.StatusOK, &second)
 	after := call(trackerSearchPath, "user-a", body, http.StatusOK, nil)
 	if len(second.Releases) != 1 || second.Releases[0].Name != "Fixture Film 1080p" || len(second.More) != 0 ||
-		second.Releases[0].ReleaseType != "Encode" || second.Releases[0].Resolution != "1080p" ||
+		second.Releases[0].ReleaseType != "Encode" || second.Releases[0].Resolution != "1080p" || second.Releases[0].TMDBID != 22 ||
 		second.TraceID != first.TraceID || before != after || pages.Load() != 2 {
 		t.Fatalf("duplicate or eagerly loaded continuation: %+v (%d requests)", second, pages.Load())
 	}

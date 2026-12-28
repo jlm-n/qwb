@@ -69,7 +69,7 @@ func TestTrackerSearchStreamsResultsBeforeOtherTrackersComplete(t *testing.T) {
 			}
 		case "/fast/api/torrents/filter":
 			if r.URL.Query().Get("page") == "2" {
-				_, _ = io.WriteString(w, `{"data":[{"id":2,"attributes":{"name":"Second release","tmdb_id":22,"download_link":"download/2"}}]}`)
+				_, _ = io.WriteString(w, `{"data":[{"id":2,"attributes":{"name":"Second release","download_link":"download/2"}}]}`)
 				return
 			}
 			_, _ = io.WriteString(w, `{"data":[{"id":1,"attributes":{"name":"First release","tmdb_id":22,"download_link":"download/1?secret=fixture-private"}}],"links":{"next":"/fast/api/torrents/filter?page=2"}}`)
@@ -91,7 +91,7 @@ func TestTrackerSearchStreamsResultsBeforeOtherTrackersComplete(t *testing.T) {
 	}
 	var fast trackerSearchBatch
 	if err := json.Unmarshal(raw, &fast); err != nil || fast.Type != "tracker" || fast.Tracker != "fast" ||
-		len(fast.Releases) != 1 || fast.Releases[0].Name != "First release" || len(fast.More) != 1 || len(fast.Errors) != 0 {
+		len(fast.Releases) != 1 || fast.Releases[0].Name != "First release" || fast.Releases[0].TMDBID != 22 || len(fast.More) != 1 || len(fast.Errors) != 0 {
 		t.Fatalf("unexpected first tracker event: %+v, %v", fast, err)
 	}
 	if _, err := search.Selection("other-user", fast.Releases[0].ID); err == nil {
@@ -104,7 +104,7 @@ func TestTrackerSearchStreamsResultsBeforeOtherTrackersComplete(t *testing.T) {
 		t.Fatal("another user can continue the streamed search")
 	}
 	if next, err := search.more(context.Background(), "owner", fast.More[0].ID); err != nil || next.TraceID != start.TraceID ||
-		len(next.Releases) != 1 || next.Releases[0].Name != "Second release" {
+		len(next.Releases) != 1 || next.Releases[0].Name != "Second release" || next.Releases[0].TMDBID != 0 {
 		t.Fatalf("could not load the streamed continuation before the search completes: %+v, %v", next, err)
 	}
 	close(unblock)

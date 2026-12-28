@@ -87,9 +87,11 @@ func openNative(ctx context.Context, cfg config.Config, sample bool) (*nativeSer
 		}
 		deletion := library.DeletionOptions{Owner: trackerOwner}
 		var relocation library.ShowRelocationOptions
+		var torrentMatchComment func(context.Context, string) (string, error)
 		if client != nil {
 			analysis.TorrentMember = client.Member
 			inventory.ReadTorrents = client.Inventory
+			torrentMatchComment = client.TorrentComment
 			deletion.List, deletion.Remove = client.ListEntries, client.RemoveEntries
 			relocation = library.ShowRelocationOptions{Owner: trackerOwner, Find: client.TorrentByHash, SetLocation: client.SetTorrentLocation}
 		}
@@ -107,6 +109,7 @@ func openNative(ctx context.Context, cfg config.Config, sample bool) (*nativeSer
 			Writable: true, TMDB: cfg.TMDBToken != "", TVDB: cfg.TVDBKey != "",
 			TVShowsRoot: cfg.TVShowsDir, MediaAnalysis: analysis, Providers: metadata,
 			TrackerNames: names, TrackerSearch: len(names) != 0, CrossSeed: len(cfg.Unit3D) != 0 && client != nil, InventoryRefresh: inventory, Deletion: deletion, Relocation: relocation,
+			TorrentMatchComment: torrentMatchComment,
 			TMDBRefreshInterval: cfg.TMDBRefreshInterval, TVDBRefreshInterval: cfg.TVDBRefreshInterval,
 		})
 		if err != nil {

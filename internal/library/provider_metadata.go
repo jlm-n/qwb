@@ -67,7 +67,7 @@ func (s *Service) registerMetadata(mux *http.ServeMux) {
 	mux.HandleFunc("PUT "+prefix+"/media/titles/{key}/match", endpoint(s.matchTitle))
 	mux.HandleFunc("POST "+prefix+"/media/titles/{key}/refresh-metadata", endpoint(s.refreshMetadata))
 	mux.HandleFunc("POST "+prefix+"/media/titles/{key}/auto-match", endpoint(s.autoMatch))
-	mux.HandleFunc("POST "+prefix+"/media/titles/{key}/match-from-trackers", endpoint(s.matchMovieFromTrackers))
+	mux.HandleFunc("POST "+prefix+"/media/titles/{key}/match-from-trackers", endpoint(s.matchFromTrackers))
 }
 
 func (s *Service) canUseProvider(kind string) bool {
@@ -209,7 +209,25 @@ func (s *Service) readLanguage(ctx context.Context, db reader, id int64) (string
 	return language, err
 }
 
+var errMetadataTitleMissing = errors.New("provider title could not be found")
+
 func (s *Service) selectedMatch(ctx context.Context, kind string, id int64) (mediaMatch, error) {
+	result, err := s.readSelectedMatch(ctx, kind, id)
+	if errors.Is(err, errMetadataTitleMissing) {
+		err = providerFailure(kind)
+	}
+	return result, err
+}
+
+func matchLookupError(err error, kind string) error {
+	var status interface{ HTTPStatus() int }
+	if errors.As(err, &status) && status.HTTPStatus() == http.StatusNotFound {
+		return errMetadataTitleMissing
+	}
+	return providerFailure(kind)
+}
+
+func (s *Service) readSelectedMatch(ctx context.Context, kind string, id int64) (mediaMatch, error) {
 	result := mediaMatch{Candidates: []candidate{}, Episodes: []providerEpisode{}}
 	if !s.canUseProvider(kind) {
 		return result, unavailable()
@@ -221,7 +239,7 @@ func (s *Service) selectedMatch(ctx context.Context, kind string, id int64) (med
 		}
 		item, episodes, err := s.opts.Providers.Show(ctx, id, language)
 		if err != nil || item.ID != id || strings.TrimSpace(item.Title) == "" {
-			return result, providerFailure(kind)
+			return result, matchLookupError(err, kind)
 		}
 		metadata := candidateFromShow(item)
 		result.Metadata, result.Episodes = &metadata, episodesFromProvider(episodes)
@@ -231,7 +249,7 @@ func (s *Service) selectedMatch(ctx context.Context, kind string, id int64) (med
 	} else {
 		item, err := s.opts.Providers.Movie(ctx, id)
 		if err != nil || item.ID != id || strings.TrimSpace(item.Title) == "" {
-			return result, providerFailure(kind)
+			return result, matchLookupError(err, kind)
 		}
 		metadata := candidateFromMovie(item)
 		result.Metadata = &metadata
@@ -548,6 +566,24 @@ func (s *Service) findCandidates(ctx context.Context, group *mediaGroup, query s
 	return result, nil
 }
 
+func movieCandidateHasYear(item candidate, year *int) bool {
+	return item.Year != nil && year != nil && *item.Year == *year
+}
+
+func (s *Service) automaticCandidates(ctx context.Context, group *mediaGroup) ([]candidate, error) {
+	matches, err := s.findCandidates(ctx, group, "", true)
+	if err != nil || group.kind != "movie" || group.year == nil ||
+		slices.ContainsFunc(matches, func(item candidate) bool { return movieCandidateHasYear(item, group.year) }) {
+		return matches, err
+	}
+	// Keep nearby releases available for manual review when the year search finds none.
+	nearby, err := s.findCandidates(ctx, group, "", false)
+	if err != nil || len(nearby) > 0 {
+		return nearby, err
+	}
+	return matches, nil
+}
+
 func preferredCandidate(group *mediaGroup, candidates []candidate) (*candidate, json.RawMessage) {
 	reason := "no-candidates"
 	if len(candidates) > 0 && group.kind == "show" {
@@ -566,28 +602,29 @@ func preferredCandidate(group *mediaGroup, candidates []candidate) (*candidate, 
 		if group.year == nil {
 			reason = "missing-year"
 		} else if len(candidates) > 0 {
-			same, exact := make([]candidate, 0), make([]candidate, 0)
+			var exact *candidate
+			sameYearCount, exactCount := 0, 0
 			names := catalogSearchNames(group)
 			for _, item := range candidates {
-				if item.Year != nil && *item.Year == *group.year {
-					same = append(same, item)
-					if exactNames(names, item) {
-						exact = append(exact, item)
-					}
+				if !movieCandidateHasYear(item, group.year) {
+					continue
+				}
+				sameYearCount++
+				if exactNames(names, item) {
+					exact, exactCount = &item, exactCount+1
 				}
 			}
-			if len(exact) == 1 {
-				return &exact[0], nil
-			}
-			if len(same) == 1 {
-				return &same[0], nil
-			}
-			if len(same) > 1 {
-				reason = "multiple-same-year"
-				review, _ := json.Marshal(map[string]any{"reason": reason, "sameYearCount": len(same)})
+			switch {
+			case exactCount == 1:
+				return exact, nil
+			case sameYearCount > 1:
+				review, _ := json.Marshal(map[string]any{"reason": "multiple-same-year", "sameYearCount": sameYearCount})
 				return nil, review
+			case sameYearCount == 1:
+				reason = "title-conflict"
+			default:
+				reason = "no-same-year"
 			}
-			reason = "no-same-year"
 		}
 	}
 	review, _ := json.Marshal(map[string]string{"reason": reason})
@@ -629,25 +666,36 @@ func (s *Service) autoMatch(r *http.Request) (any, error) {
 }
 
 func (s *Service) updateAutomaticMatch(ctx context.Context, key string, group *mediaGroup) (string, error) {
-	if group.kind == "movie" && group.match.Metadata == nil {
-		if s.trackerEngine.Load().HasMovieLookup() {
-			match, _, err := s.readTrackerMovieMatch(ctx, group)
-			if err != nil {
-				return "", err
-			}
-			if match != nil {
-				return s.saveTrackerMovieMatch(ctx, key, group, match)
-			}
+	var trackerReview *torrentMediaMatch
+	if group.match.Metadata == nil {
+		match, _, err := s.readTrackerMediaMatch(ctx, group)
+		if err != nil {
+			return "", err
+		}
+		if match != nil && (match.match.Metadata != nil || group.kind == "show") {
+			return s.saveTrackerMediaMatch(ctx, key, group, match)
+		}
+		trackerReview = match
+		if group.kind == "show" && trackerConflict(group.match.Review) {
+			return key, nil
+		}
+	}
+	matches, err := s.automaticCandidates(ctx, group)
+	if err != nil {
+		if trackerReview != nil && ctx.Err() == nil {
+			return s.saveTrackerMediaMatch(ctx, key, group, trackerReview)
+		}
+		return "", err
+	}
+	chosen, review := preferredCandidate(group, matches)
+	if chosen == nil {
+		if trackerReview != nil {
+			return s.saveTrackerMediaMatch(ctx, key, group, trackerReview)
 		}
 		if trackerConflict(group.match.Review) {
 			return key, nil
 		}
 	}
-	matches, err := s.findCandidates(ctx, group, "", false)
-	if err != nil {
-		return "", err
-	}
-	chosen, review := preferredCandidate(group, matches)
 	result := mediaMatch{Episodes: []providerEpisode{}, CheckedAt: time.Now().UnixMilli(), Review: review}
 	if chosen != nil {
 		key = mediaKey(group.kind, chosen.ID)

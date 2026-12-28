@@ -59,11 +59,10 @@ Choose **Search for torrent** on a folder or file to look for a release. To remo
 ## Match movies and series to provider records
 
 1. Open **Movies** for TMDB records or **TV Shows** for TVDB records.
-2. Use **Unmatched** to find titles to match. In **Movies**, **Needs review** isolates films that need a decision. **Metadata** explains why, for example when the year could not be determined or several candidates look plausible.
-3. Open the row menu and choose **Match title** or **Change match**. For a movie marked **Needs review**, you can also choose **Review match**.
-4. In **Choose a TMDB match** or **Choose a TVDB match**, search for a different title if needed. Movie results show the poster when available and link to TMDB. Click **Use match** on the correct record.
+2. In **Movies**, the **Unmatched** and **Needs review** counters follow the search and availability filter. Choose **Match** or **Review match** from the **Metadata** column. You can also right-click a row to open the corresponding provider match dialog.
+3. If QWB needs a decision, the dialog explains why and shows the candidates. Movie candidates include a poster when available and a link to TMDB. Search for a different title if needed and select **Use match** on the correct record.
 
-A movie refresh can also look up a TMDB ID through a linked torrent and a configured tracker. If linked torrents report conflicting IDs, QWB leaves the movie for review. Matched titles display verified UNIT3D links when available.
+When matching a movie, QWB looks for a verified TMDB ID in the linked torrent's qBittorrent comment or on its tracker. If that check cannot identify a single movie, QWB searches TMDB and matches a unique exact title or alias with the same release year. The scheduled TMDB refresh and **Refresh TMDB** apply the same rules using the indexed inventory. Series can use a verified TVDB ID from a linked torrent. Matched titles display UNIT3D links when available.
 
 ## Read title details and find missing episodes
 

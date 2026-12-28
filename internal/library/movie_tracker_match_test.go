@@ -174,3 +174,125 @@ func movieTrackerRSS(hash string, id int64) *http.Response {
 	<torznab:attr name="category" value="2000"/></item></channel></rss>`, hash, id)
 	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}
 }
+
+func TestMovieMatchUsesTorrentCommentWithoutTrackerLookup(t *testing.T) {
+	service, key := trackerMovieFixture(t, "", movieTrackerTransport(func(*http.Request) (*http.Response, error) {
+		t.Error("an explicit TMDB link without a release reference should not require a tracker search")
+		return movieTrackerRSS(strings.Repeat("a", 40), 99), nil
+	}))
+	service.opts.TorrentMatchComment = func(_ context.Context, hash string) (string, error) {
+		if hash != strings.Repeat("a", 40) {
+			t.Errorf("unexpected torrent hash %q", hash)
+		}
+		return "https://www.themoviedb.org/movie/67-fixture-movie", nil
+	}
+	var result matchFromTrackersResponse
+	callLibrary(t, service.Handler(), http.MethodPost, "/media/titles/"+key+"/match-from-trackers", "", http.StatusOK, &result)
+	if result.Status != "matched" || result.Title == nil || result.Title.Key != "tmdb_67" || result.Title.FileCount != 1 {
+		t.Fatalf("expected the explicit TMDB match with existing files, got %+v", result)
+	}
+}
+
+func TestCommentAndTrackerIDConflictRemainsForReview(t *testing.T) {
+	hash := strings.Repeat("a", 40)
+	service, key := trackerMovieFixture(t, "", movieTrackerTransport(func(*http.Request) (*http.Response, error) {
+		return movieTrackerRSS(hash, 99), nil
+	}))
+	service.opts.TorrentMatchComment = func(_ context.Context, _ string) (string, error) {
+		return "https://www.themoviedb.org/movie/67 https://c411.tw/torrents/99", nil
+	}
+	var result matchFromTrackersResponse
+	callLibrary(t, service.Handler(), http.MethodPost, "/media/titles/"+key+"/match-from-trackers", "", http.StatusOK, &result)
+	if result.Status != "needs-review" || result.Title == nil || result.Title.Metadata != nil || !trackerConflict(result.Title.MatchReview) {
+		t.Fatalf("disagreement between comment and tracker must remain for review: %+v", result)
+	}
+	var matches struct{ Candidates []candidate }
+	callLibrary(t, service.Handler(), http.MethodGet, "/media/titles/"+key+"/matches", "", http.StatusOK, &matches)
+	if len(matches.Candidates) != 2 || matches.Candidates[0].ID != 67 || matches.Candidates[1].ID != 99 {
+		t.Fatalf("expected both provider entries for review, got %+v", matches)
+	}
+}
+
+func TestShowMatchUsesTorrentCommentForSeasonPack(t *testing.T) {
+	name := filepath.Join(t.TempDir(), "inventory.sqlite")
+	seedLibrary(t, name)
+	key := observationKey("show", "", "Local Show", intPointer(2023))
+	db, err := sql.Open("sqlite", name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	hash := strings.Repeat("a", 40)
+	link := TorrentLink{Hash: hash, Name: "Local.Show.S01", Progress: 1, Priority: 1, Evidence: "path"}
+	second := link
+	second.Index = 1
+	firstPath := "Local.Show.2023/Season 1/Local.Show.S01.E01.mkv"
+	secondPath := "Local.Show.2023/Season 1/Local.Show.S01.E02.mkv"
+	firstLinks, err := json.Marshal([]TorrentLink{link})
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondLinks, err := json.Marshal([]TorrentLink{second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	members, err := json.Marshal([]savedTorrentFile{
+		{Root: "tvshows", Path: firstPath, Size: new(int64(10)), Torrent: link},
+		{Root: "tvshows", Path: secondPath, Size: new(int64(10)), Torrent: second},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, statement := range []struct {
+		query string
+		args  []any
+	}{
+		{"DELETE FROM media_matches WHERE entry_key=?", []any{key}},
+		{"DELETE FROM media_identities WHERE identity_key='tvdb_15'", nil},
+		{"UPDATE inventory_files SET torrents=? WHERE path=? AND generation='rev2'", []any{string(firstLinks), firstPath}},
+		{"INSERT INTO inventory_files VALUES('tvshows','rev2',?,10,'2025-01-02','stub','linked',?,0,0)", []any{secondPath, string(secondLinks)}},
+		{"CREATE TABLE media_torrent_evidence(id INTEGER PRIMARY KEY,members_json TEXT NOT NULL)", nil},
+		{"INSERT INTO media_torrent_evidence VALUES(1,?)", []any{string(members)}},
+	} {
+		if _, err := db.Exec(statement.query, statement.args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var calls int
+	service, err := Open(name, Options{Writable: true, Providers: fakeMetadataProviders{}, TorrentMatchComment: func(_ context.Context, actual string) (string, error) {
+		calls++
+		if actual != hash {
+			t.Errorf("unexpected torrent hash %q", actual)
+		}
+		return "https://thetvdb.com/dereferrer/series/42", nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = service.Close() })
+	var result matchFromTrackersResponse
+	callLibrary(t, service.Handler(), http.MethodPost, "/media/titles/"+key+"/match-from-trackers", "", http.StatusOK, &result)
+	if result.Status != "matched" || result.Title == nil || result.Title.Key != "tvdb_42" || result.Title.EpisodeCount == nil || *result.Title.EpisodeCount != 2 || calls != 1 {
+		t.Fatalf("expected one lookup for the complete season pack and a saved show match: %+v (%d lookups)", result, calls)
+	}
+}
+
+func TestAutomaticMovieMatchUsesExactTMDBWhenTrackersDisagree(t *testing.T) {
+	first, second := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	var calls atomic.Int32
+	service, key := trackerMovieFixture(t, "copies", movieTrackerTransport(func(r *http.Request) (*http.Response, error) {
+		calls.Add(1)
+		if strings.Contains(r.URL.Query().Get("q"), "group2") {
+			return movieTrackerRSS(second, 99), nil
+		}
+		return movieTrackerRSS(first, 67), nil
+	}))
+	var result struct{ Title mediaTitle }
+	callLibrary(t, service.Handler(), http.MethodPost, "/media/titles/"+key+"/auto-match", "", http.StatusOK, &result)
+	if result.Title.MatchStatus != "matched" || result.Title.Metadata == nil || result.Title.Metadata.ID != 55 || calls.Load() != 2 {
+		t.Fatalf("expected the unique exact TMDB result after checking both trackers: %+v (%d tracker calls)", result, calls.Load())
+	}
+}

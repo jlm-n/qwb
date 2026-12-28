@@ -68,6 +68,7 @@ type Candidate struct {
 	ID                   string    `json:"id,omitempty"`
 	Tracker              string    `json:"tracker"`
 	Name                 string    `json:"name"`
+	TMDBID               int64     `json:"tmdbId,omitempty"`
 	ReleaseType          string    `json:"releaseType,omitempty"`
 	Resolution           string    `json:"resolution,omitempty"`
 	AudioTrackCount      *int      `json:"audioTrackCount,omitempty"`
@@ -137,21 +138,21 @@ type MediaLink struct {
 }
 
 type Service struct {
-	sites        []*site
-	c411         *c411.Client
-	animez       *animez.Client
-	client       *http.Client
-	logger       *slog.Logger
-	matches      *mediaMatches
-	movieLookups movieLookups
+	sites          []*site
+	c411           *c411.Client
+	animez         *animez.Client
+	client         *http.Client
+	logger         *slog.Logger
+	matches        *mediaMatches
+	torrentLookups torrentMediaLookups
 }
 
 type site struct {
-	name, token    string
-	base           *url.URL
-	mu             sync.Mutex
-	retryAt        time.Time
-	movieRequestAt time.Time
+	name, token      string
+	base             *url.URL
+	mu               sync.Mutex
+	retryAt          time.Time
+	torrentRequestAt time.Time
 }
 
 func ReadUnit3D(get func(string) string) ([]Unit3DConfig, error) {

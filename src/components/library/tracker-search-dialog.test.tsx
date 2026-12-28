@@ -659,6 +659,112 @@ test('counts and filters release types across a flat, sortable list', async () =
 	).toBeTruthy()
 })
 
+test('filters by exact TMDB ID and updates the release type counts', async () => {
+	const web = { ...release, id: 'tmdb-web', name: 'Matched WEB-DL', releaseType: 'WEB-DL', tmdbId: 123 }
+	const remux = { ...release, id: 'tmdb-remux', name: 'Matched remux', releaseType: 'Remux', tmdbId: 123 }
+	const disc = { ...release, id: 'tmdb-disc', name: 'Different disc', releaseType: 'Full Disc', tmdbId: 1234 }
+	const unknown = { ...release, id: 'tmdb-unknown', name: 'Missing TMDB ID' }
+	const { panel, requests } = await openFinder(episodeTarget, stopped, [web, remux, disc, unknown])
+	const grid = within(panel.getByRole('grid', { name: 'Tracker releases' }))
+	const types = within(panel.getByRole('group', { name: 'Release type' }))
+	const tmdbColumn = grid.getByRole('columnheader', { name: 'TMDB' }) as HTMLTableCellElement
+	const unknownRow = grid.getByRole('rowheader', { name: unknown.name }).closest('tr')
+	expect(unknownRow?.cells[tmdbColumn.cellIndex]?.textContent?.trim()).toBe('—')
+
+	fireEvent.click(grid.getAllByRole('button', { name: 'Filter by TMDB ID 123' })[0])
+	await waitFor(() => expect(grid.getAllByRole('rowheader').map((cell) => cell.textContent)).toEqual([web.name, remux.name]))
+	expect(types.getByRole('button', { name: 'All 2', pressed: true })).toBeTruthy()
+	expect(types.getByRole('button', { name: 'WEB-DL 1' })).toBeTruthy()
+	expect(types.getByRole('button', { name: 'Remux 1' })).toBeTruthy()
+	expect(types.queryByRole('button', { name: (name) => name.startsWith('Full Disc') })).toBeNull()
+	fireEvent.click(grid.getAllByRole('button', { name: 'Filter by TMDB ID 123' })[0])
+	await waitFor(() => expect(grid.getAllByRole('rowheader')).toHaveLength(4))
+
+	const filters = await openTechnicalFilters(panel)
+	const input = filters.getByLabelText<HTMLInputElement>('Filter by TMDB ID')
+	fireEvent.change(input, { target: { value: '1234' } })
+	await closeTechnicalFilters()
+	await waitFor(() => expect(grid.getAllByRole('rowheader').map((cell) => cell.textContent)).toEqual([disc.name]))
+	expect(types.getByRole('button', { name: 'Full Disc 1' })).toBeTruthy()
+	fireEvent.change((await openTechnicalFilters(panel)).getByLabelText('Filter by TMDB ID'), { target: { value: '' } })
+	await closeTechnicalFilters()
+	await waitFor(() => expect(grid.getAllByRole('rowheader')).toHaveLength(4))
+	expect(requests).toHaveBeenCalledTimes(1)
+})
+
+test('sorts the TMDB column by numeric ID', async () => {
+	const releases = [
+		{ ...release, id: 'hundred', name: 'TMDB 100', tmdbId: 100 },
+		{ ...release, id: 'ten', name: 'TMDB 10', tmdbId: 10 },
+		{ ...release, id: 'two', name: 'TMDB 2', tmdbId: 2 },
+	]
+	const { panel } = await openFinder(episodeTarget, stopped, releases)
+	const grid = within(panel.getByRole('grid', { name: 'Tracker releases' }))
+	fireEvent.keyDown(panel.getByRole('button', { name: 'Sort tracker releases' }), { key: 'ArrowDown' })
+	const menu = within(await screen.findByRole('menu', { name: 'Sort tracker releases' }))
+	fireEvent.click(menu.getByRole('menuitemradio', { name: 'TMDB ascending' }))
+	await waitFor(() => {
+		expect(grid.getByRole('columnheader', { name: 'TMDB' }).getAttribute('aria-sort')).toBe('ascending')
+		expect(grid.getAllByRole('rowheader').map((cell) => cell.textContent)).toEqual(['TMDB 2', 'TMDB 10', 'TMDB 100'])
+	})
+})
+
+test('finds a TMDB ID on a later tracker page', async () => {
+	const matching = { ...release, id: 'later-match', name: 'TMDB match on the next page', tmdbId: 321, releaseType: 'Remux' }
+	const next = { tracker: 'Aither', id: 'page-2' }
+	const { panel, requests, sent } = await openFinder(episodeTarget, stopped, [release], [next])
+	expect(panel.getByRole('button', { name: 'More from Aither' })).toBeTruthy()
+	requests.mockResolvedValueOnce(Response.json({ targetLabel: 'Fixture Show', releases: [matching], errors: [], more: [] }))
+	const filters = await openTechnicalFilters(panel)
+	fireEvent.change(filters.getByLabelText('Filter by TMDB ID'), { target: { value: '321' } })
+	await closeTechnicalFilters()
+	expect(await panel.findByRole('rowheader', { name: matching.name })).toBeTruthy()
+	expect(panel.queryByRole('rowheader', { name: release.name })).toBeNull()
+	expect(within(panel.getByRole('group', { name: 'Release type' })).getByRole('button', { name: 'Remux 1' })).toBeTruthy()
+	expect(sent()).toEqual([['POST', '/api/library/v1/media/tracker-search', { continuationId: next.id }]])
+})
+
+test('remembers visible columns for each result table while keeping TMDB filtering available', async () => {
+	const matched = { ...release, id: 'tmdb-matched', name: 'Has an ID', tmdbId: 321 }
+	const releases = [matched, release]
+	const { panel } = await openFinder(episodeTarget, stopped, releases)
+	const grid = within(panel.getByRole('grid', { name: 'Tracker releases' }))
+	await toggleResultColumn(panel, 'TMDB', true)
+	await toggleResultColumn(panel, 'Size', true)
+	expect(grid.getByRole('columnheader', { name: 'Release' })).toBeTruthy()
+	expect(grid.queryByRole('columnheader', { name: 'TMDB' })).toBeNull()
+	expect(grid.queryByRole('columnheader', { name: 'Size' })).toBeNull()
+
+	const filters = await openTechnicalFilters(panel)
+	fireEvent.change(filters.getByLabelText('Filter by TMDB ID'), { target: { value: '321' } })
+	await closeTechnicalFilters()
+	await waitFor(() => expect(grid.getAllByRole('rowheader').map((cell) => cell.textContent)).toEqual([matched.name]))
+
+	cleanup()
+	const file = await openFinder({ kind: 'file', root: 'tvshows', path: 'Fixture/Fixture.Show.S01E02.mkv' }, stopped, releases)
+	expect(file.panel.getByRole('columnheader', { name: 'TMDB' })).toBeTruthy()
+	expect(file.panel.getByRole('columnheader', { name: 'Size' })).toBeTruthy()
+	cleanup()
+	const reopened = await openFinder(episodeTarget, stopped, releases)
+	expect(reopened.panel.queryByRole('columnheader', { name: 'TMDB' })).toBeNull()
+	expect(reopened.panel.queryByRole('columnheader', { name: 'Size' })).toBeNull()
+	await toggleResultColumn(reopened.panel, 'TMDB', false)
+	await toggleResultColumn(reopened.panel, 'Size', false)
+	expect(reopened.panel.getByRole('columnheader', { name: 'TMDB' })).toBeTruthy()
+	expect(reopened.panel.getByRole('columnheader', { name: 'Size' })).toBeTruthy()
+})
+
+async function toggleResultColumn(panel: ReturnType<typeof within>, name: string, checked: boolean) {
+	fireEvent.keyDown(panel.getByRole('button', { name: 'Columns' }), { key: 'ArrowDown' })
+	const menu = within(await screen.findByRole('menu', { name: 'Columns' }))
+	fireEvent.click(menu.getByRole('menuitemcheckbox', { name, checked }))
+	const openMenu = screen.queryByRole('menu', { name: 'Columns' })
+	if (openMenu) {
+		fireEvent.keyDown(within(openMenu).getByRole('menuitemcheckbox', { name }), { key: 'Escape' })
+		await waitFor(() => expect(screen.queryByRole('menu', { name: 'Columns' })).toBeNull())
+	}
+}
+
 async function openTechnicalFilters(panel: ReturnType<typeof within>) {
 	const existing = screen.queryByRole('dialog', { name: 'Release filters' })
 	if (existing) {

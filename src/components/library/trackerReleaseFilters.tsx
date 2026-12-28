@@ -17,13 +17,17 @@ import {
 	DropdownItem,
 	DropdownMenu,
 	DropdownTrigger,
+	Input,
 	Popover,
 	PopoverContent,
 	PopoverTrigger,
 	type Selection,
 } from '@heroui/react'
 import { IconCaretDownFilled, IconFilter } from '@tabler/icons-react'
+import { useState } from 'react'
 import { ReleaseTagChip, type ReleaseTagFilter } from './ReleaseTagChip.tsx'
+
+const tmdbIdPattern = /^\d+$/
 
 const resolutionOptions = [
 	{ key: '2160p', label: '2160p' },
@@ -129,10 +133,15 @@ export function useTrackerReleaseFilters(tableId: string, releases: readonly Tra
 	const [formats, setFormats] = useLibraryTablePreference<string[]>(tableId, 'videoFormats', [], isFilterSelection)
 	const [types, setTypes] = useLibraryTablePreference<string[]>(tableId, 'releaseTypes', [], isFilterSelection)
 	const [codecs, setCodecs] = useLibraryTablePreference<string[]>(tableId, 'codecs', [], isFilterSelection)
+	const [tmdbQuery, setTmdbQuery] = useState('')
+	const trimmedTmdbQuery = tmdbQuery.trim()
+	const tmdbNumber = tmdbIdPattern.test(trimmedTmdbQuery) ? Number(trimmedTmdbQuery) : 0
+	const tmdbId = Number.isSafeInteger(tmdbNumber) && tmdbNumber > 0 ? tmdbNumber : undefined
+	const invalidTmdbId = trimmedTmdbQuery !== '' && tmdbId === undefined
 	const selected = { resolution: resolutions, group: groups, format: formats, type: types, codec: codecs }
 	const setSelection = { resolution: setResolutions, group: setGroups, format: setFormats, type: setTypes, codec: setCodecs }
 	const technicalCount = [resolutions, groups, formats, codecs].filter((values) => values.length > 0).length
-	const active = technicalCount > 0 || types.length > 0
+	const active = technicalCount > 0 || types.length > 0 || tmdbId !== undefined
 
 	function toggle(filter: ReleaseTagFilter, key: string) {
 		const values = selected[filter]
@@ -141,6 +150,9 @@ export function useTrackerReleaseFilters(tableId: string, releases: readonly Tra
 
 	function matchesTechnical(release: TrackerRelease) {
 		const { name } = release
+		if (trimmedTmdbQuery && (tmdbId === undefined || release.tmdbId !== tmdbId)) {
+			return false
+		}
 		if (resolutions.length > 0 && !resolutions.includes(trackerReleaseResolution(release))) {
 			return false
 		}
@@ -172,6 +184,7 @@ export function useTrackerReleaseFilters(tableId: string, releases: readonly Tra
 		toggle,
 		clearTypes: () => setTypes([]),
 		technicalCount,
+		tmdb: { query: tmdbQuery, id: tmdbId, invalid: invalidTmdbId, setQuery: setTmdbQuery },
 		controls: (
 			<>
 				<ReleaseFilter
@@ -213,7 +226,8 @@ export function TrackerReleaseFiltersPopover({
 	hideAlreadyAdded: boolean
 	setHideAlreadyAdded: (value: boolean) => void
 }) {
-	const activeCount = filters.technicalCount + Number(opportunitiesOnly) + Number(hideAlreadyAdded)
+	const { tmdb } = filters
+	const activeCount = filters.technicalCount + Number(tmdb.query.trim() !== '') + Number(opportunitiesOnly) + Number(hideAlreadyAdded)
 	return (
 		<Popover placement="bottom-end" offset={6}>
 			<PopoverTrigger>
@@ -230,6 +244,17 @@ export function TrackerReleaseFiltersPopover({
 				</Button>
 			</PopoverTrigger>
 			<PopoverContent aria-label="Release filters" className="w-72 max-w-[calc(100vw-1.5rem)] items-stretch gap-3 p-3">
+				<Input
+					label="Filter by TMDB ID"
+					size="sm"
+					inputMode="numeric"
+					classNames={{ input: 'max-md:text-base' }}
+					isClearable={true}
+					value={tmdb.query}
+					onValueChange={tmdb.setQuery}
+					isInvalid={tmdb.invalid}
+					errorMessage={tmdb.invalid ? 'Enter a positive whole TMDB ID.' : undefined}
+				/>
 				<div className="flex flex-wrap gap-2">{filters.controls}</div>
 				<div className="flex flex-col gap-2 border-t border-divider pt-2">
 					<Checkbox size="sm" isSelected={opportunitiesOnly} onValueChange={setOpportunitiesOnly}>

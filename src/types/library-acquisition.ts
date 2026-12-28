@@ -71,6 +71,7 @@ export interface TrackerRelease extends TrackerReleaseTracks {
 	id: string
 	tracker: string
 	name: string
+	tmdbId?: number
 	releaseType?: string
 	resolution?: string
 	mediaInfoAvailable?: boolean

@@ -150,6 +150,7 @@ test('filters movies by review state and skips uncertain or queued missing title
 	const openMovies = () => showLibrary('movie', () => titlesResponse([needingReview, unqueued, queued, uncertain, lastKnown]))
 	openMovies()
 	await screen.findByRole('link', { name: unqueued.title })
+	expect(within(screen.getByRole('button', { name: 'Unmatched' })).getByText('4')).toBeTruthy()
 	expect(screen.queryByRole('columnheader', { name: 'Episodes' })).toBeNull()
 	expect(screen.queryByRole('columnheader', { name: 'Missing' })).toBeNull()
 	expect(screen.queryByRole('columnheader', { name: 'Status' })).toBeNull()
@@ -171,6 +172,7 @@ test('filters movies by review state and skips uncertain or queued missing title
 	fireEvent.keyDown(screen.getByRole('button', { name: 'All statuses Availability' }), { key: 'Enter' })
 	fireEvent.click(await screen.findByRole('option', { name: 'Missing and not queued' }))
 	expect(await screen.findByRole('link', { name: unqueued.title })).toBeTruthy()
+	expect(within(screen.getByRole('button', { name: 'Unmatched', pressed: true })).getByText('1')).toBeTruthy()
 	expect(screen.queryByRole('link', { name: queued.title })).toBeNull()
 	expect(screen.queryByRole('link', { name: uncertain.title })).toBeNull()
 
@@ -187,6 +189,7 @@ test('reviews and confirms a TMDB match directly from the filtered Movies table'
 		...mediaTitle('movie', 'fixture-review', 'Fixture Harbor'),
 		matchStatus: 'needs-review',
 		matchReview: { reason: 'multiple-same-year', sameYearCount: 3 },
+		torrentStatus: 'none',
 	}
 	const otherReview: MediaTitle = {
 		...mediaTitle('movie', 'fixture-no-year', 'Fixture Bay'),
@@ -203,6 +206,8 @@ test('reviews and confirms a TMDB match directly from the filtered Movies table'
 		switch (url.pathname) {
 			case `${api}/titles`:
 				return titlesResponse([current, otherReview, unmatched])
+			case `${api}/titles/${review.key}/auto-match`:
+				return Response.json({ title: current })
 			case `${api}/titles/${review.key}/matches`:
 				return Response.json({ candidates: suggestions })
 			case `${api}/titles/${review.key}/match`: {
@@ -251,11 +256,11 @@ test('reviews and confirms a TMDB match directly from the filtered Movies table'
 	expect(screen.getByRole('link', { name: otherReview.title })).toBeTruthy()
 	expect(within(screen.getByRole('button', { name: 'Needs review', pressed: true })).getByText('1')).toBeTruthy()
 	expect(search.value).toBe('fixture')
-	expect(fetch.mock.calls.map(([url, init]) => [new URL(String(url)).pathname, init?.method])).toEqual([
-		[`${api}/titles`, 'GET'],
+	const matchRequests = fetch.mock.calls.filter(([url]) => new URL(String(url)).pathname.startsWith(`${api}/titles/${review.key}/`))
+	expect(matchRequests.map(([url, init]) => [new URL(String(url)).pathname, init?.method])).toEqual([
+		[`${api}/titles/${review.key}/auto-match`, 'POST'],
 		[`${api}/titles/${review.key}/matches`, 'GET'],
 		[`${api}/titles/${review.key}/match`, 'PUT'],
-		[`${api}/titles`, 'GET'],
 	])
 })
 
@@ -370,10 +375,8 @@ test.each([
 	showLibrary(kind, () => titlesResponse([unmatched, other, review, matched]))
 	await screen.findByRole('link', { name: matched.title })
 
-	if (kind === 'show') {
-		expect(within(screen.getByRole('button', { name: 'Unmatched' })).getByText('2')).toBeTruthy()
-		expect(within(screen.getByRole('button', { name: 'Needs review' })).getByText('1')).toBeTruthy()
-	}
+	expect(within(screen.getByRole('button', { name: 'Unmatched' })).getByText('2')).toBeTruthy()
+	expect(within(screen.getByRole('button', { name: 'Needs review' })).getByText('1')).toBeTruthy()
 	fireEvent.click(screen.getByRole('button', { name: 'Unmatched', pressed: false }))
 	expect(screen.getByRole('link', { name: unmatched.title })).toBeTruthy()
 	expect(screen.getByRole('link', { name: other.title })).toBeTruthy()
@@ -382,13 +385,11 @@ test.each([
 
 	const search = screen.getByRole<HTMLInputElement>('textbox', { name: searchLabel })
 	fireEvent.change(search, { target: { value: 'pilot' } })
-	if (kind === 'show') {
-		expect(within(screen.getByRole('button', { name: 'Unmatched' })).getByText('1')).toBeTruthy()
-		expect(within(screen.getByRole('button', { name: 'Needs review' })).getByText('1')).toBeTruthy()
-	}
+	expect(within(screen.getByRole('button', { name: 'Unmatched' })).getByText('1')).toBeTruthy()
+	expect(within(screen.getByRole('button', { name: 'Needs review' })).getByText('1')).toBeTruthy()
 	expect(screen.queryByRole('link', { name: other.title })).toBeNull()
 	fireEvent.click(screen.getByRole('button', { name: 'Needs review', pressed: false }))
-	expect(screen.getByRole('button', { name: 'Unmatched', pressed: false })).toBeTruthy()
+	expect(within(screen.getByRole('button', { name: 'Unmatched', pressed: false })).getByText('1')).toBeTruthy()
 	expect(screen.getByRole('link', { name: review.title })).toBeTruthy()
 	expect(screen.queryByRole('link', { name: unmatched.title })).toBeNull()
 
@@ -1803,11 +1804,137 @@ test('right-click changes the selected movie match, reloads the same row, and ke
 })
 
 test.each([
+	{ kind: 'movie', provider: 'TMDB', torrentStatus: 'complete' },
+	{ kind: 'movie', provider: 'TMDB', torrentStatus: 'none' },
+	{ kind: 'show', provider: 'TVDB', torrentStatus: 'complete' },
+] as const)('applies an automatic $provider match with torrent status $torrentStatus', async ({ kind, provider, torrentStatus }) => {
+	const selected = { ...mediaTitle(kind, 'fixture-torrent-title', 'Original title'), torrentStatus }
+	const matched = mediaTitle(kind, `${provider.toLowerCase()}_78`, 'Verified catalog title', candidate(78, 'Verified catalog title'))
+	let current: MediaTitle = selected
+	let complete: (response: Response) => void = () => undefined
+	const lookup = new Promise<Response>((resolve) => {
+		complete = resolve
+	})
+	const action = kind === 'movie' ? 'auto-match' : 'match-from-trackers'
+	const lookupPath = `${api}/titles/${selected.key}/${action}`
+	const fetch = showLibrary(kind, (url) => {
+		switch (url.pathname) {
+			case `${api}/titles`:
+				return titlesResponse([current])
+			case lookupPath:
+				return lookup
+			default:
+				throw new Error(`Unexpected fixture endpoint: ${url.pathname}`)
+		}
+	})
+	const row = rowFor(await screen.findByRole('link', { name: selected.title }))
+	if (kind === 'movie') {
+		fireEvent.click(within(row).getByRole('button', { name: `Match ${selected.title}` }))
+	} else {
+		fireEvent.contextMenu(row)
+	}
+	const dialog = within(await screen.findByRole('dialog', { name: `Choose a ${provider} match` }))
+	const label = kind === 'movie' ? 'Looking for an automatic TMDB match' : 'Checking linked torrents for a match'
+	expect(dialog.getByLabelText(label)).toBeTruthy()
+	await waitFor(() => {
+		expect(fetch.mock.calls.map(([url, init]) => [new URL(String(url)).pathname, init?.method])).toEqual([
+			[`${api}/titles`, 'GET'],
+			[lookupPath, 'POST'],
+		])
+	})
+	current = matched
+	complete(Response.json(kind === 'movie' ? { title: matched } : { status: 'already-matched', title: matched }))
+	const updated = await screen.findByRole('link', { name: matched.title })
+	expect(updated.getAttribute('href')).toBe(`/library/${kind === 'movie' ? 'movies' : 'tv'}/${matched.key}`)
+	expect(screen.queryByRole('dialog')).toBeNull()
+	expect(fetch.mock.calls.map(([url, init]) => [new URL(String(url)).pathname, init?.method])).toEqual([
+		[`${api}/titles`, 'GET'],
+		[lookupPath, 'POST'],
+		[`${api}/titles`, 'GET'],
+	])
+})
+
+test('opens the canonical movie details after an automatic match', async () => {
+	const selected = mediaTitle('movie', 'fixture-title', 'Torrent release name')
+	const metadata = candidate(91, 'Matched Movie')
+	const matched = mediaTitle('movie', 'tmdb_91', metadata.title, metadata)
+	const path = `${api}/titles/`
+	const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation((input) => {
+		switch (new URL(String(input)).pathname) {
+			case path + selected.key:
+				return Promise.resolve(Response.json({ title: selected, files: [], episodes: [] }))
+			case `${path}${selected.key}/auto-match`:
+				return Promise.resolve(Response.json({ title: matched }))
+			case path + matched.key:
+				return Promise.resolve(Response.json({ title: matched, files: [], episodes: [] }))
+			default:
+				throw new Error(`Unexpected fixture endpoint: ${input}`)
+		}
+	})
+	vi.stubGlobal('fetch', fetch)
+	render(
+		<MemoryRouter initialEntries={[`/library/movies/${selected.key}`]}>
+			<Routes>
+				<Route element={<LibraryMediaTitlePage />} path="/library/movies/:key" />
+			</Routes>
+		</MemoryRouter>
+	)
+	const actions = await openTitleActions('movie')
+	fireEvent.click(actions.getByRole('menuitem', { name: 'Match title' }))
+	expect(await screen.findByRole('heading', { name: matched.title, level: 1 })).toBeTruthy()
+	expect(screen.queryByRole('dialog')).toBeNull()
+	expect(fetch.mock.calls.map(([url, init]) => [new URL(String(url)).pathname, init?.method])).toEqual([
+		[path + selected.key, 'GET'],
+		[`${path}${selected.key}/auto-match`, 'POST'],
+		[path + matched.key, 'GET'],
+	])
+})
+
+test('keeps TVDB candidates available when linked torrents disagree', async () => {
+	const selected = mediaTitle('show', 'fixture-conflict', 'Torrent release name')
+	const review: MediaTitle = { ...selected, matchStatus: 'needs-review', matchReview: { reason: 'tracker-id-conflict' } }
+	let current = selected
+	const fetch = showLibrary('show', (url) => {
+		switch (url.pathname) {
+			case `${api}/titles`:
+				return titlesResponse([current])
+			case `${api}/titles/${selected.key}/match-from-trackers`: {
+				current = review
+				return Response.json({ status: 'needs-review', title: review })
+			}
+			case `${api}/titles/${selected.key}/matches`:
+				return Response.json({ candidates: [candidate(51, 'First Show'), candidate(52, 'Second Show')] })
+			default:
+				throw new Error(`Unexpected fixture endpoint: ${url.pathname}`)
+		}
+	})
+	fireEvent.contextMenu(rowFor(await screen.findByRole('link', { name: selected.title })))
+	const dialog = within(await screen.findByRole('dialog', { name: 'Choose a TVDB match' }))
+	await dialog.findByRole('button', { name: 'Use First Show (2024)' })
+	expect(dialog.getByRole('button', { name: 'Use Second Show (2024)' })).toBeTruthy()
+	expect(dialog.getByText('Linked torrents point to different TVDB entries.')).toBeTruthy()
+	fireEvent.change(dialog.getByLabelText('Search TVDB'), { target: { value: 'First Show' } })
+	fireEvent.click(dialog.getByRole('button', { name: 'Search' }))
+	await dialog.findByRole('button', { name: 'Use First Show (2024)' })
+	const titlePath = `${api}/titles/${selected.key}/`
+	const matchRequests = fetch.mock.calls.filter(([url]) => new URL(String(url)).pathname.startsWith(titlePath))
+	expect(matchRequests.map(([url, init]) => [String(url).split(titlePath)[1], init?.method])).toEqual([
+		['match-from-trackers', 'POST'],
+		['matches', 'GET'],
+		['matches?q=First+Show', 'GET'],
+	])
+	fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
+	await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+	expect(within(screen.getByRole('button', { name: 'Needs review' })).getByText('1')).toBeTruthy()
+})
+
+test.each([
 	{ kind: 'movie', provider: 'TMDB', searchLabel: 'Filter movies' },
 	{ kind: 'show', provider: 'TVDB', searchLabel: 'Filter TV shows' },
 ] as const)('leaves the table usable while saving a $provider match', async ({ kind, provider, searchLabel }) => {
 	const selected = mediaTitle(kind, 'fixture-title', 'Fixture Original')
 	const replacement = candidate(34, 'Fixture Replacement')
+	const review: MediaTitle = { ...selected, matchStatus: 'needs-review', matchReview: { reason: 'title-conflict' } }
 	const matched = { ...selected, title: replacement.title, metadata: replacement, matchStatus: 'matched' as const }
 	let current = selected
 	let writeSignal: AbortSignal | null | undefined
@@ -1819,6 +1946,12 @@ test.each([
 		switch (url.pathname) {
 			case `${api}/titles`:
 				return titlesResponse([current])
+			case `${api}/titles/${selected.key}/auto-match`: {
+				current = review
+				return Response.json({ title: review })
+			}
+			case `${api}/titles/${selected.key}/match-from-trackers`:
+				return Response.json({ status: 'no-verified-id' })
 			case `${api}/titles/${selected.key}/matches`:
 				return Response.json({ candidates: [replacement] })
 			case `${api}/titles/${selected.key}/match`: {
@@ -1832,9 +1965,20 @@ test.each([
 
 	const row = rowFor(await screen.findByRole('link', { name: selected.title }))
 	expect(within(row).queryByRole('button', { name: `Actions for ${selected.title}` })).toBeNull()
-	fireEvent.contextMenu(row, { clientX: 120, clientY: 90 })
+	if (kind === 'movie') {
+		expect(within(screen.getByRole('button', { name: 'Unmatched' })).getByText('1')).toBeTruthy()
+		const match = within(row).getByRole('button', { name: `Match ${selected.title}` })
+		expect(match.textContent).toBe('Match')
+		fireEvent.click(match)
+	} else {
+		fireEvent.contextMenu(row, { clientX: 120, clientY: 90 })
+	}
 	const dialog = within(await screen.findByRole('dialog', { name: `Choose a ${provider} match` }))
-	fireEvent.click(await dialog.findByRole('button', { name: 'Use Fixture Replacement (2024)' }))
+	const useMatch = await dialog.findByRole('button', { name: 'Use Fixture Replacement (2024)' })
+	if (kind === 'movie') {
+		expect(dialog.getByText('The same-year TMDB candidate has a different title.')).toBeTruthy()
+	}
+	fireEvent.click(useMatch)
 	const dismiss = dialog.getByRole('button', { name: 'Continue in background' })
 	if (kind === 'show') {
 		fireEvent.keyDown(dismiss, { key: 'Escape' })
@@ -1850,7 +1994,12 @@ test.each([
 	expect(screen.queryByRole('link', { name: selected.title })).toBeNull()
 	current = matched
 	complete(Response.json({ title: matched, episodes: [], files: [] }))
-	expect(await screen.findByRole('link', { name: replacement.title })).toBeTruthy()
+	const matchedLink = await screen.findByRole('link', { name: replacement.title })
+	if (kind === 'movie') {
+		expect(within(rowFor(matchedLink)).queryByRole('button', { name: `Match ${replacement.title}` })).toBeNull()
+		fireEvent.change(search, { target: { value: '' } })
+		expect(within(screen.getByRole('button', { name: 'Unmatched' })).getByText('0')).toBeTruthy()
+	}
 	expect(screen.queryByText('Saving the match for Fixture Original…')).toBeNull()
 })
 

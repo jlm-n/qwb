@@ -163,7 +163,7 @@ func (service *Service) c411Page(ctx context.Context, query c411.Query, offset, 
 			continue
 		}
 		entry := Candidate{
-			Tracker: c411Name, Name: row.Title, Size: row.Size, Seeders: row.Seeders, Completed: row.Completed,
+			Tracker: c411Name, Name: row.Title, TMDBID: row.TMDBID, Size: row.Size, Seeders: row.Seeders, Completed: row.Completed,
 			DetailsURL: row.DetailsURL, DownloadURL: row.DownloadURL, InfoHash: row.InfoHash,
 			MediaInfoAvailable: len(row.InfoHash) == 40,
 		}

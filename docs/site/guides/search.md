@@ -36,6 +36,8 @@ A provider ID search requests up to 100 releases per UNIT3D page. QWB retries an
 
 **Find torrents** and **Find alternatives** sort across all releases. The type counters reflect the loaded results that match the other filters.
 
+QWB displays the TMDB ID reported by UNIT3D or C411 in a sortable **TMDB** column. Select an ID in a row or enter it in **Filters** to keep only releases with that exact ID. Use **Columns** to choose which columns are visible. QWB remembers the selection per table, and the TMDB filter is available when its column is hidden.
+
 Sort by **Priority** to compare releases on a 100-point scale. Select a score to see its breakdown. QWB assigns up to 36 points for the TRaSH release-group tier, 20 for the source, 20 for video codec and HDR formats, 12 for potential cross-seeds, and 12 for French and English subtitles. The TRaSH data comes from the numbered Radarr and Sonarr WEB, Blu-ray and Remux groups, including the French variants. QWB uses the Radarr tiers for movies and the Sonarr tiers for episodes, seasons and shows. When the media kind is unknown, it uses tiers the two profiles agree on. [TRaSH Guides snapshot source](https://github.com/TRaSH-Guides/Guides/tree/51ee0123f6375f2fcf4d2eaf87441bcce6cf08ae/docs/json)
 
 Each other loaded tracker with a size and resolution match contributes 4 cross-seed points, up to three trackers. A reported French or English subtitle track contributes 6 points per language. The score updates when you load more results or fetch subtitle data with **MediaInfo**.

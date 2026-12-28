@@ -32,6 +32,7 @@ type Options struct {
 	TrackerNames        []string
 	MediaAnalysis       MediaAnalysisOptions
 	InventoryRefresh    InventoryRefreshOptions
+	TorrentMatchComment func(context.Context, string) (string, error)
 	Deletion            DeletionOptions
 	Providers           MetadataProviders
 	TMDBRefreshInterval time.Duration

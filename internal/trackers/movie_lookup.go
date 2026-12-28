@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -17,9 +18,9 @@ import (
 )
 
 const (
-	movieEvidencePages   = 2
-	movieEvidenceTimeout = 30 * time.Second
-	movieEvidenceLimit   = 32
+	torrentEvidencePages   = 2
+	torrentEvidenceTimeout = 30 * time.Second
+	torrentEvidenceLimit   = 32
 )
 
 var (
@@ -29,14 +30,18 @@ var (
 	movieRevision    = regexp.MustCompile(`^(?:proper|repack|rerip)[0-9]*$`)
 )
 
-// MovieSource describes a torrent whose complete payload was associated with one movie.
+// MovieSource describes a torrent whose complete payload belongs to one library title.
 type MovieSource struct {
-	Hash      string
-	Name      string
-	Tracker   string
-	Size      int64
-	FileCount int
+	Hash       string
+	Name       string
+	Tracker    string
+	DetailsURL string
+	Size       int64
+	FileCount  int
 }
+
+// ErrTorrentMediaConflict indicates contradictory identification evidence for a torrent.
+var ErrTorrentMediaConflict = errors.New("The tracker returned conflicting media IDs for this torrent.")
 
 type movieIdentity struct {
 	titles                            []string
@@ -48,34 +53,58 @@ type movieFingerprint struct {
 	size     int64
 	files    int64
 	release  int64
-	hasHash  bool
 	identity *movieIdentity
 }
 
 type movieEvidence struct {
 	hash        string
-	tmdb        int64
-	movie       bool
+	hasHash     bool
+	tmdb, tvdb  int64
+	movie, show bool
 	conflict    bool
 	fingerprint *movieFingerprint
 }
 
-type movieLookup struct {
+type torrentMediaLookup struct {
 	done chan struct{}
 	id   int64
 	err  error
 }
 
-type movieLookups struct {
+type torrentMediaLookupKey struct {
+	source    MovieSource
+	releaseID int64
+	show      bool
+}
+
+type torrentMediaLookups struct {
 	mu     sync.Mutex
-	active map[MovieSource]*movieLookup
+	active map[torrentMediaLookupKey]*torrentMediaLookup
 }
 
 func (service *Service) HasMovieLookup() bool {
 	return service != nil && (len(service.sites) > 0 || service.c411 != nil)
 }
 
+func (service *Service) HasShowLookup() bool {
+	return service != nil && len(service.sites) > 0
+}
+
 func (service *Service) LookupMovieTMDBID(ctx context.Context, source MovieSource) (int64, error) {
+	if !service.HasMovieLookup() {
+		return 0, nil
+	}
+	return service.lookupTorrentMedia(ctx, source, false)
+}
+
+func (service *Service) LookupShowTVDBID(ctx context.Context, source MovieSource) (int64, error) {
+	if !service.HasShowLookup() {
+		return 0, nil
+	}
+	return service.lookupTorrentMedia(ctx, source, true)
+}
+
+func (service *Service) lookupTorrentMedia(ctx context.Context, source MovieSource, show bool) (int64, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
@@ -91,35 +120,42 @@ func (service *Service) LookupMovieTMDBID(ctx context.Context, source MovieSourc
 			unit3d = candidate
 		}
 	}
-	c411Tracker := service.c411 != nil && usesC411(hosts)
-	if source.Hash == "" || source.Name == "" || (unit3d == nil && !c411Tracker) || (unit3d != nil && c411Tracker) {
+	c411Tracker := !show && service.c411 != nil && usesC411(hosts)
+	if source.Hash == "" || (unit3d == nil && !c411Tracker) || (unit3d != nil && c411Tracker) {
 		return 0, nil
 	}
+	var releaseID int64
 	if unit3d != nil {
 		source.Tracker = unit3d.name
+		releaseID = unit3DDetailsID(unit3d, source.DetailsURL)
 	} else {
 		source.Tracker = c411Name
 	}
-	state := &service.movieLookups
+	if source.Name == "" && releaseID == 0 {
+		return 0, nil
+	}
+	source.DetailsURL = ""
+	key := torrentMediaLookupKey{source, releaseID, show}
+	state := &service.torrentLookups
 	state.mu.Lock()
-	call := state.active[source]
+	call := state.active[key]
 	if call == nil {
-		if len(state.active) >= movieEvidenceLimit {
+		if len(state.active) >= torrentEvidenceLimit {
 			state.mu.Unlock()
-			return 0, errors.New("Tracker movie matching is busy. Try again shortly.")
+			return 0, errors.New("Tracker matching is busy. Try again shortly.")
 		}
-		call = &movieLookup{done: make(chan struct{})}
+		call = &torrentMediaLookup{done: make(chan struct{})}
 		if state.active == nil {
-			state.active = make(map[MovieSource]*movieLookup)
+			state.active = make(map[torrentMediaLookupKey]*torrentMediaLookup)
 		}
-		state.active[source] = call
+		state.active[key] = call
 		go func() {
-			operation, cancel := context.WithTimeout(context.WithoutCancel(ctx), movieEvidenceTimeout)
+			operation, cancel := context.WithTimeout(context.WithoutCancel(ctx), torrentEvidenceTimeout)
 			defer cancel()
 			operation = context.WithValue(operation, searchTraceKey{}, rand.Text())
-			call.id, call.err = service.checkMovieTracker(operation, unit3d, source)
+			call.id, call.err = service.checkTorrentMediaTracker(operation, unit3d, key)
 			state.mu.Lock()
-			delete(state.active, source)
+			delete(state.active, key)
 			close(call.done)
 			state.mu.Unlock()
 		}()
@@ -133,40 +169,119 @@ func (service *Service) LookupMovieTMDBID(ctx context.Context, source MovieSourc
 	}
 }
 
-func (service *Service) checkMovieTracker(ctx context.Context, site *site, source MovieSource) (int64, error) {
+func (service *Service) checkTorrentMediaTracker(ctx context.Context, site *site, key torrentMediaLookupKey) (int64, error) {
+	source := key.source
+	var directErr error
+	if key.releaseID > 0 {
+		var id int64
+		id, directErr = service.unit3DLinkedReleaseID(ctx, site, key)
+		switch {
+		case id > 0:
+			service.logger.InfoContext(ctx, "Tracker media lookup matched the linked release", "search", traceID(ctx), "tracker", source.Tracker)
+			return id, nil
+		case errors.Is(directErr, ErrTorrentMediaConflict):
+			service.logger.WarnContext(ctx, "Tracker media lookup found conflicting release metadata", "search", traceID(ctx), "tracker", source.Tracker)
+			return 0, directErr
+		}
+	}
 	identity := movieReleaseIdentity(source.Name)
 	name := normalizeQuery(extension.ReplaceAllString(source.Name, ""))
 	if name == "" {
-		return 0, nil
+		return 0, directErr
 	}
-	if site != nil && identity != nil {
+	if !key.show && site != nil && identity != nil {
 		name = strings.Join([]string{identity.titles[0], identity.year, identity.resolution, identity.group}, " ")
 	}
-	service.logger.InfoContext(ctx, "Tracker movie lookup started", "search", traceID(ctx), "tracker", source.Tracker)
+	service.logger.InfoContext(ctx, "Tracker media lookup started", "search", traceID(ctx), "tracker", source.Tracker)
 	var evidence []movieEvidence
 	var complete bool
 	var err error
 	if site == nil {
 		evidence, complete, err = service.c411MovieEvidence(ctx, name)
 	} else {
-		evidence, complete, err = service.unit3DMovieEvidence(ctx, site, name)
+		evidence, complete, err = service.unit3DTorrentEvidence(ctx, site, name)
 	}
 	if err != nil {
-		service.logger.WarnContext(ctx, "Tracker movie lookup failed", "search", traceID(ctx), "tracker", source.Tracker, "reason", err.Error())
+		service.logger.WarnContext(ctx, "Tracker media lookup failed", "search", traceID(ctx), "tracker", source.Tracker, "reason", err.Error())
 		return 0, err
 	}
-	id, outcome := resolveMovieEvidence(evidence, source, identity, complete)
-	service.logger.InfoContext(ctx, "Tracker movie lookup finished", "search", traceID(ctx), "tracker", source.Tracker,
+	var id int64
+	var outcome string
+	if key.show {
+		id, outcome = resolveShowEvidence(evidence, source.Hash)
+	} else {
+		id, outcome = resolveMovieEvidence(evidence, source, identity, complete)
+	}
+	service.logger.InfoContext(ctx, "Tracker media lookup finished", "search", traceID(ctx), "tracker", source.Tracker,
 		"candidates", len(evidence), "outcome", outcome)
+	if outcome == "conflict" {
+		return 0, ErrTorrentMediaConflict
+	}
+	if id == 0 {
+		return 0, directErr
+	}
 	return id, nil
 }
 
-func (service *Service) unit3DMovieEvidence(ctx context.Context, site *site, name string) ([]movieEvidence, bool, error) {
+func unit3DDetailsID(site *site, value string) int64 {
+	parsed, err := url.Parse(strings.TrimSpace(value))
+	if err != nil || !parsed.IsAbs() {
+		return 0
+	}
+	address := resolveTrackerURL(site, site.base, value)
+	if address == nil {
+		return 0
+	}
+	relative := strings.TrimPrefix(address.Path, site.base.Path)
+	if !torrentDetails.MatchString(relative) {
+		return 0
+	}
+	_, rawID, _ := strings.Cut(strings.TrimSuffix(relative, "/"), "/")
+	return positive(json.RawMessage(rawID))
+}
+
+func (service *Service) unit3DLinkedReleaseID(ctx context.Context, site *site, key torrentMediaLookupKey) (int64, error) {
+	if err := site.paceTorrentLookup(ctx); err != nil {
+		return 0, err
+	}
+	row, err := service.unit3DRelease(ctx, site, key.releaseID)
+	if err != nil || row.Attributes == nil {
+		return 0, err
+	}
+	// Verify the resource ID as well as a hash if the tracker exposes one.
+	actualID := positive(row.ID)
+	if actualID == 0 {
+		return 0, nil
+	}
+	evidence := unit3DTrackEvidence(row)
+	if actualID != key.releaseID || (evidence.hasHash && evidence.hash != key.source.Hash) {
+		return 0, ErrTorrentMediaConflict
+	}
+	if !evidence.hasHash {
+		size, files := positive(row.Attributes["size"]), positive(row.Attributes["num_file"])
+		if (size > 0 && key.source.Size > 0 && size != key.source.Size) ||
+			(files > 0 && key.source.FileCount > 0 && files != int64(key.source.FileCount)) {
+			return 0, ErrTorrentMediaConflict
+		}
+	}
+	if evidence.conflict || (key.show && evidence.movie) || (!key.show && evidence.show) {
+		return 0, ErrTorrentMediaConflict
+	}
+	if key.show && evidence.show {
+		return evidence.tvdb, nil
+	}
+	if !key.show && evidence.movie {
+		return evidence.tmdb, nil
+	}
+	return 0, nil
+}
+
+func (service *Service) unit3DTorrentEvidence(ctx context.Context, site *site, name string) ([]movieEvidence, bool, error) {
 	query := unit3DQuery{name: name, perPage: 100}
 	position := &pagePosition{page: 1, count: 1}
 	var evidence []movieEvidence
-	for count := 0; count < movieEvidencePages; count++ {
-		if err := site.paceMovieLookup(ctx); err != nil {
+	for count := 0; count < torrentEvidencePages; count++ {
+		if err := site.paceTorrentLookup(ctx); err != nil {
 			return nil, false, err
 		}
 		result, err := service.filter(ctx, site, query, *position)
@@ -187,7 +302,7 @@ func (service *Service) unit3DMovieEvidence(ctx context.Context, site *site, nam
 func (service *Service) c411MovieEvidence(ctx context.Context, name string) ([]movieEvidence, bool, error) {
 	var evidence []movieEvidence
 	offset := 0
-	for range movieEvidencePages {
+	for range torrentEvidencePages {
 		result, err := service.c411.Search(ctx, c411.Query{Title: name, Kind: "movie"}, offset)
 		if err != nil {
 			return nil, false, err
@@ -203,7 +318,7 @@ func (service *Service) c411MovieEvidence(ctx context.Context, name string) ([]m
 	return evidence, false, nil
 }
 
-func (site *site) paceMovieLookup(ctx context.Context) error {
+func (site *site) paceTorrentLookup(ctx context.Context) error {
 	spacing := 1250 * time.Millisecond
 	if strings.EqualFold(site.base.Hostname(), "aither.cc") {
 		spacing = 2100 * time.Millisecond
@@ -211,13 +326,13 @@ func (site *site) paceMovieLookup(ctx context.Context) error {
 	for {
 		site.mu.Lock()
 		now := time.Now()
-		waiting, cooldown := site.movieRequestAt.Sub(now), site.retryAt.Sub(now)
+		waiting, cooldown := site.torrentRequestAt.Sub(now), site.retryAt.Sub(now)
 		if cooldown > 0 {
 			site.mu.Unlock()
 			return rateLimit(cooldown)
 		}
 		if waiting <= 0 {
-			site.movieRequestAt = now.Add(spacing)
+			site.torrentRequestAt = now.Add(spacing)
 			site.mu.Unlock()
 			return ctx.Err()
 		}
@@ -237,22 +352,26 @@ func unit3DTrackEvidence(row item) movieEvidence {
 	movieID := positive(attributes["tmdb_movie_id"])
 	tvID := positive(attributes["tmdb_tv_id"])
 	tmdbID := positive(attributes["tmdb_id"])
+	tvdbID := positive(attributes["tvdb_id"])
 	category := readString(attributes["category"])
-	evidence := movieEvidence{tmdb: tmdbID, movie: tvID == 0 && !tvCategory.MatchString(category) && (movieID > 0 || movieCategory.MatchString(category)),
-		conflict: movieID > 0 && tmdbID > 0 && movieID != tmdbID}
+	isMovie, isShow := movieCategory.MatchString(category), tvCategory.MatchString(category)
+	evidence := movieEvidence{tmdb: tmdbID, tvdb: tvdbID,
+		movie: tvID == 0 && tvdbID == 0 && !isShow && (movieID > 0 || isMovie),
+		show:  movieID == 0 && !isMovie && (tvID > 0 || tvdbID > 0 || isShow),
+		conflict: (movieID > 0 || isMovie) && (tvID > 0 || tvdbID > 0 || isShow) ||
+			movieID > 0 && tmdbID > 0 && movieID != tmdbID}
 	if movieID > 0 {
 		evidence.tmdb = movieID
 	}
-	var hasHash bool
 	for _, raw := range []json.RawMessage{attributes["info_hash"], attributes["infoHash"], row.InfoHash, row.CamelInfoHash, attributes["magnet_link"]} {
 		if len(raw) > 0 && string(raw) != "null" && (raw[0] != '"' || readString(raw) != "") {
-			hasHash = true
+			evidence.hasHash = true
 		}
 	}
 	evidence.hash = itemHash(row)
 	name := readString(attributes["name"])
 	if normalized, size := normalizedReleaseName(name), positive(attributes["size"]); normalized != "" && size > 0 {
-		evidence.fingerprint = &movieFingerprint{name: normalized, size: size, files: positive(attributes["num_file"]), release: positive(row.ID), hasHash: hasHash, identity: movieReleaseIdentity(name)}
+		evidence.fingerprint = &movieFingerprint{name: normalized, size: size, files: positive(attributes["num_file"]), release: positive(row.ID), identity: movieReleaseIdentity(name)}
 	}
 	return evidence
 }
@@ -328,7 +447,7 @@ func resolveMovieEvidence(all []movieEvidence, source MovieSource, identity *mov
 		}
 		sameVariant := fingerprint.files > 0 && fingerprint.files == int64(source.FileCount) && sameMovieIdentity(fingerprint.identity, identity)
 		if fingerprint.name == name || sameVariant {
-			if fingerprint.hasHash {
+			if evidence.hasHash {
 				return 0, "unverified"
 			}
 			matching = append(matching, evidence)
@@ -351,6 +470,9 @@ func resolveMovieEvidence(all []movieEvidence, source MovieSource, identity *mov
 func movieEvidenceID(rows []movieEvidence, outcome string) (int64, string) {
 	movieCount := 0
 	for _, row := range rows {
+		if row.conflict {
+			return 0, "conflict"
+		}
 		if row.movie {
 			movieCount++
 		}
@@ -363,7 +485,7 @@ func movieEvidenceID(rows []movieEvidence, outcome string) (int64, string) {
 	}
 	var id int64
 	for _, row := range rows {
-		if row.conflict || (row.tmdb > 0 && id > 0 && row.tmdb != id) {
+		if row.tmdb > 0 && id > 0 && row.tmdb != id {
 			return 0, "conflict"
 		}
 		if row.tmdb > 0 {
@@ -374,4 +496,24 @@ func movieEvidenceID(rows []movieEvidence, outcome string) (int64, string) {
 		return 0, "no-id"
 	}
 	return id, outcome
+}
+
+// For shows, only an exact infohash can identify a result from a name search.
+func resolveShowEvidence(rows []movieEvidence, hash string) (int64, string) {
+	var id int64
+	for _, row := range rows {
+		if row.hash != hash {
+			continue
+		}
+		if row.conflict || row.movie || (id > 0 && row.tvdb > 0 && row.tvdb != id) {
+			return 0, "conflict"
+		}
+		if row.show && row.tvdb > 0 {
+			id = row.tvdb
+		}
+	}
+	if id == 0 {
+		return 0, "no-id"
+	}
+	return id, "matched"
 }

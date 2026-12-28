@@ -317,13 +317,28 @@ func candidate(site *site, item item) (Candidate, bool) {
 	streams := readUnit3DStreams(attributes)
 	id := positive(item.ID)
 	return Candidate{
-		Tracker: site.name, Name: name, DetailsURL: itemURL(site, item), DownloadURL: download.String(),
+		Tracker: site.name, Name: name, TMDBID: unit3DTMDBID(attributes), DetailsURL: itemURL(site, item), DownloadURL: download.String(),
 		ReleaseType: readReleaseLabel(attributes["type"]), Resolution: readReleaseLabel(attributes["resolution"]),
 		AudioTrackCount: streams.audio, SubtitleLanguages: streams.subtitles,
 		MediaInfoAvailable: id > 0 && streams.audio == nil && streams.subtitles == nil, unit3DID: id,
 		Size: readInteger(attributes["size"]), Seeders: readInteger(attributes["seeders"]),
 		Completed: readInteger(attributes["times_completed"]), InfoHash: itemHash(item),
 	}, true
+}
+
+func unit3DTMDBID(attributes map[string]json.RawMessage) int64 {
+	var id int64
+	for _, field := range []string{"tmdb_id", "tmdb_movie_id", "tmdb_tv_id"} {
+		value := positive(attributes[field])
+		if value == 0 {
+			continue
+		}
+		if id != 0 && value != id {
+			return 0
+		}
+		id = value
+	}
+	return id
 }
 
 func itemHash(row item) string {

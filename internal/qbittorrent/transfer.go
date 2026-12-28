@@ -145,6 +145,25 @@ func validTorrentFiles(files []string) bool {
 	return true
 }
 
+// TorrentComment reads the stored comment for a single torrent from qBittorrent.
+func (client *Client) TorrentComment(ctx context.Context, hash string) (string, error) {
+	if !transferHash.MatchString(hash) || strings.Trim(hash, "0") == "" {
+		return "", errors.New("invalid qBittorrent torrent ID")
+	}
+	form := url.Values{"hash": {strings.ToLower(hash)}}
+	body, err := client.transfer(ctx, http.MethodPost, "/api/v2/torrents/properties", "application/x-www-form-urlencoded", []byte(form.Encode()))
+	if err != nil {
+		return "", err
+	}
+	var properties struct {
+		Comment string `json:"comment"`
+	}
+	if err := json.Unmarshal(body, &properties); err != nil {
+		return "", errors.New("qBittorrent returned invalid torrent properties")
+	}
+	return properties.Comment, nil
+}
+
 func (client *Client) TorrentByHash(ctx context.Context, hash string) (*TorrentPlacement, error) {
 	if !transferHash.MatchString(hash) {
 		return nil, errors.New("invalid qBittorrent torrent ID")
