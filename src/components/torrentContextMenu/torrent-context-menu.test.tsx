@@ -47,6 +47,7 @@ async function openActions(
 					trackers: ['Aither', 'Blutopia'],
 					criteria: hashes[0] === completedHash ? { tvdbId: 12, season: 2, episode: 3 } : {},
 					trackerCriteria: [],
+					sourceTorrent: { name: torrents.get(hashes[0])?.name, size: 30_000_000_000 },
 				})
 			)
 		}
@@ -99,6 +100,11 @@ test('prefills a completed torrent’s title, year and episode for Find alternat
 	const cleanQuery = 'Fixture Show 2024 S02E03'
 	expect(panel.getByLabelText<HTMLInputElement>('Tracker search query').value).toBe(cleanQuery)
 	expect(await panel.findByText('TVDB ID 12')).toBeTruthy()
+	const source = within(panel.getByRole('region', { name: 'Source torrent' }))
+	expect(source.getByText('30 GB')).toBeTruthy()
+	expect(source.getByText('2160p')).toBeTruthy()
+	expect(source.getByText('H265')).toBeTruthy()
+	expect(source.getByText('DV')).toBeTruthy()
 	expect(requestsWithoutOptions(fetchRequest)).toHaveLength(1)
 	expect(new URL(String(fetchRequest.mock.calls[1][0])).pathname).toBe(searchOptionsPath)
 
@@ -153,7 +159,8 @@ test('prefills the normalized name of an incomplete torrent and waits for Search
 	fireEvent.click(sortMenu.getByRole('menuitemradio', { name: 'Size difference ascending' }))
 	await waitFor(() => {
 		expect(sizeDifference.getAttribute('aria-sort')).toBe('ascending')
-		expect(table.getAllByRole('rowheader').map((cell) => cell.textContent)).toEqual([entries[1].name, entries[0].name])
+		const releases = table.getAllByRole('rowheader').filter((cell) => cell.closest('tr')?.hasAttribute('data-list-table-row'))
+		expect(releases.map((cell) => cell.textContent)).toEqual([entries[1].name, entries[0].name])
 	})
 	expect(panel.queryByRole('button', { name: `Preview cross-seed for ${entries[1].name}` })).toBeNull()
 	expect(panel.queryByRole('button', { name: 'Preview' })).toBeNull()

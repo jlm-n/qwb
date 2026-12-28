@@ -2,6 +2,7 @@ package qbittorrent
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -36,6 +37,30 @@ type Snapshot struct {
 	Trackers    map[string][]string `json:"trackers"`
 	Tags        []string            `json:"tags"`
 	ServerState Fields              `json:"server_state"`
+}
+
+// TorrentHashes returns exact torrent identifiers from the snapshot's keys and cached info hashes.
+func (snapshot Snapshot) TorrentHashes() map[string]struct{} {
+	hashes := make(map[string]struct{}, len(snapshot.Torrents))
+	add := func(value string) {
+		if (len(value) != 40 && len(value) != 64) || strings.Trim(value, "0") == "" {
+			return
+		}
+		var decoded [32]byte
+		if _, err := hex.Decode(decoded[:], []byte(value)); err == nil {
+			hashes[strings.ToLower(value)] = struct{}{}
+		}
+	}
+	for key, fields := range snapshot.Torrents {
+		add(key)
+		for _, field := range []string{"infohash_v1", "infohash_v2"} {
+			var value string
+			if raw, found := fields[field]; found && json.Unmarshal(raw, &value) == nil {
+				add(value)
+			}
+		}
+	}
+	return hashes
 }
 
 // MainData is either a full snapshot or a sparse update after a previous RID.

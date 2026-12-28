@@ -20,12 +20,13 @@ import (
 )
 
 const (
-	trackerSearchPath  = prefix + "/media/tracker-search"
-	trackerOptionsPath = prefix + "/media/tracker-search-options"
-	trackerResultTTL   = 30 * time.Minute
-	maxTrackerResults  = 2_500
-	maxTrackerCursors  = 750
-	maxTrackerPages    = 20
+	trackerSearchPath    = prefix + "/media/tracker-search"
+	trackerOptionsPath   = prefix + "/media/tracker-search-options"
+	trackerMediaInfoPath = prefix + "/media/tracker-release-mediainfo"
+	trackerResultTTL     = 30 * time.Minute
+	maxTrackerResults    = 2_500
+	maxTrackerCursors    = 750
+	maxTrackerPages      = 20
 )
 
 var (
@@ -80,8 +81,9 @@ func (s *Service) NewTrackerSearch(options trackers.Options, owner func(*http.Re
 
 func (search *TrackerSearch) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST "+trackerSearchPath, endpoint(search.search))
+	mux.HandleFunc("POST "+trackerSearchPath, search.handleSearch)
 	mux.HandleFunc("POST "+trackerOptionsPath, endpoint(search.options))
+	mux.HandleFunc("POST "+trackerMediaInfoPath, endpoint(search.releaseMediaInfo))
 	return mux
 }
 
@@ -104,9 +106,15 @@ type trackerSearchResponse struct {
 	Trackers        []string                   `json:"trackers,omitempty"`
 	Criteria        *trackers.Criteria         `json:"criteria,omitempty"`
 	TrackerCriteria []trackers.TrackerCriteria `json:"trackerCriteria,omitempty"`
+	SourceTorrent   *trackerSourceTorrent      `json:"sourceTorrent,omitempty"`
 	Releases        []trackers.Candidate       `json:"releases"`
 	Errors          []trackers.TrackerError    `json:"errors"`
 	More            []trackerPageRef           `json:"more"`
+}
+
+type trackerSourceTorrent struct {
+	Name string `json:"name"`
+	Size *int64 `json:"size"`
 }
 
 // TrackerSelection is the server-side release and resolved destination context for acquisition.
@@ -122,6 +130,7 @@ type trackerSession struct {
 	target                TrackerSelection
 	expires               time.Time
 	seen                  map[string]bool
+	torrentHashes         map[string]struct{}
 }
 
 type trackerSelection struct {
@@ -163,53 +172,117 @@ func (search *TrackerSearch) options(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return search.engine.SearchOptions(r.Context(), resolved.request.Target), nil
+	return struct {
+		trackers.SearchOptions
+		SourceTorrent *trackerSourceTorrent `json:"sourceTorrent,omitempty"`
+	}{SearchOptions: search.engine.SearchOptions(r.Context(), resolved.request.Target), SourceTorrent: resolved.sourceTorrent}, nil
 }
 
-func (search *TrackerSearch) search(r *http.Request) (any, error) {
+func (search *TrackerSearch) releaseMediaInfo(r *http.Request) (any, error) {
 	owner, err := search.principal(r)
 	if err != nil {
 		return nil, err
 	}
-	var input trackerInput
+	var input struct {
+		ResultID string `json:"resultId"`
+	}
 	if err := decodeBody(r, &input); err != nil {
 		return nil, err
 	}
-	if input.More != "" {
-		if !trackerResultID.MatchString(input.More) {
-			return nil, bad("Select a valid tracker continuation.")
-		}
-		return search.more(r.Context(), owner, input.More)
+	if !trackerResultID.MatchString(input.ResultID) {
+		return nil, bad("Select a valid tracker release.")
 	}
-	if len(search.engine.Names()) == 0 {
-		return nil, apiError{http.StatusServiceUnavailable, "Configure tracker credentials on the server to find torrents."}
-	}
-	if utf8.RuneCountInString(input.Query) > 200 {
-		return nil, bad("Enter a search query of up to 200 characters.")
-	}
-	criteria, err := parseTrackerCriteria(input.Criteria)
+	selection, err := search.Selection(owner, input.ResultID)
 	if err != nil {
 		return nil, err
 	}
+	result, err := search.engine.ReleaseMediaInfo(r.Context(), selection.Release)
+	if err == nil {
+		return result, nil
+	}
+	var upstream interface{ HTTPStatus() int }
+	if errors.As(err, &upstream) {
+		switch upstream.HTTPStatus() {
+		case http.StatusUnauthorized, http.StatusForbidden:
+			return nil, apiError{http.StatusBadGateway, "C411 refused MediaInfo access. Check the configured API key."}
+		case http.StatusTooManyRequests:
+			return nil, apiError{http.StatusTooManyRequests, err.Error()}
+		}
+	}
+	return nil, apiError{http.StatusBadGateway, "Could not load MediaInfo from C411."}
+}
+
+func (search *TrackerSearch) readSearch(r *http.Request) (string, trackerInput, error) {
+	owner, err := search.principal(r)
+	if err != nil {
+		return "", trackerInput{}, err
+	}
+	var input trackerInput
+	err = decodeBody(r, &input)
+	return owner, input, err
+}
+
+func (search *TrackerSearch) search(r *http.Request) (any, error) {
+	owner, input, err := search.readSearch(r)
+	if err != nil {
+		return nil, err
+	}
+	return search.searchInput(r.Context(), owner, input)
+}
+
+func (search *TrackerSearch) searchInput(ctx context.Context, owner string, input trackerInput) (trackerSearchResponse, error) {
+	if input.More != "" {
+		if !trackerResultID.MatchString(input.More) {
+			return trackerSearchResponse{}, bad("Select a valid tracker continuation.")
+		}
+		return search.more(ctx, owner, input.More)
+	}
+	resolved, err := search.prepareSearch(ctx, input)
+	if err != nil {
+		return trackerSearchResponse{}, err
+	}
+	result, err := search.engine.Search(ctx, resolved.request)
+	if err != nil {
+		return trackerSearchResponse{}, bad("Enter valid tracker search criteria.")
+	}
+	session := search.newTrackerSession(ctx, owner, result.TraceID, resolved.target)
+	response := search.storeSearchBatch(session, result)
+	response.TraceID, response.TargetLabel = session.traceID, session.label
+	response.Trackers, response.Criteria = result.AvailableTrackers, &result.Criteria
+	response.SourceTorrent = resolved.sourceTorrent
+	return response, nil
+}
+
+func (search *TrackerSearch) prepareSearch(ctx context.Context, input trackerInput) (resolvedTrackerSearch, error) {
+	if len(search.engine.Names()) == 0 {
+		return resolvedTrackerSearch{}, apiError{http.StatusServiceUnavailable, "Configure tracker credentials on the server to find torrents."}
+	}
+	if utf8.RuneCountInString(input.Query) > 200 {
+		return resolvedTrackerSearch{}, bad("Enter a search query of up to 200 characters.")
+	}
+	criteria, err := parseTrackerCriteria(input.Criteria)
+	if err != nil {
+		return resolvedTrackerSearch{}, err
+	}
 	if criteria != nil && input.Target.Kind == "cross-seed" {
-		return nil, bad("Advanced criteria are available in Find torrents and Find alternatives.")
+		return resolvedTrackerSearch{}, bad("Advanced criteria are available in Find torrents and Find alternatives.")
 	}
 	selected := []string(nil)
 	if input.Trackers != nil {
 		selected = *input.Trackers
 		if len(selected) == 0 {
-			return nil, bad("Select one or more trackers to search.")
+			return resolvedTrackerSearch{}, bad("Select one or more trackers to search.")
 		}
 		for i, name := range selected {
 			selected[i] = strings.TrimSpace(name)
 			if selected[i] == "" {
-				return nil, bad("Select one or more trackers to search.")
+				return resolvedTrackerSearch{}, bad("Select one or more trackers to search.")
 			}
 		}
 	}
-	resolved, err := search.resolve(r.Context(), input.Target)
+	resolved, err := search.resolve(ctx, input.Target)
 	if err != nil {
-		return nil, err
+		return resolvedTrackerSearch{}, err
 	}
 	resolved.request.Advanced = criteria
 	resolved.request.Query = strings.TrimSpace(input.Query)
@@ -218,26 +291,29 @@ func (search *TrackerSearch) search(r *http.Request) (any, error) {
 		(resolved.request.Query == resolved.target.Target.Title || resolved.request.Query == resolved.request.Target.Title) {
 		resolved.request.Query = ""
 	}
-	result, err := search.engine.Search(r.Context(), resolved.request)
-	if err != nil {
-		return nil, bad("Enter valid tracker search criteria.")
+	return resolved, nil
+}
+
+func (search *TrackerSearch) newTrackerSession(ctx context.Context, owner, traceID string, selection TrackerSelection) *trackerSession {
+	return &trackerSession{
+		owner: owner, label: trackerLabel(selection.Target), traceID: traceID,
+		target: selection, expires: search.now().Add(trackerResultTTL), seen: make(map[string]bool),
+		torrentHashes: search.trackerTorrentHashes(ctx),
 	}
-	session := &trackerSession{
-		owner: owner, label: trackerLabel(resolved.target.Target), traceID: result.TraceID,
-		target: resolved.target, expires: search.now().Add(trackerResultTTL), seen: make(map[string]bool),
-	}
+}
+
+func (search *TrackerSearch) storeSearchBatch(session *trackerSession, result trackers.Result) trackerSearchResponse {
 	search.mu.Lock()
 	defer search.mu.Unlock()
 	search.pruneLocked()
 	response := trackerSearchResponse{
-		TraceID: session.traceID, TargetLabel: session.label, Trackers: result.AvailableTrackers, Criteria: &result.Criteria,
 		TrackerCriteria: result.TrackerCriteria, Errors: result.Errors, Releases: search.storeReleasesLocked(session, result.Releases),
 		More: make([]trackerPageRef, 0, len(result.Pages)),
 	}
 	for _, cursor := range result.Pages {
 		response.More = append(response.More, search.storeCursorLocked(session, 2, cursor))
 	}
-	return response, nil
+	return response
 }
 
 func parseTrackerCriteria(raw json.RawMessage) (*trackers.Criteria, error) {
@@ -288,8 +364,9 @@ func parseTrackerCriteria(raw json.RawMessage) (*trackers.Criteria, error) {
 }
 
 type resolvedTrackerSearch struct {
-	target  TrackerSelection
-	request trackers.Request
+	target        TrackerSelection
+	request       trackers.Request
+	sourceTorrent *trackerSourceTorrent
 }
 
 func prepareTrackerTarget(target TrackerTarget) trackers.Target {
@@ -368,6 +445,10 @@ func (search *TrackerSearch) torrentTarget(ctx context.Context, ref TrackerTarge
 	if size == nil {
 		size = source.Size
 	}
+	var sourceTorrent *trackerSourceTorrent
+	if ref.Kind == "torrent" {
+		sourceTorrent = &trackerSourceTorrent{Name: source.Name, Size: size}
+	}
 	request := trackers.Request{Target: outbound, SourceSize: size, ExcludedHashes: []string{ref.Hash}}
 	if ref.Kind == "cross-seed" {
 		for hash, fields := range state.Torrents {
@@ -386,7 +467,7 @@ func (search *TrackerSearch) torrentTarget(ctx context.Context, ref TrackerTarge
 			}
 		}
 	}
-	return resolvedTrackerSearch{target: selection, request: request}, nil
+	return resolvedTrackerSearch{target: selection, request: request, sourceTorrent: sourceTorrent}, nil
 }
 
 func torrentSearchName(name string) string {
@@ -438,6 +519,20 @@ func (search *TrackerSearch) pruneLocked() {
 	}
 }
 
+func (search *TrackerSearch) trackerTorrentHashes(ctx context.Context) map[string]struct{} {
+	if search.torrents == nil {
+		return nil
+	}
+	if cached, ok := search.torrents.(interface{ CachedTorrentHashes() map[string]struct{} }); ok {
+		return cached.CachedTorrentHashes()
+	}
+	snapshot, err := search.torrents.Snapshot(ctx)
+	if err != nil {
+		return nil
+	}
+	return snapshot.TorrentHashes()
+}
+
 func (search *TrackerSearch) storeReleasesLocked(session *trackerSession, releases []trackers.Candidate) []trackers.Candidate {
 	projected := make([]trackers.Candidate, 0, len(releases))
 	for _, release := range releases {
@@ -457,6 +552,7 @@ func (search *TrackerSearch) storeReleasesLocked(session *trackerSession, releas
 			delete(search.results, oldest)
 		}
 		release.ID = opaqueTrackerID()
+		_, release.AlreadyInQbittorrent = session.torrentHashes[strings.ToLower(release.InfoHash)]
 		search.results[release.ID] = trackerSelection{session: session, release: release}
 		projected = append(projected, release)
 	}

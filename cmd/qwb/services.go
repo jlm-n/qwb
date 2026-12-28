@@ -192,6 +192,7 @@ func openNative(ctx context.Context, cfg config.Config, sample bool) (*nativeSer
 		mux := http.NewServeMux()
 		mux.Handle("POST /api/library/v1/media/tracker-search-options", trackersHandler)
 		mux.Handle("POST /api/library/v1/media/tracker-search", trackersHandler)
+		mux.Handle("POST /api/library/v1/media/tracker-release-mediainfo", trackersHandler)
 		mux.Handle("GET /api/library/v1/media/cross-seed-sources", s.trackerSearch.CrossSeedSourcesHandler())
 		destinations := library.TrackerDownloadRoots{Movies: cfg.MoviesTorrentPath, TVShows: cfg.TVShowsTorrentPath}
 		if sample {

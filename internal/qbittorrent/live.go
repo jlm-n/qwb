@@ -98,6 +98,17 @@ func (live *Live) Snapshot(ctx context.Context) (Snapshot, error) {
 	return snapshot, nil
 }
 
+// CachedTorrentHashes copies only torrent identifiers and never triggers an upstream poll.
+func (live *Live) CachedTorrentHashes() map[string]struct{} {
+	syncer := live.browser.syncer
+	syncer.stateMu.RLock()
+	defer syncer.stateMu.RUnlock()
+	if live.browser.ctx.Err() != nil || !syncer.stateAvailable {
+		return nil
+	}
+	return syncer.state.TorrentHashes()
+}
+
 // Torrent reads one torrent from the same refreshed state used by Snapshot.
 func (live *Live) Torrent(ctx context.Context, hash string) (Fields, bool, error) {
 	release, err := live.acquireSnapshot(ctx)

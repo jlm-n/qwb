@@ -40,6 +40,9 @@ const crossSeedSourceName = 'Fixture.Show.S01E02.1080p.WEB-DL-SOURCE'
 const viewTrackerRelease = /^View /
 const vividGroup = /^vivid$/i
 const defaultTagColorClass = /^(bg|text)-(default|primary)/
+const trackSummaryText = /audio tracks?|No subtitles/
+const c411Release: TrackerRelease = { ...release, id: 'c411-media', name: 'C411 release', tracker: 'C411', mediaInfoAvailable: true }
+const c411MediaInfoPath = '/api/library/v1/media/tracker-release-mediainfo'
 
 afterEach(() => {
 	cleanup()
@@ -52,13 +55,20 @@ async function openFinder(
 	outcome = stopped,
 	releases = [release],
 	more: TrackerSearchResponse['more'] = [],
-	trackers?: string[]
+	trackers?: string[],
+	paging?: {
+		trackerCriteria: TrackerSearchResponse['trackerCriteria']
+		load: (id: string) => Response | Promise<Response>
+	}
 ) {
 	const requests = vi.fn<typeof fetch>().mockImplementation((input, init) => {
 		const path = new URL(String(input)).pathname.split('/').at(-1)
 		switch (path) {
 			case 'tracker-search': {
 				const request = JSON.parse(String(init?.body))
+				if (request.continuationId && paging) {
+					return Promise.resolve(paging.load(request.continuationId))
+				}
 				const results = request.continuationId
 					? { releases: [], more: [] }
 					: {
@@ -67,7 +77,7 @@ async function openFinder(
 							trackers,
 						}
 				const targetLabel = target.kind === 'cross-seed' ? crossSeedSourceName : 'Fixture Show'
-				return Promise.resolve(Response.json({ targetLabel, ...results, errors: [] }))
+				return Promise.resolve(Response.json({ targetLabel, ...results, trackerCriteria: paging?.trackerCriteria, errors: [] }))
 			}
 			case 'add-previews':
 				return Promise.resolve(Response.json(preview))
@@ -90,6 +100,257 @@ async function openFinder(
 		requests.mock.calls.slice(1).map(([url, init]) => [init?.method, new URL(String(url)).pathname, JSON.parse(String(init?.body))])
 	return { drawer, panel, sent, requests }
 }
+
+test('shows reported audio track counts and subtitle languages on the matching release', async () => {
+	const releases = [
+		{ ...release, id: 'media-report', name: 'Reported streams', audioTrackCount: 3, subtitleLanguages: ['en', 'fr-CA'] },
+		{ ...release, id: 'no-subtitles', name: 'Without subtitles', audioTrackCount: 1, subtitleLanguages: [] },
+		{ ...release, id: 'no-report', name: 'Unreported streams' },
+	]
+	const { panel } = await openFinder(episodeTarget, stopped, releases)
+	const releaseRow = (title: string) => within(panel.getByRole('rowheader', { name: (name) => name.startsWith(title) }))
+	const reported = releaseRow('Reported streams')
+	expect(reported.getByText('3 audio tracks')).toBeTruthy()
+	const subtitles = within(reported.getByRole('list', { name: 'Subtitle languages' }))
+	expect(subtitles.getByText('EN')).toBeTruthy()
+	expect(subtitles.getByText('FR-CA')).toBeTruthy()
+	const noSubtitles = releaseRow('Without subtitles')
+	expect(noSubtitles.getByText('1 audio track')).toBeTruthy()
+	expect(noSubtitles.getByText('No subtitles')).toBeTruthy()
+	const unknown = releaseRow('Unreported streams')
+	expect(unknown.queryByText(trackSummaryText)).toBeNull()
+	expect(unknown.queryByRole('list', { name: 'Subtitle languages' })).toBeNull()
+})
+
+test('sorts by release priority and shows the reasons for the score', async () => {
+	const preferred = {
+		...release,
+		id: 'preferred-priority',
+		name: 'Fixture.Show.S01E02.2160p.WEB-DL.DVP8.HDR.HEVC-NTb',
+		subtitleLanguages: ['fr-CA', 'eng'],
+	}
+	const otherTracker = { ...preferred, id: 'alternate-tracker', tracker: 'Blutopia', name: 'Fixture.Show.S01E02.2160p.WEB-DL.HEVC-Other' }
+	const popular = { ...release, id: 'popular-release', name: 'Fixture.Show.S01E02.1080p.WEB-DL.AVC-RANDOMGRP', completed: 200 }
+	const { panel } = await openFinder(episodeTarget, stopped, [popular, otherTracker, preferred])
+	const table = within(panel.getByRole('grid', { name: 'Tracker releases' }))
+	const firstRelease = () => table.getAllByRole('link', { name: viewTrackerRelease })[0].getAttribute('aria-label')
+	expect(firstRelease()).toBe(`View ${popular.name} on ${popular.tracker}`)
+	fireEvent.keyDown(panel.getByRole('button', { name: 'Sort tracker releases' }), { key: 'ArrowDown' })
+	const menu = within(await screen.findByRole('menu', { name: 'Sort tracker releases' }))
+	fireEvent.click(menu.getByRole('menuitemradio', { name: 'Priority descending' }))
+	await waitFor(() => expect(firstRelease()).toBe(`View ${preferred.name} on ${preferred.tracker}`))
+	const score = table.getByRole('button', { name: (name) => name.startsWith('Priority score ') && name.endsWith(preferred.name) })
+	fireEvent.click(score)
+	const breakdown = within(await screen.findByLabelText('Priority score breakdown'))
+	expect(breakdown.getByText('Release group')).toBeTruthy()
+	expect(breakdown.getByText((text) => text.includes('NTb') && text.includes('Tier'))).toBeTruthy()
+	expect(breakdown.getByText('1 other tracker matches size and resolution')).toBeTruthy()
+	expect(breakdown.getByText('French, English')).toBeTruthy()
+})
+
+test('marks exact qBittorrent copies and can hide them without hiding unverified releases', async () => {
+	const present = { ...release, id: 'existing', name: 'Existing release', alreadyInQbittorrent: true }
+	const other = { ...release, id: 'unverified', name: 'Unverified release' }
+	const { panel, sent } = await openFinder(episodeTarget, stopped, [present, other])
+	const status = panel.getByRole<HTMLButtonElement>('button', { name: `Already in qBittorrent for ${present.name}` })
+	expect(status.disabled).toBe(true)
+	expect(panel.getByRole<HTMLButtonElement>('button', { name: `Add stopped: ${other.name}` }).disabled).toBe(false)
+	fireEvent.click(status)
+	const filter = panel.getByRole('checkbox', { name: 'Hide already in qBittorrent' })
+	fireEvent.click(filter)
+	expect(panel.queryByText(present.name)).toBeNull()
+	expect(panel.getByText(other.name)).toBeTruthy()
+	fireEvent.click(filter)
+	expect(panel.getByText(present.name)).toBeTruthy()
+	expect(sent()).toEqual([])
+})
+
+test('shows a completed tracker while others are waiting and retries only the tracker that failed', async () => {
+	const retried = { ...release, id: 'blu-after-retry', tracker: 'Blutopia', name: 'Result after retry' }
+	const trackers = ['Aither', 'Blutopia']
+	const encoder = new TextEncoder()
+	let push: (text: string) => void = () => undefined
+	let close: () => void = () => undefined
+	const stream = new ReadableStream<Uint8Array>({
+		start(controller) {
+			push = (text) => controller.enqueue(encoder.encode(text))
+			close = () => controller.close()
+		},
+	})
+	const requests = vi.fn<typeof fetch>().mockImplementation((_, init) => {
+		const input = JSON.parse(String(init?.body))
+		if (input.trackers) {
+			return Promise.resolve(Response.json({ targetLabel: 'Fixture Show', releases: [retried], errors: [], more: [] }))
+		}
+		expect(new Headers(init?.headers).get('Accept')).toBe('application/x-ndjson')
+		return Promise.resolve(new Response(stream, { headers: { 'Content-Type': 'application/x-ndjson' } }))
+	})
+	vi.stubGlobal('fetch', requests)
+	render(
+		<MemoryRouter>
+			<TrackerSearchDialog target={episodeTarget} label="Fixture Show" onClose={() => undefined} />
+		</MemoryRouter>
+	)
+	const panel = within(await screen.findByRole('dialog'))
+	await waitFor(() => expect(requests).toHaveBeenCalledTimes(1))
+	const write = (event: object) => push(`${JSON.stringify(event)}\n`)
+	await act(() => {
+		write({ type: 'start', traceId: 'fixture', targetLabel: 'Fixture Show', trackers, selectedTrackers: trackers, criteria: {} })
+		const first = JSON.stringify({ type: 'tracker', tracker: 'Aither', releases: [release], errors: [], more: [], trackerCriteria: [] })
+		push(first.slice(0, 40))
+		push(`${first.slice(40)}\n`)
+	})
+	expect(await panel.findByText(release.name)).toBeTruthy()
+	expect(panel.getByLabelText('Aither status').textContent).toBe('1 result')
+	expect(panel.getByLabelText('Blutopia status').textContent).toBe('Searching…')
+	await act(() => {
+		write({ type: 'tracker', tracker: 'Blutopia', releases: [], errors: [{ tracker: 'Blutopia', message: 'Fixture error' }], more: [] })
+		write({ type: 'done' })
+		close()
+	})
+	const retry = await panel.findByRole('button', { name: 'Retry Blutopia' })
+	fireEvent.change(panel.getByLabelText('Tracker search query'), { target: { value: 'edited but not submitted' } })
+	fireEvent.click(retry)
+	expect(await panel.findByText(retried.name)).toBeTruthy()
+	expect(panel.getByText(release.name)).toBeTruthy()
+	expect(panel.getByLabelText('Blutopia status').textContent).toBe('1 result')
+	expect(panel.queryByRole('button', { name: 'Retry Blutopia' })).toBeNull()
+	expect(requests).toHaveBeenCalledTimes(2)
+	expect(JSON.parse(String(requests.mock.calls[1][1]?.body))).toEqual({
+		target: episodeTarget,
+		trackers: ['Blutopia'],
+	})
+})
+
+test('loads C411 tracks once on demand and keeps the summary in the search results', async () => {
+	const { panel, requests, sent } = await openFinder(episodeTarget, stopped, [c411Release, release])
+	const action = panel.getByRole('button', { name: 'MediaInfo for C411 release' })
+	const readPriority = () =>
+		Number(
+			panel.getByRole('button', { name: (name) => name.startsWith('Priority score ') && name.endsWith(c411Release.name) }).textContent
+		)
+	const beforeReport = readPriority()
+	expect(panel.getAllByRole('button', { name: (name) => name.startsWith('MediaInfo for ') })).toEqual([action])
+	expect(sent()).toEqual([])
+	let finish: (value: Response) => void = () => undefined
+	requests.mockImplementationOnce(
+		() =>
+			new Promise<Response>((resolve) => {
+				finish = resolve
+			})
+	)
+	fireEvent.click(action)
+	fireEvent.click(action)
+	await waitFor(() => expect(panel.getByText('Loading MediaInfo')).toBeTruthy())
+	expect(sent()).toEqual([['POST', c411MediaInfoPath, { resultId: c411Release.id }]])
+	await act(() => finish(Response.json({ available: true, audioTrackCount: 2, subtitleLanguages: ['fr', 'en'] })))
+	expect(await panel.findByText('2 audio tracks')).toBeTruthy()
+	const subtitles = within(panel.getByRole('list', { name: 'Subtitle languages' }))
+	expect(subtitles.getByText('FR')).toBeTruthy()
+	expect(subtitles.getByText('EN')).toBeTruthy()
+	expect(readPriority()).toBeGreaterThan(beforeReport)
+	fireEvent.click(action)
+	expect(action.getAttribute('aria-expanded')).toBe('false')
+	fireEvent.click(action)
+	expect(action.getAttribute('aria-expanded')).toBe('true')
+	expect(panel.getByRole('list', { name: 'Subtitle languages' })).toBeTruthy()
+	expect(sent()).toHaveLength(1)
+})
+
+test('can retry a C411 MediaInfo error and caches a missing report', async () => {
+	const { panel, requests, sent } = await openFinder(episodeTarget, stopped, [c411Release])
+	requests.mockResolvedValueOnce(Response.json({ error: 'Could not load the tracker report.' }, { status: 502 }))
+	fireEvent.click(panel.getByRole('button', { name: 'MediaInfo for C411 release' }))
+	expect(await panel.findByText('Could not load the tracker report.')).toBeTruthy()
+	requests.mockResolvedValueOnce(Response.json({ available: false }))
+	fireEvent.click(panel.getByRole('button', { name: 'Retry MediaInfo for C411 release' }))
+	expect(await panel.findByText('No track information available.')).toBeTruthy()
+	const action = panel.getByRole('button', { name: 'MediaInfo for C411 release' })
+	fireEvent.click(action)
+	fireEvent.click(action)
+	const mediaInfoRequest = ['POST', c411MediaInfoPath, { resultId: c411Release.id }]
+	expect(sent()).toEqual([mediaInfoRequest, mediaInfoRequest])
+})
+
+test('preloads one page for each tracker using a provider ID and keeps other continuations manual', async () => {
+	const first = { ...release, name: 'Initial release' }
+	const aither = { ...release, id: 'aither-second', name: 'Aither second release' }
+	const blutopia = { ...release, id: 'blutopia-second', name: 'Blutopia second release', tracker: 'Blutopia' }
+	const final = { ...release, id: 'manual-result', name: 'Manually loaded release' }
+	const searchPath = '/api/library/v1/media/tracker-search'
+	const nextAither = { tracker: 'Aither', id: 'aither-page-3' }
+	let finishFirst: (value: Response) => void = () => undefined
+	const { panel, sent } = await openFinder(
+		episodeTarget,
+		stopped,
+		[first],
+		[
+			{ tracker: 'C411', id: 'c411-page-2' },
+			{ tracker: 'Aither', id: 'aither-page-2' },
+			{ tracker: 'Blutopia', id: 'blutopia-page-2' },
+		],
+		['Aither', 'Blutopia', 'C411'],
+		{
+			trackerCriteria: [
+				{ tracker: 'Aither', criteria: { tvdbId: 7 } },
+				{ tracker: 'Blutopia', criteria: { imdbId: 'tt0070000' } },
+				{ tracker: 'C411', criteria: { season: 1, episode: 2 } },
+			],
+			load(id) {
+				if (id === 'aither-page-2') {
+					return new Promise<Response>((resolve) => {
+						finishFirst = resolve
+					})
+				}
+				if (id === 'blutopia-page-2') {
+					return Response.json({ targetLabel: 'Fixture Show', releases: [blutopia], errors: [], more: [] })
+				}
+				expect(id).toBe(nextAither.id)
+				return Response.json({ targetLabel: 'Fixture Show', releases: [final], errors: [], more: [] })
+			},
+		}
+	)
+	await waitFor(() => expect(panel.getByText('Loading more from Aither…')).toBeTruthy())
+	expect(panel.getByText('1 loaded')).toBeTruthy()
+	expect(panel.getByText(first.name)).toBeTruthy()
+	await act(() => finishFirst(Response.json({ targetLabel: 'Fixture Show', releases: [aither], errors: [], more: [nextAither] })))
+	expect(await panel.findByText(blutopia.name)).toBeTruthy()
+	expect(panel.getByText('3 loaded')).toBeTruthy()
+	expect(sent()).toEqual([
+		['POST', searchPath, { continuationId: 'aither-page-2' }],
+		['POST', searchPath, { continuationId: 'blutopia-page-2' }],
+	])
+	const localFilter = panel.getByLabelText('Filter releases')
+	fireEvent.change(localFilter, { target: { value: 'Blutopia second' } })
+	expect(panel.getByText('1 of 3 loaded')).toBeTruthy()
+	fireEvent.change(localFilter, { target: { value: '' } })
+	expect(panel.getByRole('button', { name: 'More from C411' })).toBeTruthy()
+	fireEvent.click(panel.getByRole('button', { name: 'More from Aither' }))
+	expect(await panel.findByText(final.name)).toBeTruthy()
+	expect(sent().at(-1)).toEqual(['POST', searchPath, { continuationId: nextAither.id }])
+})
+
+test('keeps a tracker continuation manual after the initial ID search returns 100 releases', async () => {
+	const firstPage = Array.from({ length: 100 }, (_, index) => ({
+		...release,
+		id: `aither-${index}`,
+		name: `Initial release ${index + 1}`,
+	}))
+	const extra = { ...release, id: 'aither-extra', name: 'Manually loaded release', completed: 50 }
+	const next = { tracker: 'Aither', id: 'aither-page-2' }
+	const { panel, sent } = await openFinder(episodeTarget, stopped, firstPage, [next], ['Aither'], {
+		trackerCriteria: [{ tracker: 'Aither', criteria: { tvdbId: 7 } }],
+		load(id) {
+			expect(id).toBe(next.id)
+			return Response.json({ targetLabel: 'Fixture Show', releases: [extra], errors: [], more: [] })
+		},
+	})
+	expect(panel.getByText('100 loaded')).toBeTruthy()
+	expect(sent()).toEqual([])
+	fireEvent.click(panel.getByRole('button', { name: 'More from Aither' }))
+	expect(await panel.findByText(extra.name)).toBeTruthy()
+	expect(sent()).toEqual([['POST', '/api/library/v1/media/tracker-search', { continuationId: next.id }]])
+})
 
 test('searches only the selected trackers and remembers the selection when reopening the panel', async () => {
 	const alternate = { ...release, id: 'alternate-result', name: 'Fixture.Show.S01E02.Blu', tracker: 'Blutopia' }
@@ -193,7 +454,8 @@ test.each<TrackerTargetRef>([episodeTarget, { kind: 'cross-seed', hash: 'b'.repe
 		expect(table.parentElement?.classList.contains('overflow-auto')).toBe(true)
 		expect(body).toBeTruthy()
 		expect(body?.lastElementChild).toBe(pager)
-		expect(moreButton.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+		expect(table.compareDocumentPosition(moreButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+		expect(moreButton.compareDocumentPosition(pager as HTMLElement) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
 		fireEvent.click(moreButton)
 		await waitFor(() => expect(panel.queryByRole('button', { name: 'More from Aither' })).toBeNull())
@@ -251,9 +513,10 @@ test('displays tags and release groups in separate sortable columns and keeps Tr
 	]
 	const releases = examples.map(({ name }, index) => ({ ...release, id: `result-${index}`, name }))
 	const { panel, sent } = await openFinder(episodeTarget, stopped, releases)
+	fireEvent.click(panel.getByRole('button', { name: 'Group by type', pressed: true }))
 	const grid = within(panel.getByRole('grid', { name: 'Tracker releases' }))
 	const headers = grid.getAllByRole('columnheader').map((header) => header.textContent)
-	expect(headers.slice(0, 4)).toEqual(['Release', 'Tags', 'Release group', 'Size'])
+	expect(headers.slice(0, 5)).toEqual(['Release', 'Tags', 'Release group', 'Priority', 'Size'])
 	expect(headers.slice(-2)).toEqual(['Tracker', 'Add stopped'])
 	for (const { name, resolution, group, formats = [] } of examples) {
 		const titleCell = grid.getByRole('rowheader', { name })
@@ -289,6 +552,43 @@ test('displays tags and release groups in separate sortable columns and keeps Tr
 	await waitFor(() => expect(panel.getAllByRole('link', { name: viewTrackerRelease })).toHaveLength(1))
 	expect(panel.getByText(examples[3].name)).toBeTruthy()
 	expect(sent()).toEqual([])
+})
+
+test('groups releases by tracker metadata and sorts within each section', async () => {
+	const disc = { ...release, id: 'disc', name: 'Fixture.S01.BluRay.x265-DISC', releaseType: 'Full Disc', resolution: '2160p', size: 900 }
+	const dvd = { ...release, id: 'dvd', name: 'Fixture.S01.NTSC.4xDVD9-DVD', tracker: 'C411', size: 200, completed: 2 }
+	const remux = { ...release, id: 'remux', name: 'Fixture.S01.720p.WEB-DL-CUT', releaseType: 'Remux', resolution: '1080p', size: 300 }
+	const web = { ...release, id: 'web', name: 'Fixture.S01.720p.WEB-DL-STREAM', tracker: 'C411', size: 50, completed: 10 }
+	const { panel, requests } = await openFinder(episodeTarget, stopped, [web, remux, disc, dvd])
+	const grid = within(panel.getByRole('grid', { name: 'Tracker releases' }))
+	const headings = () => grid.queryAllByRole('heading').map((heading) => heading.textContent)
+	const names = () => grid.getAllByRole('link', { name: viewTrackerRelease }).map((link) => link.getAttribute('aria-label'))
+	const expected = (...rows: TrackerRelease[]) => rows.map(({ name, tracker }) => `View ${name} on ${tracker}`)
+	const details = (row: TrackerRelease) => within(grid.getByRole('rowheader', { name: row.name }).closest('tr') as HTMLTableRowElement)
+
+	expect(headings()).toEqual(['Full Disc', 'Remux', 'WEB-DL'])
+	expect(names()).toEqual(expected(disc, dvd, remux, web))
+	expect(grid.getByRole('heading', { name: 'Full Disc' }).closest('tr')?.textContent).toContain('2')
+	expect(details(disc).getByText('Blu-ray')).toBeTruthy()
+	expect(details(dvd).getByText('DVD')).toBeTruthy()
+	expect(details(remux).getByRole('button', { name: '1080p', pressed: false })).toBeTruthy()
+
+	fireEvent.keyDown(panel.getByRole('button', { name: 'Sort tracker releases' }), { key: 'ArrowDown' })
+	const sortMenu = within(await screen.findByRole('menu', { name: 'Sort tracker releases' }))
+	fireEvent.click(sortMenu.getByRole('menuitemradio', { name: 'Size ascending' }))
+	await waitFor(() => expect(names()).toEqual(expected(dvd, disc, remux, web)))
+	fireEvent.click(details(remux).getByRole('button', { name: 'Remux', pressed: false }))
+	expect(headings()).toEqual(['Remux'])
+	expect(names()).toEqual(expected(remux))
+	fireEvent.click(panel.getByRole('button', { name: 'Clear tag filters' }))
+	fireEvent.click(panel.getByRole('button', { name: 'Group by type', pressed: true }))
+	expect(headings()).toEqual([])
+	expect(names()).toEqual(expected(web, dvd, remux, disc))
+	expect(requests).toHaveBeenCalledTimes(1)
+
+	cleanup()
+	const reopened = await openFinder(episodeTarget, stopped, [web, remux, disc, dvd])
+	expect(reopened.panel.getByRole('button', { name: 'Group by type', pressed: false })).toBeTruthy()
 })
 
 async function selectReleaseFilters(panel: ReturnType<typeof within>, label: string, names: (string | RegExp)[]) {
@@ -381,7 +681,10 @@ test('toggles tags in the shared filters without replacing other selections or q
 
 	cleanup()
 	const reopened = await openFinder(episodeTarget, stopped, releases)
-	const visible = reopened.panel.getAllByRole('rowheader').map((cell) => cell.textContent)
+	const visible = reopened.panel
+		.getAllByRole('rowheader')
+		.filter((cell) => cell.closest('tr')?.hasAttribute('data-list-table-row'))
+		.map((cell) => cell.textContent)
 	expect(visible).toEqual([names[1], names[5]])
 	expect(reopened.requests).toHaveBeenCalledTimes(1)
 })
@@ -810,7 +1113,7 @@ test('continues to require preview and confirmation to recheck a cross-seed', as
 	const sizeCell = panel.getByText('Exact size').closest('td')
 	expect(sizeCell?.textContent).toContain('Size difference')
 	const headers = panel.getAllByRole('columnheader').map((header) => header.textContent)
-	expect(headers.slice(0, 4)).toEqual(['Release', 'Tags', 'Release group', 'Size'])
+	expect(headers.slice(0, 5)).toEqual(['Release', 'Tags', 'Release group', 'Priority', 'Size'])
 	expect(headers.slice(-3)).toEqual(['Size difference', 'Tracker', 'Cross-seed'])
 	const trackerCell = panel.getByRole('link', { name: `View ${release.name} on Aither` }).closest('td')
 	const previewButton = panel.getByRole('button', { name: `Preview cross-seed for ${release.name}` })

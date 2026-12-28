@@ -19,7 +19,7 @@ function languageDisplay(code: string) {
 	}
 }
 
-function TrackLanguages({ codes, kind }: { codes: string[]; kind: 'audio' | 'subtitles' }) {
+export function TrackLanguages({ codes, kind }: { codes: string[]; kind: 'audio' | 'subtitles' }) {
 	if (codes.length === 0) {
 		return null
 	}

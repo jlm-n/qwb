@@ -1,6 +1,6 @@
 services:
   qwb:
-    image: ${QWB_IMAGE:-ghcr.io/jlm-n/qwb:1.3.5}
+    image: ${QWB_IMAGE:-ghcr.io/jlm-n/qwb:1.3.6}
     init: true
     restart: unless-stopped
     stop_grace_period: 30s

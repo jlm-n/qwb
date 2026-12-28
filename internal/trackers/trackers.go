@@ -65,16 +65,28 @@ type Request struct {
 }
 
 type Candidate struct {
-	ID             string  `json:"id,omitempty"`
-	Tracker        string  `json:"tracker"`
-	Name           string  `json:"name"`
-	Size           *int64  `json:"size"`
-	SizeDifference *int64  `json:"sizeDifference,omitempty"`
-	Seeders        *int64  `json:"seeders"`
-	Completed      *int64  `json:"completed"`
-	DetailsURL     *string `json:"detailsUrl"`
-	DownloadURL    string  `json:"-"`
-	InfoHash       string  `json:"-"`
+	ID                   string    `json:"id,omitempty"`
+	Tracker              string    `json:"tracker"`
+	Name                 string    `json:"name"`
+	ReleaseType          string    `json:"releaseType,omitempty"`
+	Resolution           string    `json:"resolution,omitempty"`
+	AudioTrackCount      *int      `json:"audioTrackCount,omitempty"`
+	SubtitleLanguages    *[]string `json:"subtitleLanguages,omitempty"`
+	MediaInfoAvailable   bool      `json:"mediaInfoAvailable,omitempty"`
+	AlreadyInQbittorrent bool      `json:"alreadyInQbittorrent,omitempty"`
+	Size                 *int64    `json:"size"`
+	SizeDifference       *int64    `json:"sizeDifference,omitempty"`
+	Seeders              *int64    `json:"seeders"`
+	Completed            *int64    `json:"completed"`
+	DetailsURL           *string   `json:"detailsUrl"`
+	DownloadURL          string    `json:"-"`
+	InfoHash             string    `json:"-"`
+}
+
+type ReleaseMediaInfo struct {
+	Available         bool      `json:"available"`
+	AudioTrackCount   *int      `json:"audioTrackCount,omitempty"`
+	SubtitleLanguages *[]string `json:"subtitleLanguages,omitempty"`
 }
 
 type Continuation struct {

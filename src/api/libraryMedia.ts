@@ -1,26 +1,40 @@
-import { qwbFetch } from './qwbFetch.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { qwbFetch } from './qwbFetch.ts'
 
 const ACTIVE_POLL_MS = 2_000
 const IDLE_POLL_MS = 15_000
 type MediaMethod = 'GET' | 'POST' | 'PUT' | 'DELETE'
 
-export async function requestLibraryMedia<Result>(path: string, signal: AbortSignal, method: MediaMethod = 'GET', body?: object) {
+export function fetchLibraryMedia(path: string, signal: AbortSignal, method: MediaMethod = 'GET', body?: object, accept?: string) {
 	const url = new URL(`api/library/v1/media/${path}`, document.baseURI)
 	const binary = body instanceof Blob
-	const response = await qwbFetch(url, {
+	const headers: Record<string, string> = {}
+	if (body) {
+		headers['Content-Type'] = binary ? 'application/x-bittorrent' : 'application/json'
+	}
+	if (accept) {
+		headers.Accept = accept
+	}
+	return qwbFetch(url, {
 		method,
 		signal,
 		credentials: 'same-origin',
 		cache: 'no-store',
-		headers: body ? { 'Content-Type': binary ? 'application/x-bittorrent' : 'application/json' } : undefined,
+		headers: body || accept ? headers : undefined,
 		body: binary ? body : body ? JSON.stringify(body) : undefined,
 	})
+}
+
+export async function readLibraryMediaResponse<Result>(response: Response) {
 	const json = response.headers.get('content-type')?.includes('application/json') ? await response.json() : null
 	if (!(response.ok && json)) {
 		throw new Error(typeof json?.error === 'string' ? json.error : 'The media library service is unavailable.')
 	}
 	return json as Result
+}
+
+export async function requestLibraryMedia<Result>(path: string, signal: AbortSignal, method: MediaMethod = 'GET', body?: object) {
+	return readLibraryMediaResponse<Result>(await fetchLibraryMedia(path, signal, method, body))
 }
 
 function isRefreshing(value: unknown): boolean {

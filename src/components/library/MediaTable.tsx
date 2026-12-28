@@ -41,6 +41,14 @@ export interface MediaColumn<Row> {
 	compact?: { span?: 'half' | 'three-quarters' | 'full'; showLabel?: boolean }
 }
 
+interface MediaRowGroup {
+	key: string
+	label: string
+	order: number
+}
+
+type MediaRowGroupCount = MediaRowGroup & { count: number }
+
 const compactTableSlots = {
 	table: 'max-lg:block max-lg:w-full',
 	thead: 'max-lg:hidden',
@@ -186,6 +194,70 @@ function sortMediaRows<Row>(rows: Row[], columns: MediaColumn<Row>[], sort: Sort
 	return rows
 }
 
+function groupMediaRows<Row>(rows: Row[], rowKey: (row: Row) => Key, groupBy?: (row: Row) => MediaRowGroup) {
+	if (!groupBy) {
+		return { rows, groupsByRow: undefined }
+	}
+	const groups = new Map<string, { heading: MediaRowGroupCount; rows: Row[] }>()
+	const groupsByRow = new Map<Key, MediaRowGroupCount>()
+	for (const row of rows) {
+		const heading = groupBy(row)
+		let group = groups.get(heading.key)
+		if (!group) {
+			group = { heading: { ...heading, count: 0 }, rows: [] }
+			groups.set(heading.key, group)
+		}
+		group.heading.count++
+		group.rows.push(row)
+		groupsByRow.set(rowKey(row), group.heading)
+	}
+	const ordered = [...groups.values()].sort(
+		(a, b) => a.heading.order - b.heading.order || collator.compare(a.heading.label, b.heading.label)
+	)
+	return { rows: ordered.flatMap((group) => group.rows), groupsByRow }
+}
+
+function resultCount(count: number) {
+	return `${count.toLocaleString()} ${count === 1 ? 'result' : 'results'}`
+}
+
+type MediaTableSummary = ReactNode | ((count: number) => ReactNode)
+
+function renderTableSummary(summary: MediaTableSummary, count: number | undefined) {
+	if (typeof summary === 'function') {
+		return summary(count ?? 0)
+	}
+	return summary ?? (count === undefined ? undefined : resultCount(count))
+}
+
+function renderGroupRow(group: MediaRowGroupCount, columnCount: number, compactCards: boolean | undefined) {
+	return (
+		<TableRow
+			key={`group:${group.key}`}
+			data-list-table-group={group.key}
+			className={compactCards ? 'max-lg:!border-0 max-lg:!p-0' : undefined}
+		>
+			<TableCell colSpan={columnCount} className="p-0 before:!hidden max-lg:col-span-full">
+				<div className="flex items-baseline gap-2 rounded-small bg-default-100 px-3 py-1.5 text-small">
+					<h3 className="font-semibold">{group.label}</h3>
+					<span className="text-tiny tabular-nums text-default-600">{resultCount(group.count)}</span>
+				</div>
+			</TableCell>
+		</TableRow>
+	)
+}
+
+function mediaRowsOnPage<Row>(items: Row[], rowKey: (row: Row) => Key, groupsByRow?: ReadonlyMap<Key, MediaRowGroupCount>) {
+	let previous: MediaRowGroupCount | undefined
+	return items.map((row) => {
+		const key = rowKey(row)
+		const group = groupsByRow?.get(key)
+		const heading = group === previous ? undefined : group
+		previous = group
+		return { row, heading, key: groupsByRow ? `row:${key}` : key, detailsKey: groupsByRow ? `details:${key}` : `${key}:details` }
+	})
+}
+
 function tableEmptyState({ error, matches }: ReturnType<typeof compileMediaSearch>, rowCount: number, emptyContent: ReactNode) {
 	if (error) {
 		return null
@@ -325,6 +397,7 @@ type MediaTableProps<Row> = {
 	columns: MediaColumn<Row>[]
 	rows: Row[]
 	rowKey: (row: Row) => Key
+	groupBy?: (row: Row) => MediaRowGroup
 	measureRow?: (row: Row) => boolean
 	renderRowDetails?: (row: Row) => ReactNode
 	fillViewport?: boolean
@@ -332,12 +405,14 @@ type MediaTableProps<Row> = {
 	fillColumn?: string
 	compactCards?: boolean
 	searchLabel?: string
+	searchClassName?: string
 	searchFields?: (row: Row) => string[]
 	renderCard?: (row: Row) => ReactNode
 	loading?: boolean
 	emptyContent: ReactNode
 	controls?: ReactNode | ((filterRowsBySearch: (rows: Row[]) => Row[]) => ReactNode)
-	summary?: ReactNode
+	paginationActions?: ReactNode
+	summary?: MediaTableSummary
 	onRowContextMenu?: (row: Row, event: MouseEvent<HTMLElement>) => void
 } & (
 	| {
@@ -391,6 +466,7 @@ function NativeMediaTable<Row>({
 	items,
 	columns,
 	rowKey,
+	groupsByRow,
 	measureRow,
 	renderRowDetails,
 	fillColumn,
@@ -416,6 +492,7 @@ function NativeMediaTable<Row>({
 	| 'onRowContextMenu'
 > & {
 	items: Row[]
+	groupsByRow?: ReadonlyMap<Key, MediaRowGroupCount>
 	tableRef: RefObject<HTMLTableElement>
 	classNames: TableProps['classNames']
 	sortDescriptor: SortDescriptor | undefined
@@ -449,9 +526,8 @@ function NativeMediaTable<Row>({
 				loadingContent={<Spinner aria-label={`Loading ${label.toLocaleLowerCase()}`} size="sm" />}
 				emptyContent={emptyContent}
 			>
-				{items.flatMap((row) => {
+				{mediaRowsOnPage(items, rowKey, groupsByRow).flatMap(({ row, key, heading, detailsKey }) => {
 					const details = renderRowDetails?.(row)
-					const key = rowKey(row)
 					const regularRow = (
 						<TableRow
 							key={key}
@@ -462,19 +538,20 @@ function NativeMediaTable<Row>({
 							{columns.map((column) => renderMediaCell(column, row, fillColumn, Boolean(compactCards)))}
 						</TableRow>
 					)
-					return details
+					const itemRows = details
 						? [
 								regularRow,
-								<TableRow
-									key={`${key}:details`}
-									className={compactCards ? 'max-lg:-mt-2 max-lg:rounded-t-none' : undefined}
-								>
+								<TableRow key={detailsKey} className={compactCards ? 'max-lg:-mt-2 max-lg:rounded-t-none' : undefined}>
 									<TableCell colSpan={columns.length} className="p-0 max-lg:col-span-full">
 										{details}
 									</TableCell>
 								</TableRow>,
 							]
-						: regularRow
+						: [regularRow]
+					if (heading) {
+						itemRows.unshift(renderGroupRow(heading, columns.length, compactCards))
+					}
+					return itemRows
 				})}
 			</TableBody>
 		</Table>
@@ -486,12 +563,14 @@ export function MediaTable<Row>({
 	columns,
 	rows,
 	rowKey,
+	groupBy,
 	measureRow,
 	renderRowDetails,
 	fillViewport = false,
 	fillColumn,
 	compactCards = false,
 	searchLabel,
+	searchClassName,
 	searchFields,
 	renderCard,
 	tableId,
@@ -503,6 +582,7 @@ export function MediaTable<Row>({
 	loading,
 	emptyContent,
 	controls,
+	paginationActions,
 	summary,
 	onRowContextMenu,
 }: MediaTableProps<Row>) {
@@ -521,8 +601,12 @@ export function MediaTable<Row>({
 		() => (remote ? rows : sortMediaRows(filterRowsBySearch(rows), columns, sort)),
 		[rows, filterRowsBySearch, columns, sort, remote]
 	)
+	const { rows: orderedRows, groupsByRow } = useMemo(
+		() => groupMediaRows(filtered, rowKey, remote || renderCard ? undefined : groupBy),
+		[filtered, rowKey, remote, renderCard, groupBy]
+	)
 	const { items, pagination, cardRef, scrollRef, viewportHeight, resetPage } = useMediaTablePaging(
-		filtered,
+		orderedRows,
 		tableId,
 		paginate,
 		remote,
@@ -531,7 +615,7 @@ export function MediaTable<Row>({
 		allowAllRows
 	)
 	const layout = tableLayout(fillViewport, paginate, viewportHeight)
-	const virtualized = !renderRowDetails && pagination.rowsPerPage === 'all' && items.length > virtualRowThreshold
+	const virtualized = !(groupsByRow ?? renderRowDetails) && pagination.rowsPerPage === 'all' && items.length > virtualRowThreshold
 	const tableClasses = compactCards ? compactTableClasses(layout.slots) : layout.slots
 	const { virtualScrollRef, resetScroll } = useTableScroll(scrollRef, pageResetKey)
 	const sortDescriptor = remote?.sort ?? sort
@@ -549,6 +633,7 @@ export function MediaTable<Row>({
 		<SearchInput
 			label={searchLabel}
 			placeholder={searchLabel.replace(searchLabelPrefix, 'Filter')}
+			className={searchClassName}
 			value={search}
 			error={error}
 			compact={compactCards}
@@ -605,6 +690,7 @@ export function MediaTable<Row>({
 					items={items}
 					columns={columns}
 					rowKey={rowKey}
+					groupsByRow={groupsByRow}
 					measureRow={measureRow}
 					renderRowDetails={renderRowDetails}
 					fillColumn={fillColumn}
@@ -618,6 +704,7 @@ export function MediaTable<Row>({
 					onSortChange={changeSort}
 				/>
 			)}
+			{paginationActions}
 			{paginate && (
 				<TablePagination
 					ariaLabel={`${label} pages`}
@@ -634,7 +721,7 @@ export function MediaTable<Row>({
 						resetScroll()
 						pagination.onRowsPerPageChange(selection)
 					}}
-					summary={summary ?? (!remote && `${filtered.length.toLocaleString()} ${filtered.length === 1 ? 'result' : 'results'}`)}
+					summary={renderTableSummary(summary, remote ? undefined : orderedRows.length)}
 				/>
 			)}
 		</div>

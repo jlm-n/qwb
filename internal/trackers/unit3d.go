@@ -14,19 +14,25 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 const (
-	requestTimeout  = 12 * time.Second
-	maxSearchBytes  = 4 << 20
-	maxTorrentBytes = 8 << 20
-	maxPages        = 20
+	requestTimeout           = 12 * time.Second
+	maxSearchBytes           = 4 << 20
+	maxTorrentBytes          = 8 << 20
+	maxPages                 = 20
+	maxReleaseLabelBytes     = 128
+	defaultSearchPageSize    = 10
+	providerSearchPageSize   = 100
+	providerFallbackPageSize = 25
 )
 
 var (
-	blockedEscape  = regexp.MustCompile(`(?i)%(?:25|2e|2f|5c)`)
-	cursorPattern  = regexp.MustCompile(`^[A-Za-z0-9_=-]+$`)
-	torrentDetails = regexp.MustCompile(`^torrents?/\d+/?$`)
+	blockedEscape        = regexp.MustCompile(`(?i)%(?:25|2e|2f|5c)`)
+	cursorPattern        = regexp.MustCompile(`^[A-Za-z0-9_=-]+$`)
+	torrentDetails       = regexp.MustCompile(`^torrents?/\d+/?$`)
+	errResponseSizeLimit = errors.New("The tracker response exceeded its size limit.")
 )
 
 type pagePosition struct {
@@ -85,7 +91,7 @@ func (query unit3DQuery) url(site *site, position pagePosition) *url.URL {
 	address := site.base.ResolveReference(&url.URL{Path: "api/torrents/filter"})
 	perPage := query.perPage
 	if perPage == 0 {
-		perPage = 10
+		perPage = defaultSearchPageSize
 	}
 	parameters := url.Values{
 		"perPage": {strconv.Itoa(perPage)}, "sortField": {"times_completed"}, "sortDirection": {"desc"},
@@ -162,7 +168,7 @@ func (service *Service) filter(ctx context.Context, site *site, query unit3DQuer
 	}
 	body, err := readResponse(response, maxSearchBytes)
 	if err != nil {
-		return unit3DResult{}, errors.New("The tracker result list exceeded its size limit or could not be read.")
+		return unit3DResult{}, err
 	}
 	var document struct {
 		Data  []json.RawMessage
@@ -236,11 +242,14 @@ func rateLimit(wait time.Duration) error {
 
 func readResponse(response *http.Response, limit int64) ([]byte, error) {
 	if response.ContentLength > limit {
-		return nil, errors.New("response exceeds the size limit")
+		return nil, errResponseSizeLimit
 	}
 	data, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
-	if err != nil || int64(len(data)) > limit {
-		return nil, errors.New("response exceeds the size limit or could not be read")
+	if int64(len(data)) > limit {
+		return nil, errResponseSizeLimit
+	}
+	if err != nil {
+		return nil, errors.New("The tracker response could not be read.")
 	}
 	return data, nil
 }
@@ -251,6 +260,15 @@ func readString(raw json.RawMessage) string {
 		return strings.TrimSpace(value)
 	}
 	return ""
+}
+
+func readReleaseLabel(raw json.RawMessage) string {
+	label := readString(raw)
+	if len(label) > maxReleaseLabelBytes || !strings.ContainsFunc(label, unicode.IsLetter) ||
+		strings.ContainsFunc(label, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) }) {
+		return ""
+	}
+	return label
 }
 
 func readInteger(raw json.RawMessage) *int64 {
@@ -294,24 +312,34 @@ func candidate(site *site, item item) (Candidate, bool) {
 	if name == "" || download == nil {
 		return Candidate{}, false
 	}
+	streams := readUnit3DStreams(attributes)
 	return Candidate{
 		Tracker: site.name, Name: name, DetailsURL: itemURL(site, item), DownloadURL: download.String(),
+		ReleaseType: readReleaseLabel(attributes["type"]), Resolution: readReleaseLabel(attributes["resolution"]),
+		AudioTrackCount: streams.audio, SubtitleLanguages: streams.subtitles,
 		Size: readInteger(attributes["size"]), Seeders: readInteger(attributes["seeders"]),
-		Completed: readInteger(attributes["times_completed"]), InfoHash: itemHash(attributes),
+		Completed: readInteger(attributes["times_completed"]), InfoHash: itemHash(item),
 	}, true
 }
 
-func itemHash(attributes map[string]json.RawMessage) string {
-	for _, key := range []string{"info_hash", "infoHash"} {
-		if hash := canonicalHash(readString(attributes[key])); hash != "" {
+func itemHash(row item) string {
+	attributes := row.Attributes
+	for _, value := range []json.RawMessage{attributes["info_hash"], attributes["infoHash"], row.InfoHash, row.CamelInfoHash} {
+		if hash := canonicalHash(readString(value)); hash != "" {
 			return hash
 		}
 	}
 	magnet, err := url.Parse(readString(attributes["magnet_link"]))
 	if err == nil && strings.EqualFold(magnet.Scheme, "magnet") {
 		for _, urn := range magnet.Query()["xt"] {
-			if strings.HasPrefix(strings.ToLower(urn), "urn:btih:") {
+			lower := strings.ToLower(urn)
+			switch {
+			case strings.HasPrefix(lower, "urn:btih:"):
 				if hash := canonicalHash(urn[len("urn:btih:"):]); hash != "" {
+					return hash
+				}
+			case strings.HasPrefix(lower, "urn:btmh:1220") && len(lower) == len("urn:btmh:1220")+64:
+				if hash := canonicalHash(lower[len("urn:btmh:1220"):]); hash != "" {
 					return hash
 				}
 			}

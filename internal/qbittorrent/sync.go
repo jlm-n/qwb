@@ -21,8 +21,9 @@ type Syncer struct {
 	pollGate chan struct{}
 	nextRID  int64 // Protected by pollGate.
 
-	stateMu sync.RWMutex
-	state   Snapshot
+	stateMu        sync.RWMutex
+	state          Snapshot
+	stateAvailable bool
 }
 
 func NewSyncer(client *Client) *Syncer {
@@ -49,6 +50,9 @@ func (syncer *Syncer) poll(ctx context.Context) (PollResult, MainData, error) {
 	data, err := syncer.client.MainData(ctx, syncer.nextRID)
 	if err != nil {
 		syncer.nextRID = 0
+		syncer.stateMu.Lock()
+		syncer.stateAvailable = false
+		syncer.stateMu.Unlock()
 		return PollResult{}, MainData{}, err
 	}
 	syncer.nextRID = data.RID
@@ -56,6 +60,7 @@ func (syncer *Syncer) poll(ctx context.Context) (PollResult, MainData, error) {
 	syncer.stateMu.Lock()
 	defer syncer.stateMu.Unlock()
 	applyMainData(&syncer.state, data)
+	syncer.stateAvailable = syncer.state.RID != 0
 	return PollResult{
 		RID:          syncer.state.RID,
 		FullUpdate:   data.FullUpdate,

@@ -19,16 +19,32 @@ AnimeZ requires an account with download permission and Member rank or higher. S
 
 - In **Movies**, **TV Shows**, or **Watchlist**, choose **Find torrents** for the media you want. In **TV Shows**, searching from the show targets complete series packs. Use the season or episode action to narrow the search. [Manage the Library](./library.md)
 - In **Files**, select **Search for torrent** from the file or folder actions. QWB searches by its indexed name. For a file, the search field starts with its filename, which you can edit.
-- In **Torrents**, open the context menu for a torrent and choose **Find alternatives**. QWB fills in the title, year, and any season or episode numbers it detects. It omits technical tags and the release group when it recognizes them. Edit the query if needed, then select **Search**. The **Size difference** column compares each result with the source torrent. [Manage torrents](./torrents.md)
+- In **Torrents**, open the context menu for a torrent and choose **Find alternatives**. QWB fills in the title, year, and any season or episode numbers it detects. It omits technical tags and the release group when it recognizes them. Edit the query if needed, then select **Search**. The source summary shows the original torrent's size and the release tags inferred from its name. The **Size difference** column compares each result with that torrent. [Manage torrents](./torrents.md)
 
 Search panels opened from the Library run their first query when they open. **Find alternatives** waits for you to select **Search**.
+
+Results appear as each tracker responds. The source status shows which trackers are still searching, returned results, or encountered an error. Use **Retry** on a failed source to search that tracker again and keep the other results in the table.
 
 ## Refine criteria and filter results
 
 1. In **Trackers**, select the sources to query. Enter a text query and select **Search**.
 2. Open **Advanced search** to review or edit the TMDB, IMDb, or TVDB IDs and the season and episode numbers. **Use detected criteria** restores the detected values. **Use title only** searches by title. Clear the release name to search using only the supplied IDs and numbers. The panel shows which criteria each tracker used and which trackers were skipped because they could not apply a custom criterion.
 3. Click a result tag or use the filter menus to select resolutions, groups, release types, codecs, and video formats. Values in the same menu generally match with **OR**. Selecting both DV and HDR requires both formats. When a tag filter is active, QWB loads the remaining available tracker pages.
-4. Use **Filter releases** to narrow the displayed results. A pattern starting with `/`, such as `/2160p|1080p`, filters the loaded results using a regular expression. Matching ignores case by default. This also works in the query field, where the pattern remains local to QWB. Use **More from** to load the next page from a tracker when available.
+4. Use **Filter releases** to narrow the displayed results. A pattern starting with `/`, such as `/2160p|1080p`, filters the loaded results using a regular expression. Matching ignores case by default. This also works in the query field, where the pattern remains local to QWB.
+
+A provider ID search requests up to 100 releases per UNIT3D page. QWB retries an oversized first response with smaller pages. It displays the first results and loads one more available page in the background from each tracker that used an ID and returned fewer than 100 usable results. The table page selector navigates the results already loaded. Use **More from** next to it to fetch further results from an individual tracker. The loaded count combines the results QWB has received and kept across trackers, before table filters.
+
+**Find torrents** and **Find alternatives** group releases by type, including Full Disc, Remux, Encode, WEB-DL, WEBRip and HDTV. Column sorting applies within each group. Turn off **Group by type** to sort across all releases. On smaller screens, open **Filters** to see the tag filters and cross-seed options.
+
+Sort by **Priority** to compare releases on a 100-point scale. Select a score to see its breakdown. QWB assigns up to 36 points for the TRaSH release-group tier, 20 for the source, 20 for video codec and HDR formats, 12 for potential cross-seeds, and 12 for French and English subtitles. The TRaSH data comes from the numbered Radarr and Sonarr WEB, Blu-ray and Remux groups, including the French variants. QWB uses the Radarr tiers for movies and the Sonarr tiers for episodes, seasons and shows. When the media kind is unknown, it uses tiers the two profiles agree on. [TRaSH Guides snapshot source](https://github.com/TRaSH-Guides/Guides/tree/51ee0123f6375f2fcf4d2eaf87441bcce6cf08ae/docs/json)
+
+Each other loaded tracker with a size and resolution match contributes 4 cross-seed points, up to three trackers. A reported French or English subtitle track contributes 6 points per language. The score updates when you load more results or fetch subtitle data with **MediaInfo**.
+
+The **Add stopped** button displays **Already in qBittorrent** when the result's torrent hash exactly matches a torrent in qBittorrent. Select **Hide already in qBittorrent** to keep those results out of the table.
+
+QWB uses type and resolution labels from UNIT3D when available and checks the release name for missing information, including Blu-ray and DVD source labels. When the result includes a readable MediaInfo or BDInfo report, the release row shows the reported audio track count and subtitle languages. In a season pack or a multi-disc release, the report may describe only part of the torrent. [UNIT3D torrent API](https://hdinnovations.github.io/UNIT3D/torrent_api.html)
+
+For a C411 result with a **MediaInfo** button, select it to load the report for that release. QWB makes one detail request and displays the same audio and subtitle summary when the report is available. You can reopen the summary while the search drawer is open. [C411 MediaInfo client](https://git.c411.org/c411/c411-app/src/branch/main/lib/services/c411_api/torrent_detail_reader.dart#L68)
 
 QWB can combine an ID search with a title search to find releases with incomplete tracker metadata. **Cross-seed opportunities** identifies releases across different trackers that have the same recognized resolution and exact size. Use the MCP workflow to verify a candidate against a completed source torrent. [Verify a cross-seed](#verify-a-cross-seed)
 

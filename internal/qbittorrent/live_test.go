@@ -99,3 +99,46 @@ func TestLiveTorrentReadsCurrentFieldsAndObservesRemoval(t *testing.T) {
 		t.Fatalf("removed torrent lookup = %v, %v, %v (%v)", fields, found, err, rids)
 	}
 }
+
+func TestLiveCachedTorrentHashesNeverPollsAndDropsUnavailableState(t *testing.T) {
+	hash := strings.Repeat("a", 40)
+	v2Hash := strings.Repeat("b", 64)
+	zero := strings.Repeat("0", 40)
+	var polls int
+	client := Client{baseURL: "http://qwb-fixture", httpClient: &http.Client{Transport: liveTransport(func(r *http.Request) (*http.Response, error) {
+		polls++
+		if polls > 1 {
+			return &http.Response{StatusCode: http.StatusBadGateway, Body: io.NopCloser(strings.NewReader("unavailable"))}, nil
+		}
+		payload := `{"rid":1,"full_update":true,"torrents":{"` + strings.ToUpper(hash) + `":{"infohash_v2":"` + v2Hash +
+			`"},"invalid-key":{"infohash_v1":"` + zero + `"}}}`
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(payload))}, nil
+	})}}
+	ctx := context.Background()
+	live := client.Live(ctx, LiveOptions{Interval: time.Hour})
+	defer live.Close()
+	if hashes := live.CachedTorrentHashes(); hashes != nil || polls != 0 {
+		t.Fatalf("unseeded cache performed a poll or returned hashes: %v (%d polls)", hashes, polls)
+	}
+	if _, err := live.Snapshot(ctx); err != nil {
+		t.Fatal(err)
+	}
+	hashes := live.CachedTorrentHashes()
+	if _, present := hashes[hash]; !present || len(hashes) != 2 || polls != 1 {
+		t.Fatalf("cache should read validated normalized identifiers without polling: %v (%d polls)", hashes, polls)
+	}
+	if _, present := hashes[v2Hash]; !present {
+		t.Fatalf("cache lost the torrent v2 info hash: %v", hashes)
+	}
+	delete(hashes, hash)
+	if _, present := live.CachedTorrentHashes()[hash]; !present {
+		t.Fatal("editing a hash set changed the shared cache")
+	}
+	live.browser.lastPollAt = time.Time{}
+	if _, err := live.Snapshot(ctx); err == nil {
+		t.Fatal("expected the next upstream poll to fail")
+	}
+	if hashes := live.CachedTorrentHashes(); hashes != nil || polls != 2 {
+		t.Fatalf("cache exposed stale identifiers after an upstream failure: %v (%d polls)", hashes, polls)
+	}
+}

@@ -249,15 +249,7 @@ func unit3DTrackEvidence(row item) movieEvidence {
 			hasHash = true
 		}
 	}
-	for _, raw := range []json.RawMessage{attributes["info_hash"], attributes["infoHash"], row.InfoHash, row.CamelInfoHash} {
-		if hash := canonicalHash(readString(raw)); hash != "" {
-			evidence.hash = hash
-			break
-		}
-	}
-	if evidence.hash == "" {
-		evidence.hash = itemHash(attributes)
-	}
+	evidence.hash = itemHash(row)
 	name := readString(attributes["name"])
 	if normalized, size := normalizedReleaseName(name), positive(attributes["size"]); normalized != "" && size > 0 {
 		evidence.fingerprint = &movieFingerprint{name: normalized, size: size, files: positive(attributes["num_file"]), release: positive(row.ID), hasHash: hasHash, identity: movieReleaseIdentity(name)}

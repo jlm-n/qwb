@@ -33,6 +33,24 @@ func writeTrackerPage(w http.ResponseWriter, next any, rows ...map[string]any) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"data": rows, "links": map[string]any{"next": next}})
 }
 
+func TestUnit3DReleaseLabelsAreOptionalSafeDisplayStrings(t *testing.T) {
+	for _, test := range []struct{ raw, want string }{
+		{`"  Full Disc  "`, "Full Disc"},
+		{`"1080p"`, "1080p"},
+		{`null`, ""},
+		{`5`, ""},
+		{`"5"`, ""},
+		{`{"name":"Remux"}`, ""},
+		{`"Blu-ray\nEncode"`, ""},
+		{`"WEB-DL\u202e"`, ""},
+		{`"` + strings.Repeat("a", maxReleaseLabelBytes+1) + `"`, ""},
+	} {
+		if got := readReleaseLabel(json.RawMessage(test.raw)); got != test.want {
+			t.Errorf("release label from %s = %q, want %q", test.raw, got, test.want)
+		}
+	}
+}
+
 func TestUnit3DUsesPersistedTrackerIDsAndRebuildsPagination(t *testing.T) {
 	const taggedHash = "1111111111111111111111111111111111111111"
 	const unlinkedHash = "2222222222222222222222222222222222222222"
@@ -47,7 +65,7 @@ func TestUnit3DUsesPersistedTrackerIDsAndRebuildsPagination(t *testing.T) {
 		case "/one/api/torrents/filter":
 			aRequests.Add(1)
 			if query.Get("tmdbId") != "" {
-				if query.Get("tmdbId") != "17" || query.Get("categories[]") != "5" || query.Get("tvdbId") != "" {
+				if query.Get("tmdbId") != "17" || query.Get("categories[]") != "5" || query.Get("tvdbId") != "" || query.Get("perPage") != "100" {
 					t.Errorf("incorrect tracker identity parameters: %v", query)
 				}
 				if query.Get("seasonNumber") != "" {
@@ -64,7 +82,7 @@ func TestUnit3DUsesPersistedTrackerIDsAndRebuildsPagination(t *testing.T) {
 					writeTrackerPage(w, nil, releaseRow(8, "Example S01E02 WEB-DL-Final", "download/8", "", map[string]any{"tmdb_id": 17, "tvdb_id": 34}))
 					return
 				}
-				writeTrackerPage(w, "/one/api/torrents/filter?cursor=fixture_page-2&api_token=private&tmdbId=999",
+				writeTrackerPage(w, "/one/api/torrents/filter?cursor=fixture_page-2&api_token=private&tmdbId=999&perPage=25",
 					releaseRow(1, "Example S01E02 WEB-DL", "download/1", taggedHash,
 						map[string]any{"tmdb_id": "17", "tvdb_id": 34, "size": "123", "times_completed": 3,
 							"details_link": "torrents/1?passkey=fixture-private"}),
@@ -74,14 +92,14 @@ func TestUnit3DUsesPersistedTrackerIDsAndRebuildsPagination(t *testing.T) {
 						map[string]any{"tmdb_id": 17, "tvdb_id": 34}))
 				return
 			}
-			if name != "example s01e02" {
-				t.Errorf("supplemental title query = %q", name)
+			if name != "example s01e02" || query.Get("perPage") != "10" {
+				t.Errorf("incorrect supplemental title query: %v", query)
 			}
 			if query.Get("page") == "2" {
 				writeTrackerPage(w, nil, releaseRow(9, "Example S01E02 WEB-DL-Text", "download/9", "", nil))
 				return
 			}
-			writeTrackerPage(w, "/one/api/torrents/filter?page=2&name=ignored",
+			writeTrackerPage(w, "/one/api/torrents/filter?page=2&name=ignored&perPage=100",
 				releaseRow(4, "Example S01E02 WEB-DL", "download/4", taggedHash, nil),
 				releaseRow(5, "Example S01.E02 BluRay", "download/5", unlinkedHash, map[string]any{"tvdb_id": 0}),
 				releaseRow(6, "Example Other Show S01E02", "download/6", "", nil))
@@ -150,7 +168,7 @@ func TestUnit3DValidatesMoviesAndAdvancedIDs(t *testing.T) {
 		values := r.URL.Query()
 		switch {
 		case values.Get("imdbId") == "42":
-			if values.Get("name") != "" || values.Get("tmdbId") != "23" {
+			if values.Get("name") != "" || values.Get("tmdbId") != "23" || values.Get("perPage") != "100" {
 				t.Errorf("unexpected advanced query: %v", values)
 			}
 			writeTrackerPage(w, nil,
@@ -177,6 +195,51 @@ func TestUnit3DValidatesMoviesAndAdvancedIDs(t *testing.T) {
 	result, err = service.Search(context.Background(), Request{Target: target, Advanced: &Criteria{IMDBID: "42", TMDBID: 23}})
 	if err != nil || len(result.Releases) != 1 || result.Releases[0].Name != "Example 2025" || result.Criteria.IMDBID != "tt0000042" {
 		t.Fatalf("unexpected advanced tracker result: %+v, %v", result, err)
+	}
+}
+
+func TestUnit3DIDsRetryAnOversizedFirstPageWithSmallerContinuations(t *testing.T) {
+	for _, sizes := range [][]string{{"100", "25"}, {"100", "25", "10"}} {
+		last := sizes[len(sizes)-1]
+		t.Run("retry with "+last, func(t *testing.T) {
+			var calls atomic.Int32
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				query := r.URL.Query()
+				call := int(calls.Add(1))
+				if call <= len(sizes) {
+					if query.Get("perPage") != sizes[call-1] || query.Has("page") {
+						t.Errorf("unexpected page size for first-page attempt %d: %v", call, query)
+					}
+					if call < len(sizes) {
+						w.Header().Set("Content-Length", fmt.Sprint(maxSearchBytes+1))
+						w.WriteHeader(http.StatusOK)
+						return
+					}
+					writeTrackerPage(w, "/api/torrents/filter?page=2&perPage=100",
+						releaseRow(1, "Example first release", "download/1", "", map[string]any{"tmdb_id": 23}))
+					return
+				}
+				if call != len(sizes)+1 || query.Get("perPage") != last || query.Get("page") != "2" {
+					t.Errorf("expected the continuation to retain the smaller page size: %v", query)
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				writeTrackerPage(w, nil, releaseRow(2, "Example second release", "download/2", "", map[string]any{"tmdb_id": 23}))
+			}))
+			defer upstream.Close()
+			service, err := New(Options{Unit3D: []Unit3DConfig{{Name: "Movies", URL: upstream.URL, Token: "fixture-token"}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := service.Search(context.Background(), Request{Target: Target{Kind: "movie", Title: "Example", TMDBID: 23}})
+			if err != nil || len(result.Errors) != 0 || len(result.Releases) != 1 || len(result.Pages) != 1 || int(calls.Load()) != len(sizes) {
+				t.Fatalf("expected the retried first page and its continuation: %+v, %v (%d calls)", result, err, calls.Load())
+			}
+			next, err := result.Pages[0].Next(context.Background())
+			if err != nil || len(next.Releases) != 1 || next.Next != nil || int(calls.Load()) != len(sizes)+1 {
+				t.Fatalf("expected the continuation with the same page size: %+v, %v (%d calls)", next, err, calls.Load())
+			}
+		})
 	}
 }
 

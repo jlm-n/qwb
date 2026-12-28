@@ -3,7 +3,9 @@ import type { TrackerRelease } from '../types/library-acquisition.ts'
 import {
 	crossSeedOpportunityIds,
 	trackerReleaseCodecs,
+	trackerReleaseExactResolution,
 	trackerReleaseGroup,
+	trackerReleaseMedium,
 	trackerReleaseResolution,
 	trackerReleaseType,
 	trackerReleaseVideoFormats,
@@ -37,6 +39,7 @@ describe('tracker release tags', () => {
 		['Film (1080p WEB-DL - HONE)', 'HONE'],
 		['Film (1080p WEB-DL - HONE ).mkv', 'HONE'],
 		['Film (1080p WEB-DL - [HONE]).torrent', 'HONE'],
+		['Film.1080p.BluRay.x264-D-Z0N3.torrent', 'D-Z0N3'],
 		['Film.1080p.WEB-DL', undefined],
 		['Film (1080p WEB-DL).mkv', undefined],
 		['Film.1080p.WEB- [DL].torrent', undefined],
@@ -50,6 +53,8 @@ describe('tracker release tags', () => {
 		['Film.1080p-DTS-HD-MA', undefined],
 		['Film.1080p-h-264', undefined],
 		['Film.1080p-x265', undefined],
+		['Film.1080p-DVD9', undefined],
+		['Film.1080p-HDTv', undefined],
 		['Film.1080p-[AvC].mkv', undefined],
 		['Film (2160p WEB-DL - HEVC)', undefined],
 		['Film.2160p-H264_HEVC', undefined],
@@ -127,16 +132,41 @@ describe('tracker release tags', () => {
 		['Movie.2160p.BluRay-x_265.torrent', 'encode'],
 		['Movie.1080p.AVC.HEVC.H.264.H265-Group', undefined],
 		['Movie.1080p.AV1-Group', undefined],
-		['Movie.1080p.Complete.BluRay.x264-Group', undefined],
-		['Movie.2160p.Full.UHD.Blu-Ray.x265-Group', undefined],
-		['Movie.1080p.BluRay.x264-BDMV', undefined],
-		['Movie.1080p.BluRay.x264-BD50', undefined],
-		['Movie.1080p.x264-Group.iso', undefined],
+		['Movie.1080p.Complete.BluRay.x264-Group', 'full-disc'],
+		['Movie.2160p.Full.UHD.Blu-Ray.x265-Group', 'full-disc'],
+		['Movie.1080p.BluRay.x264-BDMV', 'full-disc'],
+		['Movie.1080p.BluRay.x264-BD50', 'full-disc'],
+		['Movie.1080p.x264-Group.iso', 'full-disc'],
+		['Movie.1080p.x264-Group.ISO.torrent', 'full-disc'],
+		['Movie.NTSC.4xDVD9.DD.5.1-Group', 'full-disc'],
+		['Movie.PAL.VIDEO_TS-Group', 'full-disc'],
+		['Movie.480p.DVDRip-Group', 'encode'],
+		['Movie.1080i.HDTV.x264-Group', 'hdtv'],
 		['Show.S01.Complete.1080p.BluRay.x264-Group', 'encode'],
 		['Movie.1080p.SomeWebripness.éRemux.Decoderx264-Group', undefined],
 		['Movie.1080p.HEVC-Team_web_dl', undefined],
 	])('tags the primary release type in %s', (name, expected) => {
 		expect(trackerReleaseType(name)).toBe(expected)
+	})
+
+	it('uses UNIT3D display metadata even when the name suggests a different classification', () => {
+		const result = { ...release('disc', 'Blutopia', 'Movie.2160p.WEB-DL-Group', 50), releaseType: 'Full Disc', resolution: '1080p' }
+		expect(trackerReleaseType(result)).toBe('full-disc')
+		expect(trackerReleaseResolution(result)).toBe('1080p')
+		expect(trackerReleaseType({ ...result, releaseType: 'Custom tracker type' })).toBe('web-dl')
+		expect(trackerReleaseResolution({ ...result, resolution: 'Unspecified' })).toBe('2160p')
+		expect(trackerReleaseExactResolution({ ...result, resolution: '1080i' })).toBe('1080i')
+	})
+
+	it('distinguishes the medium from the release type', () => {
+		expect(trackerReleaseMedium({ name: 'Movie.1080p.Blu-Ray.x264-Group', releaseType: 'Encode' })).toBe('Blu-ray')
+		expect(trackerReleaseMedium('Movie.1080p-BluRay')).toBe('Blu-ray')
+		expect(trackerReleaseMedium({ name: 'Movie', releaseType: 'DVD Disc' })).toBe('DVD')
+		expect(trackerReleaseMedium({ name: 'Movie', releaseType: 'Web-DL' })).toBe('Web')
+		expect(trackerReleaseMedium('Movie.1080i.HDTV-Group')).toBe('HDTV')
+		expect(trackerReleaseMedium({ name: 'Movie.1080i.HDTV-Group', releaseType: 'Encode' })).toBe('HDTV')
+		expect(trackerReleaseMedium('Movie.1080p.BluRay.DVD-Group')).toBeUndefined()
+		expect(trackerReleaseMedium('Movie.2160p.UHD-Group')).toBeUndefined()
 	})
 })
 
@@ -180,5 +210,16 @@ describe('cross-seed opportunities', () => {
 		]
 		expect(crossSeedOpportunityIds(releases, 'Film [720P]-GROUP')).toEqual(new Set(['match']))
 		expect(crossSeedOpportunityIds(releases, 'Film.HD-GROUP')).toEqual(new Set())
+	})
+
+	it('compares exact resolutions declared by trackers in addition to those inferred from a name', () => {
+		const releases = [
+			{ ...release('reported', 'Aither', 'Film.2160p-Group', 50), resolution: '1080i', sizeDifference: 0 },
+			release('inferred', 'Blutopia', 'Film.1080i-Group', 50),
+			release('different', 'Blutopia', 'Film.1080p-Group', 50),
+			release('different-size', 'Blutopia', 'Film.1080i-Group', 51),
+		]
+		expect(crossSeedOpportunityIds(releases)).toEqual(new Set(['reported', 'inferred']))
+		expect(crossSeedOpportunityIds(releases, 'Film.1080i-Group')).toEqual(new Set(['reported']))
 	})
 })

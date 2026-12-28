@@ -58,10 +58,23 @@ export type TrackerSearchTarget =
 			absoluteEpisodes?: number[]
 	  }
 
-export interface TrackerRelease {
+export interface TrackerReleaseTracks {
+	audioTrackCount?: number
+	subtitleLanguages?: string[]
+}
+
+export interface TrackerReleaseMediaInfo extends TrackerReleaseTracks {
+	available: boolean
+}
+
+export interface TrackerRelease extends TrackerReleaseTracks {
 	id: string
 	tracker: string
 	name: string
+	releaseType?: string
+	resolution?: string
+	mediaInfoAvailable?: boolean
+	alreadyInQbittorrent?: boolean
 	size: number | null
 	sizeDifference?: number
 	seeders: number | null
@@ -87,6 +100,12 @@ export interface TrackerSearchOptions {
 	trackers: string[]
 	criteria: TrackerSearchCriteria
 	trackerCriteria: TrackerSearchCriteriaByTracker[]
+	sourceTorrent?: TrackerSearchSourceTorrent
+}
+
+export interface TrackerSearchSourceTorrent {
+	name: string
+	size: number | null
 }
 
 export interface TrackerSearchResponse {
@@ -95,6 +114,7 @@ export interface TrackerSearchResponse {
 	trackers?: string[]
 	criteria?: TrackerSearchCriteria
 	trackerCriteria?: TrackerSearchCriteriaByTracker[]
+	sourceTorrent?: TrackerSearchSourceTorrent
 	targetLabel: string
 	releases: TrackerRelease[]
 	errors: { tracker: string; message: string }[]

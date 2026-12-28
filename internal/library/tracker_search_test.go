@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -29,9 +30,12 @@ func (selectedTorrentSource) Snapshot(context.Context) (qbittorrent.Snapshot, er
 	return qbittorrent.Snapshot{}, errors.New("unnecessary full snapshot lookup")
 }
 
+func (selectedTorrentSource) CachedTorrentHashes() map[string]struct{} { return nil }
+
 func TestFindAlternativesReadsOnlySelectedTorrent(t *testing.T) {
 	const hash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	const unavailable = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	const releaseHash = "cccccccccccccccccccccccccccccccccccccccc"
 	path := filepath.Join(t.TempDir(), "inventory.sqlite")
 	seedLibrary(t, path)
 	service, err := Open(path, Options{Writable: true})
@@ -40,11 +44,24 @@ func TestFindAlternativesReadsOnlySelectedTorrent(t *testing.T) {
 	}
 	defer service.Close()
 
+	var reportCalls int
 	client, err := c411.New(c411.Options{Token: "fixture-token", BaseURL: "http://c411.test/", HTTPClient: &http.Client{
-		Transport: movieTrackerTransport(func(_ *http.Request) (*http.Response, error) {
-			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(
-				`<rss><channel><item><title>Fixture.Release</title><enclosure url="/1" length="12"/></item></channel></rss>`,
-			))}, nil
+		Transport: movieTrackerTransport(func(r *http.Request) (*http.Response, error) {
+			var body string
+			switch r.URL.Path {
+			case "/api/torznab":
+				body = `<rss><channel><item><title>Fixture.Release</title><link>http://c411.test/torrents/` + releaseHash +
+					`</link><enclosure url="/1" length="12"/></item></channel></rss>`
+			case "/api/torrents/" + releaseHash + "/mediainfo":
+				reportCalls++
+				if r.Header.Get("Authorization") != "Bearer fixture-token" || r.URL.RawQuery != "" {
+					t.Error("MediaInfo did not use bearer authentication")
+				}
+				body = `{"content":"General\nComplete name : private-filename\nAudio #1\nFormat : AAC\nAudio #2\nFormat : AC-3\nText\nLanguage : French", "source":"nfo"}`
+			default:
+				t.Fatalf("unexpected C411 path: %s", r.URL.Path)
+			}
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
 		}),
 	}})
 	if err != nil {
@@ -59,36 +76,72 @@ func TestFindAlternativesReadsOnlySelectedTorrent(t *testing.T) {
 		}
 		return qbittorrent.Fields{"name": json.RawMessage(`"Fixture.Release"`), "total_size": json.RawMessage(`10`)}, true, nil
 	})
-	search, err := service.NewTrackerSearch(trackers.Options{C411: client}, func(*http.Request) string { return "owner" }, source)
+	search, err := service.NewTrackerSearch(trackers.Options{C411: client}, func(r *http.Request) string { return r.Header.Get("X-Fixture-User") }, source)
 	if err != nil {
 		t.Fatal(err)
 	}
 	handler := search.Handler()
-	call := func(route, hash string, status int) []byte {
+	call := func(route, owner, body string, status int) []byte {
 		t.Helper()
-		body := fmt.Sprintf(`{"target":{"kind":"torrent","hash":%q}}`, hash)
+		request := httptest.NewRequest(http.MethodPost, route, strings.NewReader(body))
+		request.Header.Set("X-Fixture-User", owner)
 		response := httptest.NewRecorder()
-		handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, route, strings.NewReader(body)))
+		handler.ServeHTTP(response, request)
 		if response.Code != status {
 			t.Fatalf("%s: HTTP %d, want %d: %s", route, response.Code, status, response.Body)
 		}
 		return response.Body.Bytes()
 	}
-	call(trackerOptionsPath, strings.ToUpper(hash), http.StatusOK)
-	call(trackerOptionsPath, unavailable, http.StatusNotFound)
+	target := func(hash string) string { return fmt.Sprintf(`{"target":{"kind":"torrent","hash":%q}}`, hash) }
+	var options trackerSearchResponse
+	if err := json.Unmarshal(call(trackerOptionsPath, "owner", target(strings.ToUpper(hash)), http.StatusOK), &options); err != nil {
+		t.Fatal(err)
+	}
+	if options.SourceTorrent == nil || options.SourceTorrent.Name != "Fixture.Release" || options.SourceTorrent.Size == nil || *options.SourceTorrent.Size != 10 {
+		t.Fatalf("search options did not report the source torrent: %+v", options.SourceTorrent)
+	}
+	call(trackerOptionsPath, "owner", target(unavailable), http.StatusNotFound)
 	var result trackerSearchResponse
-	if err := json.Unmarshal(call(trackerSearchPath, hash, http.StatusOK), &result); err != nil {
+	raw := call(trackerSearchPath, "owner", target(hash), http.StatusOK)
+	if err := json.Unmarshal(raw, &result); err != nil {
 		t.Fatal(err)
 	}
 	if result.TargetLabel != "Fixture.Release" || len(result.Releases) != 1 ||
 		result.Releases[0].SizeDifference == nil || *result.Releases[0].SizeDifference != 2 {
 		t.Fatalf("search did not use the selected torrent name and size: %+v", result)
 	}
-	call(trackerSearchPath, unavailable, http.StatusNotFound)
+	if result.SourceTorrent == nil || result.SourceTorrent.Name != "Fixture.Release" || result.SourceTorrent.Size == nil || *result.SourceTorrent.Size != 10 {
+		t.Fatalf("search did not report the source torrent: %+v", result.SourceTorrent)
+	}
+	if reportCalls != 0 || !result.Releases[0].MediaInfoAvailable || strings.Contains(string(raw), "audioTrackCount") ||
+		strings.Contains(string(raw), "subtitleLanguages") || strings.Contains(string(raw), `"infoHash"`) {
+		t.Fatal("search loaded stream metadata eagerly or exposed internal lookup fields")
+	}
+	lookup := fmt.Sprintf(`{"resultId":%q}`, result.Releases[0].ID)
+	call(trackerMediaInfoPath, "", lookup, http.StatusUnauthorized)
+	call(trackerMediaInfoPath, "other-user", lookup, http.StatusGone)
+	call(trackerMediaInfoPath, "owner", `{"resultId":"invalid"}`, http.StatusBadRequest)
+	if reportCalls != 0 {
+		t.Fatal("an invalid or unauthorized request loaded MediaInfo")
+	}
+	raw = call(trackerMediaInfoPath, "owner", lookup, http.StatusOK)
+	var report trackers.ReleaseMediaInfo
+	if err := json.Unmarshal(raw, &report); err != nil {
+		t.Fatal(err)
+	}
+	if reportCalls != 1 || !report.Available || report.AudioTrackCount == nil || *report.AudioTrackCount != 2 ||
+		report.SubtitleLanguages == nil || !slices.Equal(*report.SubtitleLanguages, []string{"fr"}) ||
+		strings.Contains(string(raw), "private-filename") || strings.Contains(string(raw), "fixture-token") {
+		t.Fatalf("expected one MediaInfo request with only normalized stream data in the response: %s", raw)
+	}
+	call(trackerSearchPath, "owner", target(unavailable), http.StatusNotFound)
 }
 
 func TestNativeTrackerSearchKeepsPrivateReleaseAndOwnerBoundContinuation(t *testing.T) {
-	var pages, downloads atomic.Int32
+	hash := strings.Repeat("a", 40)
+	otherHash := strings.Repeat("c", 40)
+	v2Hash := strings.Repeat("b", 64)
+	var pages, downloads, snapshots atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer fixture-token" {
 			t.Error("qwb did not authenticate the tracker request")
@@ -100,15 +153,16 @@ func TestNativeTrackerSearchKeepsPrivateReleaseAndOwnerBoundContinuation(t *test
 				t.Error("movie result did not use the saved provider ID")
 			}
 			if r.URL.Query().Get("page") == "2" {
-				_, _ = io.WriteString(w, `{"data":[
-					{"id":11,"attributes":{"name":"Fixture Film 2160p Copy","tmdb_id":22,"download_link":"download/11?secret=fixture-private"}},
-					{"id":12,"attributes":{"name":"Fixture Film 1080p","tmdb_id":22,"download_link":"download/12?secret=fixture-private"}}
-				]}`)
+				_, _ = fmt.Fprintf(w, `{"data":[
+					{"id":11,"attributes":{"name":"Fixture Film 2160p Copy","tmdb_id":22,"info_hash":%q,"download_link":"download/11?secret=fixture-private"}},
+					{"id":12,"attributes":{"name":"Fixture Film 1080p","type":"Encode","resolution":"1080p","tmdb_id":22,"media_info":{"media":{"track":[{"@type":"Video"}]}},"magnet_link":%q,"download_link":"download/12?secret=fixture-private"}}
+				]}`, hash, "magnet:?xt=urn:btmh:1220"+v2Hash)
 				return
 			}
-			_, _ = io.WriteString(w, `{"data":[
-				{"id":11,"attributes":{"name":"Fixture Film 2160p","tmdb_id":22,"size":500,"download_link":"download/11?secret=fixture-private"}}
-			],"links":{"next":"/tracker/api/torrents/filter?page=2"}}`)
+			_, _ = fmt.Fprintf(w, `{"data":[
+				{"id":11,"info_hash":%q,"attributes":{"name":"Fixture Film 2160p","type":"Remux","resolution":"2160p","tmdb_id":22,"size":500,"times_completed":1,"media_info":"General\nComplete name : private-filename\n\nVideo\n\nAudio #1\nLanguage : English\n\nAudio #2\nLanguage : English\n\nText #1\nLanguage : English\n\nText #2\nLanguage : French", "download_link":"download/11?secret=fixture-private"}},
+				{"id":13,"attributes":{"name":"Fixture Film 2160p","tmdb_id":22,"size":500,"info_hash":%q,"download_link":"download/13?secret=fixture-private"}}
+			],"links":{"next":"/tracker/api/torrents/filter?page=2"}}`, strings.ToUpper(hash), otherHash)
 		case "/tracker/download/11":
 			downloads.Add(1)
 			if r.URL.Query().Get("secret") != "fixture-private" {
@@ -128,9 +182,16 @@ func TestNativeTrackerSearchKeepsPrivateReleaseAndOwnerBoundContinuation(t *test
 		t.Fatal(err)
 	}
 	defer service.Close()
+	source := fakeCrossSeedSource(func(context.Context) (qbittorrent.Snapshot, error) {
+		snapshots.Add(1)
+		return qbittorrent.Snapshot{Torrents: map[string]qbittorrent.Fields{
+			hash: {"name": json.RawMessage(`"Fixture Film 2160p"`), "size": json.RawMessage(`500`),
+				"infohash_v2": json.RawMessage(fmt.Sprintf("%q", v2Hash))},
+		}}, nil
+	})
 	search, err := service.NewTrackerSearch(trackers.Options{Unit3D: []trackers.Unit3DConfig{
 		{Name: "Fixture", URL: upstream.URL + "/tracker", Token: "fixture-token"},
-	}}, func(r *http.Request) string { return r.Header.Get("X-Fixture-User") }, nil)
+	}}, func(r *http.Request) string { return r.Header.Get("X-Fixture-User") }, source)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,13 +225,23 @@ func TestNativeTrackerSearchKeepsPrivateReleaseAndOwnerBoundContinuation(t *test
 	}
 	call(trackerSearchPath, "", input, http.StatusUnauthorized, nil)
 	var first trackerSearchResponse
-	call(trackerSearchPath, "user-a", input, http.StatusOK, &first)
-	if first.TargetLabel != "Local Film (2023)" || len(first.Releases) != 1 || len(first.More) != 1 ||
+	firstBody := call(trackerSearchPath, "user-a", input, http.StatusOK, &first)
+	if first.TargetLabel != "Local Film (2023)" || len(first.Releases) != 2 || len(first.More) != 1 ||
+		first.Releases[0].ReleaseType != "Remux" || first.Releases[0].Resolution != "2160p" ||
 		!trackerResultID.MatchString(first.Releases[0].ID) || !trackerResultID.MatchString(first.More[0].ID) {
 		t.Fatalf("unexpected first tracker page: %+v", first)
 	}
+	if release := first.Releases[0]; release.AudioTrackCount == nil || *release.AudioTrackCount != 2 ||
+		release.SubtitleLanguages == nil || !slices.Equal(*release.SubtitleLanguages, []string{"en", "fr"}) ||
+		strings.Contains(firstBody, "media_info") || strings.Contains(firstBody, "private-filename") {
+		t.Fatalf("expected the public stream summary only: %s", firstBody)
+	}
+	if !first.Releases[0].AlreadyInQbittorrent || first.Releases[1].AlreadyInQbittorrent || strings.Contains(firstBody, hash) || strings.Contains(firstBody, otherHash) {
+		t.Fatalf("presence should use exact private hashes even for identical display names and sizes: %s", firstBody)
+	}
 	selection, data, err := search.Download(context.Background(), "user-a", first.Releases[0].ID)
-	if err != nil || selection.Source.TMDBID != 22 || string(data) != "d4:infodee" || downloads.Load() != 1 {
+	if err != nil || selection.Source.TMDBID != 22 || selection.Release.ReleaseType != "Remux" ||
+		selection.Release.Resolution != "2160p" || string(data) != "d4:infodee" || downloads.Load() != 1 {
 		t.Fatalf("could not recover cached release and target: %+v, %v", selection, err)
 	}
 	if _, err := search.Selection("user-b", first.Releases[0].ID); err == nil {
@@ -182,8 +253,16 @@ func TestNativeTrackerSearchKeepsPrivateReleaseAndOwnerBoundContinuation(t *test
 	before := call(trackerSearchPath, "user-a", body, http.StatusOK, &second)
 	after := call(trackerSearchPath, "user-a", body, http.StatusOK, nil)
 	if len(second.Releases) != 1 || second.Releases[0].Name != "Fixture Film 1080p" || len(second.More) != 0 ||
+		second.Releases[0].ReleaseType != "Encode" || second.Releases[0].Resolution != "1080p" ||
 		second.TraceID != first.TraceID || before != after || pages.Load() != 2 {
 		t.Fatalf("duplicate or eagerly loaded continuation: %+v (%d requests)", second, pages.Load())
+	}
+	if release := second.Releases[0]; release.AudioTrackCount == nil || *release.AudioTrackCount != 0 ||
+		release.SubtitleLanguages == nil || len(*release.SubtitleLanguages) != 0 {
+		t.Fatalf("expected the known-empty stream summary on the next page: %s", before)
+	}
+	if !second.Releases[0].AlreadyInQbittorrent || strings.Contains(before, v2Hash) || snapshots.Load() != 1 {
+		t.Fatalf("the continuation should match a cached v2 hash with one qBittorrent read: %s (%d calls)", before, snapshots.Load())
 	}
 	now = now.Add(trackerResultTTL)
 	call(trackerSearchPath, "user-a", body, http.StatusGone, nil)

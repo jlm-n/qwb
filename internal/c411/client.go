@@ -1,10 +1,11 @@
-// Package c411 accesses C411's Torznab search and torrent download endpoints.
+// Package c411 accesses C411's Torznab search, torrent download and MediaInfo endpoints.
 package c411
 
 import (
 	"context"
 	"encoding/base32"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -19,13 +20,14 @@ import (
 )
 
 const (
-	baseURL          = "https://c411.org/"
-	pageSize         = 100
-	requestDelay     = 4100 * time.Millisecond
-	requestTimeout   = 12 * time.Second
-	maxFeedBytes     = 4 << 20
-	maxDownloadBytes = 8 << 20
-	maxSafeNumber    = 1<<53 - 1
+	baseURL           = "https://c411.org/"
+	pageSize          = 100
+	requestDelay      = 4100 * time.Millisecond
+	requestTimeout    = 12 * time.Second
+	maxFeedBytes      = 4 << 20
+	maxDownloadBytes  = 8 << 20
+	maxMediaInfoBytes = 1 << 20
+	maxSafeNumber     = 1<<53 - 1
 )
 
 var (
@@ -120,7 +122,7 @@ func (c *Client) Search(ctx context.Context, query Query, offset int) (Feed, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
-	res, err := c.get(ctx, address, "application/rss+xml, application/xml, text/xml")
+	res, err := c.get(ctx, address, "application/rss+xml, application/xml, text/xml", "")
 	if err != nil {
 		return Feed{}, err
 	}
@@ -218,6 +220,13 @@ func (c *Client) item(row rawItem) Item {
 		details.RawQuery, details.ForceQuery = "", false
 		value := details.String()
 		item.DetailsURL = &value
+		if item.InfoHash == "" {
+			_, detailID, _ := strings.Cut(strings.TrimPrefix(details.Path, c.base.Path), "/")
+			candidate := strings.TrimSuffix(detailID, "/")
+			if len(candidate) == 40 {
+				item.InfoHash = hash(candidate)
+			}
+		}
 	}
 	if download := c.resolve(c.base, row.download); download != nil {
 		item.DownloadURL = download.String()
@@ -246,6 +255,39 @@ func hash(value string) string {
 	return ""
 }
 
+// MediaInfo reads the single report exposed by the native C411 API for a torrent.
+func (c *Client) MediaInfo(ctx context.Context, infoHash string) (string, error) {
+	if infoHash = hash(infoHash); len(infoHash) != 40 {
+		return "", errors.New("The C411 release has no usable torrent hash.")
+	}
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+	address := c.base.JoinPath("api/torrents", infoHash, "mediainfo")
+	res, err := c.get(ctx, address, "application/json", "Bearer "+c.token)
+	if err != nil {
+		return "", err
+	}
+	defer res.Body.Close()
+	switch res.StatusCode {
+	case http.StatusNotFound, http.StatusNoContent:
+		return "", nil
+	case http.StatusOK:
+		body, err := responseBytes(res, maxMediaInfoBytes)
+		if err != nil {
+			return "", err
+		}
+		var report struct {
+			Content string `json:"content"`
+		}
+		if err := json.Unmarshal(body, &report); err != nil {
+			return "", errors.New("C411 returned an invalid MediaInfo report.")
+		}
+		return strings.TrimSpace(report.Content), nil
+	default:
+		return "", statusError{res.StatusCode, fmt.Sprintf("C411 MediaInfo returned HTTP %d.", res.StatusCode)}
+	}
+}
+
 func (c *Client) Download(ctx context.Context, downloadURL string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
@@ -254,7 +296,7 @@ func (c *Client) Download(ctx context.Context, downloadURL string) ([]byte, erro
 		return nil, errors.New("The torrent download is outside the configured tracker.")
 	}
 	for range 4 {
-		res, err := c.get(ctx, address, "application/x-bittorrent")
+		res, err := c.get(ctx, address, "application/x-bittorrent", "")
 		if err != nil {
 			return nil, err
 		}
@@ -284,7 +326,7 @@ func (c *Client) Download(ctx context.Context, downloadURL string) ([]byte, erro
 	return nil, errors.New("The torrent download redirected too many times.")
 }
 
-func (c *Client) get(ctx context.Context, address *url.URL, accept string) (*http.Response, error) {
+func (c *Client) get(ctx context.Context, address *url.URL, accept, authorization string) (*http.Response, error) {
 	if err := c.takeSlot(ctx); err != nil {
 		return nil, err
 	}
@@ -293,6 +335,9 @@ func (c *Client) get(ctx context.Context, address *url.URL, accept string) (*htt
 		return nil, errors.New("The tracker request could not be created.")
 	}
 	request.Header.Set("Accept", accept)
+	if authorization != "" {
+		request.Header.Set("Authorization", authorization)
+	}
 	response, err := c.client.Do(request)
 	if err != nil {
 		if ctx.Err() != nil {

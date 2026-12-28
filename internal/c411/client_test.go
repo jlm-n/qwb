@@ -171,3 +171,45 @@ func TestTorrentDownloadUsesEnclosureAndBlocksForeignRedirect(t *testing.T) {
 		t.Fatal("encoded traversal was accepted")
 	}
 }
+
+func TestMediaInfoMakesOneAuthenticatedRequest(t *testing.T) {
+	const infoHash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	for _, test := range []struct {
+		name, body, content string
+		status              int
+		wantError           bool
+	}{
+		{name: "report", status: http.StatusOK, body: `{"content":"Audio\nFormat : AAC", "source":"nfo"}`, content: "Audio\nFormat : AAC"},
+		{name: "missing report", status: http.StatusNotFound, body: `{"statusCode":404,"message":"tracker-private-body"}`},
+		{name: "forbidden", status: http.StatusForbidden, body: `tracker-private-body`, wantError: true},
+		{name: "redirect", status: http.StatusFound, wantError: true},
+		{name: "invalid JSON", status: http.StatusOK, body: `tracker-private-body`, wantError: true},
+		{name: "oversized response", status: http.StatusOK, body: strings.Repeat("x", maxMediaInfoBytes+1), wantError: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			calls := 0
+			client := newTestClient(t, func(request *http.Request) (*http.Response, error) {
+				calls++
+				if request.Method != http.MethodGet || request.URL.String() != "http://c411.test/api/torrents/"+infoHash+"/mediainfo" ||
+					request.Header.Get("Authorization") != "Bearer fixture-search-key" || request.Header.Get("Accept") != "application/json" {
+					t.Error("MediaInfo did not use the expected bearer-authenticated route")
+				}
+				response := fixture(test.status, test.body)
+				if test.status == http.StatusFound {
+					response.Header.Set("Location", "https://foreign.invalid/mediainfo")
+				}
+				return response, nil
+			})
+			content, err := client.MediaInfo(context.Background(), strings.ToUpper(infoHash))
+			if calls != 1 || content != test.content || (err != nil) != test.wantError {
+				t.Fatalf("unexpected MediaInfo result or request count: %q, %v, %d", content, err, calls)
+			}
+			if err != nil && (strings.Contains(err.Error(), "tracker-private-body") || strings.Contains(err.Error(), "fixture-search-key")) {
+				t.Fatal("MediaInfo error contains private upstream data")
+			}
+			if _, err := client.MediaInfo(context.Background(), "../torrent"); err == nil || calls != 1 {
+				t.Fatal("MediaInfo sent an invalid hash upstream")
+			}
+		})
+	}
+}

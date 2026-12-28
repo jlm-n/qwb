@@ -13,6 +13,24 @@ import (
 
 const c411Name = "C411"
 
+func (service *Service) ReleaseMediaInfo(ctx context.Context, release Candidate) (ReleaseMediaInfo, error) {
+	if service.c411 == nil || release.Tracker != c411Name || !release.MediaInfoAvailable {
+		return ReleaseMediaInfo{}, nil
+	}
+	report, err := service.c411.MediaInfo(ctx, release.InfoHash)
+	if err != nil || report == "" {
+		return ReleaseMediaInfo{}, err
+	}
+	streams := readMediaInfo(report)
+	if streams.audio == nil || streams.subtitles == nil {
+		streams.useMissing(readBDInfo(report))
+	}
+	return ReleaseMediaInfo{
+		Available:       streams.audio != nil || streams.subtitles != nil,
+		AudioTrackCount: streams.audio, SubtitleLanguages: streams.subtitles,
+	}, nil
+}
+
 func usesC411(hosts []string) bool {
 	return includesTrackerHost(hosts, "c411.org") || includesTrackerHost(hosts, "c411.tw")
 }
@@ -153,6 +171,7 @@ func (service *Service) c411Page(ctx context.Context, query c411.Query, offset, 
 		entry := Candidate{
 			Tracker: c411Name, Name: row.Title, Size: row.Size, Seeders: row.Seeders, Completed: row.Completed,
 			DetailsURL: row.DetailsURL, DownloadURL: row.DownloadURL, InfoHash: row.InfoHash,
+			MediaInfoAvailable: len(row.InfoHash) == 40,
 		}
 		if release, ok := project(entry); ok {
 			result.Releases = append(result.Releases, release)

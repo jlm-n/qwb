@@ -14,9 +14,11 @@ const releaseTagTints = new Map([
 	['dolby-vision', '[--tag-color:theme(colors.fuchsia.800)] dark:[--tag-color:theme(colors.fuchsia.300)]'],
 	['hdr', '[--tag-color:theme(colors.yellow.800)] dark:[--tag-color:theme(colors.yellow.300)]'],
 	['encode', '[--tag-color:theme(colors.rose.800)] dark:[--tag-color:theme(colors.rose.300)]'],
+	['full-disc', '[--tag-color:theme(colors.violet.800)] dark:[--tag-color:theme(colors.violet.300)]'],
 	['web-dl', '[--tag-color:theme(colors.green.800)] dark:[--tag-color:theme(colors.green.300)]'],
 	['webrip', '[--tag-color:theme(colors.lime.800)] dark:[--tag-color:theme(colors.lime.300)]'],
 	['remux', '[--tag-color:theme(colors.orange.800)] dark:[--tag-color:theme(colors.orange.300)]'],
+	['hdtv', '[--tag-color:theme(colors.cyan.800)] dark:[--tag-color:theme(colors.cyan.300)]'],
 ])
 
 export function ReleaseTagChip({

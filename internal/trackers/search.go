@@ -67,7 +67,32 @@ func (service *Service) SearchOptions(ctx context.Context, target Target) Search
 	return result
 }
 
+type searchTracker struct {
+	name string
+	site *site
+}
+
+type trackerResponse struct {
+	page     Page
+	criteria TrackerCriteria
+	err      error
+}
+
+// SearchUpdate describes the search opening or a completed tracker response.
+// An empty Tracker marks the opening update, which includes the selected trackers.
+type SearchUpdate struct {
+	Tracker          string
+	SelectedTrackers []string
+	Result           Result
+}
+
 func (service *Service) Search(ctx context.Context, request Request) (Result, error) {
+	return service.SearchWithUpdates(ctx, request, nil)
+}
+
+// SearchWithUpdates delivers updates serially as each selected tracker responds.
+// Returning an error from notify cancels the outstanding tracker requests.
+func (service *Service) SearchWithUpdates(ctx context.Context, request Request, notify func(SearchUpdate) error) (Result, error) {
 	if utf8.RuneCountInString(request.Query) > 200 {
 		return Result{}, errors.New("Enter a search query of up to 200 characters.")
 	}
@@ -81,17 +106,14 @@ func (service *Service) Search(ctx context.Context, request Request) (Result, er
 		return Result{}, errors.New("Enter valid tracker search criteria.")
 	}
 	criteria.IMDBID = NormalizeIMDBID(criteria.IMDBID)
-	ctx = context.WithValue(ctx, searchTraceKey{}, rand.Text())
+	ctx, cancel := context.WithCancel(context.WithValue(ctx, searchTraceKey{}, rand.Text()))
+	defer cancel()
 	result := Result{
 		TraceID: traceID(ctx), Criteria: criteria, Releases: make([]Candidate, 0), Errors: make([]TrackerError, 0),
 		TrackerCriteria: make([]TrackerCriteria, 0), AvailableTrackers: make([]string, 0),
 	}
-	type indexTracker struct {
-		name string
-		site *site
-	}
-	selected := make([]indexTracker, 0, len(service.sites)+2)
-	include := func(tracker indexTracker) {
+	selected := make([]searchTracker, 0, len(service.sites)+2)
+	include := func(tracker searchTracker) {
 		result.AvailableTrackers = append(result.AvailableTrackers, tracker.name)
 		if request.Trackers == nil || slices.Contains(request.Trackers, tracker.name) {
 			selected = append(selected, tracker)
@@ -101,63 +123,99 @@ func (service *Service) Search(ctx context.Context, request Request) (Result, er
 		if target.Kind == "cross-seed" && usesTracker(site, request.ExistingTrackerHosts) {
 			continue
 		}
-		include(indexTracker{site.name, site})
+		include(searchTracker{site.name, site})
 	}
 	if service.c411 != nil && (target.Kind != "cross-seed" || !usesC411(request.ExistingTrackerHosts)) {
-		include(indexTracker{name: c411Name})
+		include(searchTracker{name: c411Name})
 	}
 	if service.animez != nil && (target.Kind != "cross-seed" || !usesAnimeZ(request.ExistingTrackerHosts)) {
-		include(indexTracker{name: animeZName})
+		include(searchTracker{name: animeZName})
+	}
+	if notify != nil {
+		names := make([]string, 0, len(selected))
+		for _, tracker := range selected {
+			names = append(names, tracker.name)
+		}
+		if err := notify(SearchUpdate{SelectedTrackers: names, Result: result}); err != nil {
+			return Result{}, err
+		}
 	}
 
 	service.logger.InfoContext(ctx, "Tracker search started", "search", result.TraceID,
 		"kind", target.Kind, "trackers", len(selected), "criteria", criteria)
 	started := time.Now()
-	type response struct {
-		page     Page
-		criteria TrackerCriteria
-		err      error
+	type completedSearch struct {
+		index int
+		trackerResponse
 	}
-	responses := make([]response, len(selected))
+	responses := make([]trackerResponse, len(selected))
+	completed := make(chan completedSearch, len(selected))
 	var group sync.WaitGroup
+	defer func() {
+		cancel()
+		group.Wait()
+	}()
 	for index, tracker := range selected {
 		group.Go(func() {
-			switch {
-			case tracker.site != nil:
-				page, used, err := service.searchSite(ctx, tracker.site, request, criteria)
-				responses[index] = response{page, TrackerCriteria{Tracker: tracker.name, Criteria: used}, err}
-			case tracker.name == c411Name:
-				page, used, err := service.searchC411(ctx, request, criteria)
-				responses[index] = response{page, used, err}
-			case tracker.name == animeZName:
-				page, used, err := service.searchAnimeZ(ctx, request, criteria)
-				responses[index] = response{page, used, err}
-			}
+			completed <- completedSearch{index, service.queryTracker(ctx, request, criteria, tracker)}
 		})
 	}
-	group.Wait()
+	for range selected {
+		select {
+		case <-ctx.Done():
+			return Result{}, ctx.Err()
+		case response := <-completed:
+			responses[response.index] = response.trackerResponse
+			if notify == nil {
+				continue
+			}
+			name := selected[response.index].name
+			batch := Result{Releases: []Candidate{}, Errors: []TrackerError{}}
+			batch.appendTrackerResponse(name, response.trackerResponse)
+			if err := notify(SearchUpdate{Tracker: name, Result: batch}); err != nil {
+				return Result{}, err
+			}
+		}
+	}
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
 	for index, response := range responses {
-		name := selected[index].name
-		result.TrackerCriteria = append(result.TrackerCriteria, response.criteria)
-		if response.err != nil {
-			result.Errors = append(result.Errors, TrackerError{Tracker: name, Message: response.err.Error()})
-			continue
-		}
-		if response.page.Error != "" {
-			result.Errors = append(result.Errors, TrackerError{Tracker: name, Message: response.page.Error})
-		}
-		result.Releases = append(result.Releases, response.page.Releases...)
-		if response.page.Next != nil {
-			result.Pages = append(result.Pages, Continuation{Tracker: name, Next: response.page.Next})
-		}
+		result.appendTrackerResponse(selected[index].name, response)
 	}
 	result.Releases = OrderReleases(result.Releases)
 	service.logger.InfoContext(ctx, "Tracker search finished", "search", result.TraceID, "results", len(result.Releases),
 		"failures", len(result.Errors), "duration", time.Since(started))
 	return result, nil
+}
+
+func (service *Service) queryTracker(ctx context.Context, request Request, criteria Criteria, tracker searchTracker) trackerResponse {
+	switch {
+	case tracker.site != nil:
+		page, used, err := service.searchSite(ctx, tracker.site, request, criteria)
+		return trackerResponse{page, TrackerCriteria{Tracker: tracker.name, Criteria: used}, err}
+	case tracker.name == c411Name:
+		page, used, err := service.searchC411(ctx, request, criteria)
+		return trackerResponse{page, used, err}
+	default:
+		page, used, err := service.searchAnimeZ(ctx, request, criteria)
+		return trackerResponse{page, used, err}
+	}
+}
+
+func (result *Result) appendTrackerResponse(name string, response trackerResponse) {
+	result.TrackerCriteria = append(result.TrackerCriteria, response.criteria)
+	if response.err != nil {
+		result.Errors = append(result.Errors, TrackerError{Tracker: name, Message: response.err.Error()})
+		return
+	}
+	if response.page.Error != "" {
+		result.Errors = append(result.Errors, TrackerError{Tracker: name, Message: response.page.Error})
+	}
+	result.Releases = append(result.Releases, response.page.Releases...)
+	if response.page.Next != nil {
+		result.Pages = append(result.Pages, Continuation{Tracker: name, Next: response.page.Next})
+	}
 }
 
 func (service *Service) searchSite(ctx context.Context, site *site, request Request, criteria Criteria) (Page, Criteria, error) {
@@ -290,7 +348,23 @@ func (service *Service) searchCoordinates(ctx context.Context, site *site, query
 
 func (service *Service) searchPage(ctx context.Context, site *site, query unit3DQuery,
 	match func(map[string]json.RawMessage) bool, project func(Candidate) (Candidate, bool)) (Page, error) {
-	return service.page(ctx, site, query, pagePosition{page: 1, count: 1}, match, project)
+	first := pagePosition{page: 1, count: 1}
+	if query.perPage != 0 || !query.criteria.hasID() {
+		return service.page(ctx, site, query, first, match, project)
+	}
+	query.perPage = providerSearchPageSize
+	result, err := service.page(ctx, site, query, first, match, project)
+	// Retrying the first page at a smaller size keeps its continuations consistent.
+	for _, size := range []int{providerFallbackPageSize, defaultSearchPageSize} {
+		if !errors.Is(err, errResponseSizeLimit) {
+			break
+		}
+		query.perPage = size
+		service.logger.WarnContext(ctx, "Retrying oversized tracker response with a smaller page",
+			"search", traceID(ctx), "tracker", site.name, "perPage", size)
+		result, err = service.page(ctx, site, query, first, match, project)
+	}
+	return result, err
 }
 
 func (service *Service) page(ctx context.Context, site *site, query unit3DQuery, position pagePosition,

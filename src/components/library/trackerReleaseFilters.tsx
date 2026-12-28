@@ -7,6 +7,7 @@ import {
 	trackerReleaseGroup,
 	trackerReleaseResolution,
 	trackerReleaseType,
+	trackerReleaseTypeOrder,
 	trackerReleaseVideoFormats,
 } from '@/lib/trackerReleaseTags'
 import type { TrackerRelease } from '@/types/library-acquisition'
@@ -28,12 +29,15 @@ export const codecLabels: Record<TrackerReleaseCodec, string> = { h264: 'H264', 
 const codecOptions = Object.entries(codecLabels).map(([key, label]) => ({ key, label }))
 
 export const releaseTypeLabels: Record<TrackerReleaseType, string> = {
+	'full-disc': 'Full Disc',
+	remux: 'Remux',
 	encode: 'Encode',
 	'web-dl': 'WEB-DL',
 	webrip: 'WEBRip',
-	remux: 'Remux',
+	hdtv: 'HDTV',
+	other: 'Other',
 }
-const typeOptions = Object.entries(releaseTypeLabels).map(([key, label]) => ({ key, label }))
+const typeOptions = trackerReleaseTypeOrder.map((key) => ({ key, label: releaseTypeLabels[key] }))
 
 function isFilterSelection(value: unknown): value is string[] {
 	return Array.isArray(value) && value.every((key) => typeof key === 'string')
@@ -126,14 +130,15 @@ export function useTrackerReleaseFilters(tableId: string, releases: readonly Tra
 		setSelection[filter](values.includes(key) ? values.filter((value) => value !== key) : [...values, key])
 	}
 
-	function matches({ name }: TrackerRelease) {
-		if (resolutions.length > 0 && !resolutions.includes(trackerReleaseResolution(name))) {
+	function matches(release: TrackerRelease) {
+		const { name } = release
+		if (resolutions.length > 0 && !resolutions.includes(trackerReleaseResolution(release))) {
 			return false
 		}
 		if (groups.length > 0 && !groups.includes(trackerReleaseGroup(name)?.toLowerCase() ?? '')) {
 			return false
 		}
-		if (types.length > 0 && !types.includes(trackerReleaseType(name) ?? '')) {
+		if (types.length > 0 && !types.includes(trackerReleaseType(release) ?? 'other')) {
 			return false
 		}
 		return (
