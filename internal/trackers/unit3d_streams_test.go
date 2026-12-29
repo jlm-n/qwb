@@ -1,8 +1,13 @@
 package trackers
 
 import (
+	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"slices"
+	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -69,5 +74,115 @@ func TestUnit3DSearchStreamReports(t *testing.T) {
 				t.Errorf("subtitle languages = %+v, want %v", streams.subtitles, fixture.subtitles)
 			}
 		})
+	}
+}
+
+func TestUnit3DMediaReportAliases(t *testing.T) {
+	for _, fixture := range []struct {
+		name       string
+		attributes string
+		audio      int
+		subtitles  []string
+	}{
+		{
+			name: "MediaInfo and BDInfo aliases complement each other",
+			attributes: `{"mediainfo":"Audio\nFormat : AAC",` +
+				`"bdinfo":"Subtitle: English / 2 kbps"}`,
+			audio: 1, subtitles: []string{"en"},
+		},
+		{
+			name: "an unrecognized canonical report falls back to JSON MediaInfo alias",
+			attributes: `{"media_info":{"tracks":[]},` +
+				`"mediainfo":{"media":{"track":[{"@type":"Audio"},{"@type":"Text","Language":"fr"}]}}}`,
+			audio: 1, subtitles: []string{"fr"},
+		},
+		{
+			name: "an empty canonical BDInfo falls back to its alias",
+			attributes: `{"mediainfo":"",` +
+				`"bd_info":null,"bdinfo":"Audio: French / LPCM Audio\nSubtitle: French / 2 kbps"}`,
+			audio: 1, subtitles: []string{"fr"},
+		},
+		{
+			name: "canonical MediaInfo report takes precedence",
+			attributes: `{"media_info":"Audio #1\nAudio #2\nText\nLanguage : French",` +
+				`"mediainfo":{"media":{"track":[{"@type":"Audio"},{"@type":"Text","Language":"en"}]}}}`,
+			audio: 2, subtitles: []string{"fr"},
+		},
+		{
+			name:       "oversized MediaInfo alias is ignored",
+			attributes: `{"mediainfo":"Audio\nText\nLanguage: English\n` + strings.Repeat("a", maxStreamReportBytes) + `"}`,
+			audio:      -1,
+		},
+	} {
+		t.Run(fixture.name, func(t *testing.T) {
+			var attributes map[string]json.RawMessage
+			if err := json.Unmarshal([]byte(fixture.attributes), &attributes); err != nil {
+				t.Fatal(err)
+			}
+			streams := readUnit3DStreams(attributes)
+			audio := -1
+			if streams.audio != nil {
+				audio = *streams.audio
+			}
+			var subtitles []string
+			if streams.subtitles != nil {
+				subtitles = *streams.subtitles
+			}
+			if audio != fixture.audio || !slices.Equal(subtitles, fixture.subtitles) {
+				t.Fatalf("got audio %d and subtitles %v, want audio %d and subtitles %v", audio, subtitles, fixture.audio, fixture.subtitles)
+			}
+		})
+	}
+}
+
+func TestHawkeUnoMediaInfoInSearchAndReleaseDetails(t *testing.T) {
+	const report = "General\nComplete name : private-filename\nAudio\nLanguage : English\nText #1\nLanguage : English\nText #2\nLanguage : French"
+	var detailCalls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer fixture-token" {
+			t.Error("tracker request is missing fixture authentication")
+		}
+		switch r.URL.Path {
+		case "/api/torrents/filter":
+			writeTrackerPage(w, nil,
+				releaseRow(1, "Inline report", "download/1", strings.Repeat("a", 40), map[string]any{"mediainfo": report}),
+				releaseRow(2, "Detail report", "download/2", strings.Repeat("b", 40), nil))
+		case "/api/torrents/2":
+			detailCalls.Add(1)
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{
+				"id": 2, "attributes": map[string]any{"mediainfo": report},
+			}})
+		default:
+			t.Errorf("unexpected tracker endpoint %s", r.URL.Path)
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	}))
+	defer upstream.Close()
+	service, err := New(Options{Unit3D: []Unit3DConfig{{Name: "Hawke Uno", Token: "fixture-token", URL: upstream.URL}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	result, err := service.Search(ctx, Request{Target: Target{Kind: "movie"}, Query: "Fixture", Advanced: &Criteria{}})
+	if err != nil || len(result.Errors) != 0 || len(result.Releases) != 2 || detailCalls.Load() != 0 {
+		t.Fatalf("unexpected search response: %+v, error %v, detail requests %d", result, err, detailCalls.Load())
+	}
+	byName := make(map[string]Candidate, len(result.Releases))
+	for _, release := range result.Releases {
+		byName[release.Name] = release
+	}
+	first := byName["Inline report"]
+	if first.MediaInfoAvailable || first.AudioTrackCount == nil || *first.AudioTrackCount != 1 ||
+		first.SubtitleLanguages == nil || !slices.Equal(*first.SubtitleLanguages, []string{"en", "fr"}) {
+		t.Fatalf("expected the inline Uno summary: %+v", first)
+	}
+	second := byName["Detail report"]
+	if !second.MediaInfoAvailable {
+		t.Fatalf("expected a MediaInfo lookup to be available: %+v", second)
+	}
+	detail, err := service.ReleaseMediaInfo(ctx, second)
+	if err != nil || !detail.Available || detail.AudioTrackCount == nil || *detail.AudioTrackCount != 1 ||
+		detail.SubtitleLanguages == nil || !slices.Equal(*detail.SubtitleLanguages, []string{"en", "fr"}) || detailCalls.Load() != 1 {
+		t.Fatalf("unexpected detail summary: %+v, error %v, details requested %d", detail, err, detailCalls.Load())
 	}
 }

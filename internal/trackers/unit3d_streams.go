@@ -26,17 +26,30 @@ type releaseStreams struct {
 }
 
 func readUnit3DStreams(attributes map[string]json.RawMessage) releaseStreams {
-	report := attributes["media_info"]
 	var streams releaseStreams
-	if len(report) <= maxStreamReportBytes {
+	// Some UNIT3D trackers use the upload field names in their API responses.
+	for _, key := range []string{"media_info", "mediainfo"} {
+		report := attributes[key]
+		if len(report) == 0 || len(report) > maxStreamReportBytes {
+			continue
+		}
 		if text := readString(report); text != "" {
-			streams = readMediaInfo(text)
+			streams.useMissing(readMediaInfo(text))
 		} else {
-			streams = readMediaInfoJSON(report)
+			streams.useMissing(readMediaInfoJSON(report))
+		}
+		if streams.audio != nil && streams.subtitles != nil {
+			return streams
 		}
 	}
-	if (streams.audio == nil || streams.subtitles == nil) && len(attributes["bd_info"]) <= maxStreamReportBytes {
-		streams.useMissing(readBDInfo(readString(attributes["bd_info"])))
+	for _, key := range []string{"bd_info", "bdinfo"} {
+		report := attributes[key]
+		if len(report) != 0 && len(report) <= maxStreamReportBytes {
+			streams.useMissing(readBDInfo(readString(report)))
+		}
+		if streams.audio != nil && streams.subtitles != nil {
+			break
+		}
 	}
 	return streams
 }
