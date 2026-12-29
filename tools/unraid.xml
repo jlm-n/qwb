@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Container version="2">
     <Name>QWB</Name>
-    <Repository>ghcr.io/jlm-n/qwb:1.3.11</Repository>
+    <Repository>ghcr.io/jlm-n/qwb:1.3.12</Repository>
     <Registry>https://github.com/jlm-n/qwb/pkgs/container/qwb</Registry>
     <Network>bridge</Network>
     <MyIP/>

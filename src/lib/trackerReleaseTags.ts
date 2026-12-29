@@ -11,13 +11,11 @@ const RESOLUTION_ALIASES = new Map([
 	['8k', '4320p'],
 ])
 const GROUP_SUFFIX = new RegExp(groupSuffixPattern(String.raw`[\p{L}\p{N}_]{1,60}`), 'u')
-const LITERAL_GROUP = /^[\p{L}\p{N}_-]+$/u
-const knownHyphenatedGroups = [
-	...new Set([...Object.values(trashReleaseTiers.movies), ...Object.values(trashReleaseTiers.shows)].flatMap(Object.keys)),
-]
-	.filter((group) => group.includes('-') && LITERAL_GROUP.test(group))
-	.join('|')
-const KNOWN_HYPHENATED_SUFFIX = knownHyphenatedGroups ? new RegExp(groupSuffixPattern(knownHyphenatedGroups), 'iu') : undefined
+const LITERAL_GROUP = /^[\p{L}\p{N}_ -]+$/u
+const knownGroups = new Set([...Object.values(trashReleaseTiers.movies), ...Object.values(trashReleaseTiers.shows)].flatMap(Object.keys))
+const longGroups = [...knownGroups].filter((group) => (group.includes('-') || group.includes(' ')) && LITERAL_GROUP.test(group)).join('|')
+const KNOWN_LONG_SUFFIX = longGroups ? new RegExp(groupSuffixPattern(longGroups), 'iu') : undefined
+const BRACKETED_GROUPS = [/\[([^\[\]\r\n]{1,60})\](?:\s*\))?$/u, /^\[([^\[\]\r\n]{1,60})\]/u] as const
 const TECHNICAL_TOKEN =
 	/^(?:\d+|\d{3,4}[pi]|[48]k|uhd|(?:proper|repack|rerip)\d*|s\d{1,3}(?:e\d{1,4})?|(?:bd|uhd|bluray)?remux|encoded?|web_*(?:dl(?:_?(?:mux|rip))?|rip|mux|hd)|hdtv|blu_?ray|bdmv|bdiso|br_?disk|(?:bd|uhd)_?(?:25|50|66|100)|(?:\d+x)?dvd_?[59]|dvd|dvdiso|video_ts|(?:full|complete)_?(?:disc|disk)|(?:dvd|bd|br)_?rip)$/i
 const CODEC_SUFFIX = /^(?:[hx]_?26[45]|avc\d*|hevc\d*|av0?1)(?:_(?:[hx]_?26[45]|avc\d*|hevc\d*|av0?1))*$/i
@@ -100,7 +98,7 @@ export function trackerReleaseResolution(release: ReleaseNameAndMetadata): Track
 }
 
 function releaseGroupSuffix(stem: string) {
-	const match = KNOWN_HYPHENATED_SUFFIX?.exec(stem) ?? GROUP_SUFFIX.exec(stem)
+	const match = KNOWN_LONG_SUFFIX?.exec(stem) ?? GROUP_SUFFIX.exec(stem)
 	const group = match?.slice(1).find(Boolean)
 	if (!(match && group)) {
 		return
@@ -125,13 +123,46 @@ function releaseGroupSuffix(stem: string) {
 	}
 }
 
+function hasTechnicalContext(title: string): boolean {
+	const tokens = normalizedTitle(title)
+	return (
+		exactResolution(title) !== undefined ||
+		webReleaseType(tokens) !== undefined ||
+		DISC_SOURCE.test(tokens) ||
+		FULL_DISC.test(tokens) ||
+		REMUX.test(tokens) ||
+		HDTV.test(tokens) ||
+		H264_CODEC.test(tokens) ||
+		H265_CODEC.test(tokens) ||
+		AV1_CODEC.test(tokens)
+	)
+}
+
+function releaseGroupMatch(stem: string) {
+	const suffix = releaseGroupSuffix(stem)
+	if (suffix) {
+		return { group: suffix.group, title: stem.slice(0, suffix.index) }
+	}
+
+	for (const pattern of BRACKETED_GROUPS) {
+		const match = pattern.exec(stem)
+		const group = match?.[1].trim()
+		if (!(match && group && knownGroups.has(group.toLowerCase()))) {
+			continue
+		}
+		const title = stem.slice(0, match.index) + stem.slice(match.index + match[0].length)
+		if (hasTechnicalContext(title)) {
+			return { group, title }
+		}
+	}
+}
+
 export function trackerReleaseGroup(name: string): string | undefined {
-	return releaseGroupSuffix(name.trim().replace(FILE_EXTENSION, ''))?.group
+	return releaseGroupMatch(name.trim().replace(FILE_EXTENSION, ''))?.group
 }
 
 function releaseTagTokens(stem: string) {
-	const suffix = releaseGroupSuffix(stem)
-	return normalizedTitle(stem.slice(0, suffix?.index))
+	return normalizedTitle(releaseGroupMatch(stem)?.title ?? stem)
 }
 
 function normalizedTitle(title: string) {

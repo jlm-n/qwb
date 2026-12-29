@@ -111,7 +111,15 @@ async function openFinder(
 							trackers,
 						}
 				const targetLabel = target.kind === 'cross-seed' ? crossSeedSourceName : 'Fixture Show'
-				return Promise.resolve(Response.json({ targetLabel, ...results, trackerCriteria: paging?.trackerCriteria, errors: [] }))
+				return Promise.resolve(
+					Response.json({
+						targetLabel,
+						...results,
+						criteria: request.criteria,
+						trackerCriteria: paging?.trackerCriteria,
+						errors: [],
+					})
+				)
 			}
 			case 'add-previews':
 				return Promise.resolve(Response.json(preview))
@@ -203,6 +211,26 @@ test('sorts by release priority and shows the reasons for the score', async () =
 	expect(breakdown.getByText('French, English')).toBeTruthy()
 })
 
+test('scores generic torrent alternatives with the explicitly submitted TV profile', async () => {
+	const target = { kind: 'torrent', hash: 'b'.repeat(40) } as const
+	const alternative = { ...release, name: 'Fixture.Title.1080p.BluRay.x264-NTb' }
+	const { panel, requests } = await openFinder(target, stopped, [alternative])
+	const mediaType = panel.getByRole('button', { name: (name) => name.includes('Media type') })
+	fireEvent.keyDown(mediaType, { key: 'ArrowDown' })
+	fireEvent.click(within(await screen.findByRole('listbox')).getByRole('option', { name: 'TV' }))
+	await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull())
+	await submitFinder(panel)
+	await waitFor(() => expect(requests).toHaveBeenCalledTimes(2))
+	expect(JSON.parse(String(requests.mock.calls[1][1]?.body)).criteria).toEqual({ mediaType: 'tv' })
+
+	const score = await panel.findByRole('button', {
+		name: (name) => name.startsWith('Priority score ') && name.endsWith(alternative.name),
+	})
+	fireEvent.click(score)
+	const breakdown = within(await screen.findByLabelText('Priority score breakdown'))
+	expect(breakdown.getByText('NTb · HD Blu-ray · Tier 1 · Sonarr')).toBeTruthy()
+})
+
 test('marks exact qBittorrent copies and can hide them without hiding unverified releases', async () => {
 	const present = { ...release, id: 'existing', name: 'Existing release', alreadyInQbittorrent: true }
 	const other = { ...release, id: 'unverified', name: 'Unverified release' }
@@ -285,11 +313,13 @@ test('shows a completed tracker while others are waiting and retries only the tr
 })
 
 test('loads C411 tracks once on demand and keeps the summary in the search results', async () => {
-	const { panel, requests, sent } = await openFinder(episodeTarget, stopped, [c411Release, release])
-	const action = panel.getByRole('button', { name: 'MediaInfo for C411 release' })
+	const qualifiedRelease = { ...c411Release, name: 'C411 release 1080p WEB-DL AVC-Fixture' }
+	const { panel, requests, sent } = await openFinder(episodeTarget, stopped, [qualifiedRelease, release])
+	const action = panel.getByRole('button', { name: `MediaInfo for ${qualifiedRelease.name}` })
 	const readPriority = () =>
 		Number(
-			panel.getByRole('button', { name: (name) => name.startsWith('Priority score ') && name.endsWith(c411Release.name) }).textContent
+			panel.getByRole('button', { name: (name) => name.startsWith('Priority score ') && name.endsWith(qualifiedRelease.name) })
+				.textContent
 		)
 	const beforeReport = readPriority()
 	expect(panel.getAllByRole('button', { name: (name) => name.startsWith('MediaInfo for ') })).toEqual([action])
@@ -338,7 +368,7 @@ test('loads omitted Blutopia tracks on demand', async () => {
 	const blutopia: TrackerRelease = {
 		...release,
 		id: 'blutopia-report',
-		name: 'Blutopia release',
+		name: 'Blutopia release 1080p WEB-DL AVC-Fixture',
 		tracker: 'Blutopia',
 		detailsUrl: 'https://blutopia.cc/torrents/99',
 		mediaInfoAvailable: true,
@@ -353,7 +383,7 @@ test('loads omitted Blutopia tracks on demand', async () => {
 	expect(row.queryByText('1 audio track')).toBeNull()
 	expect(sent()).toEqual([])
 	requests.mockResolvedValueOnce(Response.json({ available: true, audioTrackCount: 1, subtitleLanguages: ['ja', 'en', 'fr'] }))
-	const action = row.getByRole('button', { name: 'MediaInfo for Blutopia release' })
+	const action = row.getByRole('button', { name: `MediaInfo for ${blutopia.name}` })
 	fireEvent.click(action)
 	const languages = within(await row.findByRole('list', { name: 'Subtitle languages' }))
 	expect(languages.getByText('FR')).toBeTruthy()

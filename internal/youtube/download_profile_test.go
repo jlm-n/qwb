@@ -80,7 +80,7 @@ printf '%s\n' 'QWB_FILE "video.mkv"' 'QWB_DATE "20231231"'
 	if movie, err := os.ReadFile(stem + ".mkv"); err != nil || string(movie) != "synthetic video\n" {
 		t.Fatalf("downloaded video changed: %q, %v", movie, err)
 	}
-	if got, err := readEpisodeThumbnail(stem + ".jpg"); err != nil || len(got) == 0 {
+	if got, err := os.ReadFile(stem + ".jpg"); err != nil || len(got) == 0 {
 		t.Fatalf("missing episode JPEG: %v", err)
 	}
 	nfo, err := os.ReadFile(stem + ".nfo")

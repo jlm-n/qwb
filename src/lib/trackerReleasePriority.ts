@@ -1,5 +1,12 @@
 import type { TrackerRelease, TrackerTargetRef } from '../types/library-acquisition.ts'
 import {
+	type CustomFormatAdjustment,
+	type GroupPriority,
+	type TierProfile,
+	matchTrackerCustomFormats,
+	matchTrackerReleaseGroup,
+} from './trackerCustomFormats.ts'
+import {
 	type TrackerReleaseCodec,
 	type TrackerReleaseType,
 	type TrackerReleaseVideoFormat,
@@ -11,14 +18,9 @@ import {
 	trackerReleaseType,
 	trackerReleaseVideoFormats,
 } from './trackerReleaseTags.ts'
-import trashReleaseTiers from './trashReleaseTiers.json'
 
 export const TRACKER_PRIORITY_MAX = 100
 
-type TierSource = 'web' | 'hd-bluray' | 'uhd-bluray' | 'remux'
-type TierCategory = TierSource | `french-${TierSource}`
-type TierProfile = 'movies' | 'shows'
-type GroupPriority = { points: number; name?: string; tier?: number; category?: string; profile?: TierProfile | 'common' }
 type SourcePriority = { points: number; label: string }
 type VideoPriority = { points: number; codecs: TrackerReleaseCodec[]; formats: TrackerReleaseVideoFormat[] }
 type CrossSeedPriority = { points: number; count: number }
@@ -26,6 +28,8 @@ type SubtitlePriority = { points: number; french: boolean; english: boolean; kno
 
 export interface TrackerReleasePriority {
 	total: number
+	rawTotal: number
+	customFormats: CustomFormatAdjustment[]
 	group: GroupPriority
 	source: SourcePriority
 	video: VideoPriority
@@ -38,18 +42,6 @@ interface TrackerPriorityOptions {
 	subtitleLanguages?: (release: TrackerRelease) => readonly string[] | undefined
 }
 
-const tiers: Record<TierProfile, Partial<Record<TierCategory, Readonly<Record<string, number>>>>> = trashReleaseTiers
-const tierPoints = [36, 28, 20]
-const tierLabels: Record<TierCategory, string> = {
-	web: 'WEB',
-	'hd-bluray': 'HD Blu-ray',
-	'uhd-bluray': 'UHD Blu-ray',
-	remux: 'Remux',
-	'french-web': 'FR WEB',
-	'french-hd-bluray': 'FR HD Blu-ray',
-	'french-uhd-bluray': 'FR UHD Blu-ray',
-	'french-remux': 'FR Remux',
-}
 const sourcePoints: Record<TrackerReleaseType, SourcePriority> = {
 	'full-disc': { label: 'Full disc', points: 10 },
 	remux: { label: 'Remux', points: 20 },
@@ -63,28 +55,8 @@ const codecPoints: Record<TrackerReleaseCodec, number> = { h264: 3, h265: 6, av1
 const frenchCodes = new Set(['fr', 'fra', 'fre', 'french', 'français'])
 const englishCodes = new Set(['en', 'eng', 'english', 'anglais'])
 const languageSeparator = /[-_]/
-const sdrTag = /(?:^|[^\p{L}\p{N}])sdr(?:$|[^\p{L}\p{N}])/iu
-
-function categoryForRelease(
-	type: TrackerReleaseType | undefined,
-	medium: ReturnType<typeof trackerReleaseMedium>,
-	resolution: string | undefined
-): TierSource | undefined {
-	if (type === 'web-dl' || type === 'webrip') {
-		return 'web'
-	}
-	if (type === 'remux' && (medium === 'Blu-ray' || medium === undefined)) {
-		return 'remux'
-	}
-	if ((type === 'encode' || type === undefined) && medium === 'Blu-ray') {
-		if (resolution === '2160p') {
-			return 'uhd-bluray'
-		}
-		if (resolution === '1080p' || resolution === '1080i' || resolution === '720p') {
-			return 'hd-bluray'
-		}
-	}
-}
+const torrentExtension = /\.torrent$/i
+const seasonMarker = /(?:^|[^\p{L}\p{N}])s\d{1,3}(?:e\d{1,4})?(?=$|[^\p{L}\p{N}])/iu
 
 function profileForTarget(kind: TrackerPriorityOptions['kind']): TierProfile | undefined {
 	if (kind === 'movie') {
@@ -93,39 +65,6 @@ function profileForTarget(kind: TrackerPriorityOptions['kind']): TierProfile | u
 	if (kind === 'show' || kind === 'episode' || kind === 'season') {
 		return 'shows'
 	}
-}
-
-function lookupTier(profile: TierProfile, source: TierSource, name: string, isSDR: boolean) {
-	const french: TierCategory = `french-${source}`
-	const categories = isSDR && french === 'french-uhd-bluray' ? [source] : [source, french]
-	for (const category of categories) {
-		const tier = tiers[profile][category]?.[name]
-		if (typeof tier === 'number' && tierPoints[tier - 1] !== undefined) {
-			return { tier, category }
-		}
-	}
-}
-
-function groupPriority(release: TrackerRelease, category: TierSource | undefined, profile: TierProfile | undefined): GroupPriority {
-	const name = trackerReleaseGroup(release.name)
-	if (!(name && category)) {
-		return { points: 0, name }
-	}
-	const normalizedName = name.toLowerCase()
-	const isSDR = sdrTag.test(release.name)
-	if (profile) {
-		const matched = lookupTier(profile, category, normalizedName, isSDR)
-		if (matched) {
-			return { points: tierPoints[matched.tier - 1], name, tier: matched.tier, category: tierLabels[matched.category], profile }
-		}
-	} else {
-		const movie = lookupTier('movies', category, normalizedName, isSDR)
-		const show = lookupTier('shows', category, normalizedName, isSDR)
-		if (movie && show && movie.tier === show.tier && movie.category === show.category) {
-			return { points: tierPoints[movie.tier - 1], name, tier: movie.tier, category: tierLabels[movie.category], profile: 'common' }
-		}
-	}
-	return { points: 0, name }
 }
 
 function sourcePriority(type: TrackerReleaseType | undefined, medium: ReturnType<typeof trackerReleaseMedium>): SourcePriority {
@@ -177,14 +116,26 @@ export function calculateTrackerReleasePriorities(
 			const type = trackerReleaseType(release)
 			const medium = trackerReleaseMedium(release)
 			const resolution = trackerReleaseExactResolution(release)
-			const group = groupPriority(release, categoryForRelease(type, medium, resolution), profile)
-			const source = sourcePriority(type, medium)
 			const video = videoPriority(release.name)
+			const evidence = {
+				title: release.name.trim().replace(torrentExtension, ''),
+				group: trackerReleaseGroup(release.name),
+				type,
+				medium,
+				resolution: resolution === undefined ? undefined : Number.parseInt(resolution, 10),
+				videoFormats: video.formats,
+			}
+			const releaseProfile = profile ?? (seasonMarker.test(evidence.title) ? 'shows' : undefined)
+			const group = matchTrackerReleaseGroup(evidence, releaseProfile)
+			const customFormats = matchTrackerCustomFormats(evidence, releaseProfile)
+			const source = sourcePriority(type, medium)
 			const count = opportunities.get(release.id) ?? 0
 			const crossSeed = { points: Math.min(count * 4, 12), count }
 			const subtitles = subtitlePriority(subtitleLanguages?.(release) ?? release.subtitleLanguages)
-			const total = group.points + source.points + video.points + crossSeed.points + subtitles.points
-			return [release.id, { total, group, source, video, crossSeed, subtitles }]
+			const base = group.points + source.points + video.points + crossSeed.points + subtitles.points
+			const rawTotal = customFormats.reduce((total, { points }) => total + points, base)
+			const total = Math.min(TRACKER_PRIORITY_MAX, Math.max(0, rawTotal))
+			return [release.id, { total, rawTotal, customFormats, group, source, video, crossSeed, subtitles }]
 		})
 	)
 }

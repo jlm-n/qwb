@@ -315,6 +315,7 @@ type downloadOutput struct {
 	line       []byte
 	truncated  bool
 	diagnostic string
+	storageErr error
 	filename   string
 	date       string
 	index      int
@@ -364,8 +365,15 @@ func (output *downloadOutput) flush() {
 		if ts, err := strconv.ParseFloat(strings.Trim(strings.TrimPrefix(line, "QWB_TIMESTAMP "), `"`), 64); err == nil && ts > 0 && ts < 253402300800 {
 			output.timestamp = int64(ts)
 		}
-	case strings.HasPrefix(line, "ERROR:"):
+	case strings.HasPrefix(line, "ERROR:"), strings.HasPrefix(line, "[PYI-") && strings.Contains(line, ":ERROR]"):
 		output.diagnostic = compactError(line)
+		message := strings.ToLower(line)
+		switch {
+		case strings.Contains(message, "no space left on device"):
+			output.storageErr = syscall.ENOSPC
+		case strings.Contains(message, "disk quota exceeded"):
+			output.storageErr = syscall.EDQUOT
+		}
 	}
 }
 
@@ -431,23 +439,26 @@ func (s *Service) downloadVideo(ctx context.Context, job DownloadJob) error {
 		return fmt.Errorf("Could not load YouTube download settings: %w", err)
 	}
 
-	// A private process-owned directory is the only destination passed to yt-dlp.
-	// The final copy and publication use rooted operations on the configured media folder.
-	staging, err := os.MkdirTemp("", "qwb-youtube-download-*")
+	staging, err := s.openDownloadStaging()
 	if err != nil {
-		return errors.New("Could not create the temporary YouTube download folder.")
+		return err
 	}
-	defer os.RemoveAll(staging)
-	staging, err = filepath.EvalSymlinks(staging)
+	defer staging.Close()
+	workspace, cleanup, err := createDownloadWorkspace(staging)
 	if err != nil {
-		return errors.New("Could not resolve the temporary YouTube download folder.")
+		return err
+	}
+	defer cleanup()
+	workdir, err := downloadWorkspacePath(workspace)
+	if err != nil {
+		return err
 	}
 	output := downloadOutput{progress: func(phase string, value *float64) {
 		s.queue.Progress(job.ID, phase, value)
 	}}
 	cmd := exec.CommandContext(ctx, s.downloads.binary, downloadArgs(video.ID, settings)...)
 	configureDownloadProcess(cmd)
-	cmd.Dir = staging
+	configureDownloadWorkspace(cmd, workdir)
 	cmd.Stdout, cmd.Stderr = &output, &output
 	cmd.WaitDelay = 5 * time.Second
 	if err := cmd.Run(); err != nil {
@@ -457,15 +468,18 @@ func (s *Service) downloadVideo(ctx context.Context, job DownloadJob) error {
 			return &ytDLPDownloadError{message: "The YouTube download timed out.", retryable: true}
 		case ctx.Err() != nil:
 			return errors.New("The YouTube download was interrupted.")
+		case output.storageErr != nil:
+			failure := downloadWriteError("download the video in the YouTube staging folder", downloadStagingFolder, output.storageErr)
+			return &ytDLPDownloadError{message: failure.Error()}
 		case output.diagnostic != "":
-			message := strings.ReplaceAll(output.diagnostic, staging, "[temporary folder]")
+			message := strings.ReplaceAll(output.diagnostic, workdir, "[temporary folder]")
 			return &ytDLPDownloadError{message: message, retryable: ytDLPCanRetry(message)}
 		default:
 			return &ytDLPDownloadError{message: "yt-dlp could not download this video."}
 		}
 	}
 	output.flush()
-	movie, ext, err := openDownloadOutput(staging, output.filename)
+	movie, ext, err := openDownloadOutput(workspace, workdir, output.filename)
 	if err != nil {
 		return err
 	}
@@ -512,7 +526,7 @@ func (s *Service) downloadVideo(ctx context.Context, job DownloadJob) error {
 	if namingDate == "" && !video.DateApproximate {
 		namingDate = downloadAirDate(strings.ReplaceAll(seasonDate, "-", ""))
 	}
-	thumbnail, err := loadEpisodeThumbnail(ctx, staging)
+	thumbnail, err := loadEpisodeThumbnail(ctx, workspace, workdir)
 	if err != nil {
 		slog.Warn("Could not prepare YouTube episode thumbnail", "video", video.ID, "error", err)
 	}
@@ -562,24 +576,24 @@ func (s *Service) checkAutomaticFolder(ctx context.Context, folder *os.Root, sou
 	return nil
 }
 
-func openDownloadOutput(staging, output string) (*os.File, string, error) {
+func openDownloadOutput(workspace *os.Root, workdir, output string) (*os.File, string, error) {
 	if output == "" {
 		return nil, "", errInvalidOutput
 	}
 	if !filepath.IsAbs(output) {
-		output = filepath.Join(staging, output)
+		output = filepath.Join(workdir, output)
 	}
 	filename := filepath.Base(output)
 	ext := strings.ToLower(filepath.Ext(filename))
-	if filepath.Clean(output) != filepath.Join(staging, filename) ||
+	if filepath.Clean(output) != filepath.Join(workdir, filename) ||
 		strings.TrimSuffix(filename, filepath.Ext(filename)) != "video" || !isLocalVideoExtension(ext) {
 		return nil, "", errInvalidOutput
 	}
-	info, err := os.Lstat(output)
+	info, err := workspace.Lstat(filename)
 	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 {
 		return nil, "", errInvalidOutput
 	}
-	file, err := os.Open(output)
+	file, err := workspace.Open(filename)
 	if err != nil {
 		return nil, "", errInvalidOutput
 	}

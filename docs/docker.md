@@ -1,6 +1,6 @@
 # Deploy QWB with Docker
 
-QWB 1.3.11 runs the Go API and its embedded web app in a single server process. The image is available for `linux/amd64` and `linux/arm64`. It connects to qBittorrent 5.2 or later using a server-side API token. Pin `ghcr.io/jlm-n/qwb:1.3.11` to deploy this version.
+QWB 1.3.12 runs the Go API and its embedded web app in a single server process. The image is available for `linux/amd64` and `linux/arm64`. It connects to qBittorrent 5.2 or later using a server-side API token. Pin `ghcr.io/jlm-n/qwb:1.3.12` to deploy this version.
 
 <a id="go-backend-preview"></a>
 
@@ -8,7 +8,7 @@ QWB 1.3.11 runs the Go API and its embedded web app in a single server process. 
 
 1. Finish any torrent additions still in progress on the old server. Stop it and back up the entire `/data` volume, including `qwb.conf`, the SQLite databases and any SQLite sidecar files. [Back up data](site/guides/operations.md#back-up-data)
 2. Reuse the `/data` and media mounts, qBittorrent credentials, account origin, process UID/GID and MCP token. The Go server uses the saved inventory and Monitoring databases. Owners of existing Go accounts can reuse their Go authentication database and origin.
-3. Set the image to `ghcr.io/jlm-n/qwb:1.3.11`. The image listens on port `15173` by default. To preserve an existing `5173` container port and proxy configuration, set `QWB_PORT=5173`. Configure the [HTTPS proxy](#secure-browser-access) before starting QWB.
+3. Set the image to `ghcr.io/jlm-n/qwb:1.3.12`. The image listens on port `15173` by default. To preserve an existing `5173` container port and proxy configuration, set `QWB_PORT=5173`. Configure the [HTTPS proxy](#secure-browser-access) before starting QWB.
 4. Installations coming from Better Auth use a separate `/data/auth-go.sqlite`. Keep `auth.sqlite` in the backup for rollback. Set the [Go authentication variables](#configure-authentication), issue a first administrator invitation, then invite the previous users to register passkeys in Go.
 
 To verify the saved inventory before scanning media, set all five [automatic refresh intervals](site/guides/configuration.md#refresh-intervals) to `0` during the upgrade. Check the existing library data and qBittorrent status before restoring your usual schedules. If you also use YouTube, keep its sources paused during the check to suspend scheduled downloads.
@@ -52,7 +52,7 @@ Use the [Compose example](../compose.example.yaml). It loads runtime settings fr
 
 | Compose option | Default or example |
 | --- | --- |
-| `QWB_IMAGE` | `ghcr.io/jlm-n/qwb:1.3.11` pins the Go release |
+| `QWB_IMAGE` | `ghcr.io/jlm-n/qwb:1.3.12` pins the Go release |
 | `QWB_ENV_FILE` | `./tools/.env` |
 | `QWB_HOST_BIND` | `127.0.0.1` |
 | `QWB_HOST_PORT` | `5173` |
@@ -96,7 +96,7 @@ Copy the [QWB template](../tools/unraid.xml) to `/boot/config/plugins/dockerMan/
 
 | Setting | Value |
 | --- | --- |
-| Repository | `ghcr.io/jlm-n/qwb:1.3.11` |
+| Repository | `ghcr.io/jlm-n/qwb:1.3.12` |
 | Network | Bridge or a private Docker network shared with the reverse proxy |
 | Proxy backend port | `5173/tcp` in the template. The port mapping must match `QWB_PORT`. |
 | `QWB_ORIGIN` | Exact browser HTTPS origin, such as `https://qwb.example.net` |
@@ -118,7 +118,7 @@ In the channel's source settings, choose **All channel videos** or **Selected pl
 
 Sources, imported archive IDs and verification history are stored in `/data/youtube.sqlite` by default. Keep the existing writable `/data` mapping in Unraid. A native installation can set `QWB_YOUTUBE_YTDLP_PATH` to an installed executable. [YouTube library plan](youtube-library-plan.md)
 
-For local files and downloads, map your YouTube share to `/youtube` and set `QWB_YOUTUBE_MEDIA_DIR=/youtube` in `qwb.conf`. Use read/write access to create source folders and download videos. Scans support a read-only mount. In each source, choose **Actions → Set local folder** and select or enter a relative path. Saving creates missing directories under the mounted root. **Scan folder** reads only that directory. **Refresh YouTube** scans all assigned directories and checks all sources, including paused ones, for new video metadata. Manual refresh updates the library without starting downloads. Downloads use `yt-dlp` and FFmpeg and need temporary space in the container's temporary directory. Set `TMPDIR` to a separate writable Docker mount if needed for large videos.
+For local files and downloads, map your YouTube share to `/youtube` and set `QWB_YOUTUBE_MEDIA_DIR=/youtube` in `qwb.conf`. Use read/write access to create source folders and download videos. Scans support a read-only mount. In each source, choose **Actions → Set local folder** and select or enter a relative path. Saving creates missing directories under the mounted root. **Scan folder** reads only that directory. **Refresh YouTube** scans all assigned directories and checks all sources, including paused ones, for new video metadata. Manual refresh updates the library without starting downloads.
 
 In **Actions → Edit source**, enable the source and set its automatic check interval. The first successful check records the current videos as a baseline. Later checks download newly observed videos into the assigned directory, skipping files already on disk and IDs already in the archive. A paused source or an interval of `0` disables its automatic downloads. Set `QWB_YOUTUBE_DOWNLOAD_CONCURRENCY` in `qwb.conf` to run up to eight individual downloads at a time. The default is one.
 
@@ -131,6 +131,14 @@ If the mount already contains a folder per channel or playlist, choose **Scan Yo
 **Download settings** defines a default profile for resolution, container, subtitles, metadata, and cover art. Sources can use that profile or save their own under **Actions → Download settings**. QWB stores the settings in `youtube.sqlite`.
 
 New YouTube downloads save a same-name `.jpg` alongside the video when YouTube provides a usable thumbnail. Dated episodes also save an `.nfo` with the title, air date and episode number. The video filename keeps `SYYYYEYYYYMMDD` followed by the six-digit daily index. The `.plexmatch` in each season folder maps this to season `YYYY` and episode `MMDD` plus the daily index. Existing artwork, NFO files and `.plexmatch` files are preserved. In Plex Media Server 1.43.1 or later, select **Plex NFO Series** for the YouTube library and enable **Use local assets**. The Plex process needs read access to the files and their folders. [Plex NFO metadata](https://support.plex.tv/articles/using-nfo-metadata-files-with-plex/) · [Local artwork in Plex](https://support.plex.tv/articles/200220717-local-media-assets-tv-shows/) · [Plex match hints](https://support.plex.tv/articles/plexmatch/)
+
+### Temporary download storage
+
+Each YouTube download uses a private job directory under `<QWB_YOUTUBE_MEDIA_DIR>/.qwb-download-staging`. With the usual `/youtube` mount, QWB creates these directories under `/youtube/.qwb-download-staging`. yt-dlp and FFmpeg use them for partial files and remuxing. The bundled yt-dlp executable also needs the staging filesystem to allow execution while it extracts its runtime libraries. [PyInstaller temporary directory behavior](https://pyinstaller.org/en/latest/operating-mode.html#how-the-one-file-program-works)
+
+To put temporary files on a separate disk in Unraid, add a read/write **Path** mapping from a directory on that disk to `/youtube/.qwb-download-staging` and keep the main `/youtube` mapping. Give the configured `PUID` and `PGID` write access to both locations. Allow room in staging for the separate audio and video streams and their merged output. QWB then copies the finished video to the season folder and computes its CRC32 checksum before publication. If both locations share one volume, it must have space for both copies while QWB publishes the episode. Allow more space for concurrent downloads.
+
+On QWB 1.3.11, mount a writable directory from a filesystem that allows execution at `/qwb-tmp` and set `TMPDIR=/qwb-tmp` in the Docker environment. You can also set `DENO_DIR=/qwb-tmp/qwb-deno` there to move the Deno cache. Recreate the container to apply the environment and mounts.
 
 ## Patreon sources
 
@@ -151,11 +159,11 @@ QWB_PATREON_DOWNLOAD_CONCURRENCY=1
 
 ## Build and publish
 
-Push a version tag to publish the container to GHCR. A stable tag such as `v1.3.11` publishes that version and also updates `latest`. A prerelease gets its own version tag. Both release types include `linux/amd64` and `linux/arm64`. [GitHub release workflow](../.github/workflows/release.yml)
+Push a version tag to publish the container to GHCR. A stable tag such as `v1.3.12` publishes that version and also updates `latest`. A prerelease gets its own version tag. Both release types include `linux/amd64` and `linux/arm64`. [GitHub release workflow](../.github/workflows/release.yml)
 
 ```sh
-git tag -a v1.3.11 -m 'Release QWB v1.3.11'
-git push origin v1.3.11
+git tag -a v1.3.12 -m 'Release QWB v1.3.12'
+git push origin v1.3.12
 ```
 
 The workflow uses the repository’s `GITHUB_TOKEN` to publish the image. If an existing GHCR package rejects the push, grant the repository **Write** access under the package’s **Manage Actions access** settings. [GitHub package access settings](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility)

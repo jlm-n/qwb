@@ -25,6 +25,7 @@ import {
 	type TorrentAddPreview,
 	type TrackerRelease,
 	type TrackerReleaseTracks,
+	type TrackerSearchCriteria,
 	type TrackerSearchOptions,
 	type TrackerSearchResponse,
 	type TrackerSearchSourceTorrent,
@@ -340,7 +341,7 @@ function releaseColumns(
 			key: 'priority',
 			label: 'Priority',
 			compact: { cellClassName: 'max-lg:absolute max-lg:right-1.5 max-lg:top-1.5' },
-			sort: (release) => priorities.get(release.id)?.total ?? null,
+			sort: (release) => priorities.get(release.id)?.rawTotal ?? null,
 			cell: (release) => {
 				const priority = priorities.get(release.id)
 				return priority && <TrackerPriorityScore priority={priority} releaseName={release.name} />
@@ -589,6 +590,16 @@ function SourceTorrentSummary({ torrent }: { torrent?: TrackerSearchSourceTorren
 	)
 }
 
+function releaseScoringKind(kind: TrackerTargetRef['kind'], criteria?: TrackerSearchCriteria): TrackerTargetRef['kind'] {
+	if (criteria?.mediaType === 'movie') {
+		return 'movie'
+	}
+	if (criteria?.mediaType === 'tv' || criteria?.tvdbId || criteria?.season !== undefined || criteria?.episode !== undefined) {
+		return 'show'
+	}
+	return kind
+}
+
 function TrackerReleaseTable({
 	kind,
 	tableId,
@@ -619,16 +630,17 @@ function TrackerReleaseTable({
 	const crossSeed = kind === 'cross-seed'
 	const showSizeDifference = crossSeed || kind === 'torrent'
 	const mediaInfo = useTrackerReleaseMediaInfo()
+	const scoringKind = releaseScoringKind(kind, search.data?.criteria)
 	const priorities = useMemo(
 		() =>
 			calculateTrackerReleasePriorities(releases, {
-				kind,
+				kind: scoringKind,
 				subtitleLanguages: (release) => {
 					const report = mediaInfo.states.get(release.id)
 					return report?.status === 'ready' ? report.data.subtitleLanguages : undefined
 				},
 			}),
-		[kind, releases, mediaInfo.states]
+		[scoringKind, releases, mediaInfo.states]
 	)
 	const [opportunitiesOnly, setOpportunitiesOnly] = useLibraryTablePreference<boolean>(
 		tableId,

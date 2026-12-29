@@ -13,7 +13,6 @@ import (
 	"os"
 	"os/exec"
 	"path"
-	"path/filepath"
 	"strings"
 	"time"
 )
@@ -58,9 +57,9 @@ func publishEpisodeAssets(season *os.Root, file publishedVideo, thumbnail []byte
 	logEpisodeAssetError(file.Path, stem+".nfo", writeEpisodeAsset(season, stem+".nfo", contents))
 }
 
-func loadEpisodeThumbnail(ctx context.Context, staging string) ([]byte, error) {
+func loadEpisodeThumbnail(ctx context.Context, workspace *os.Root, workdir string) ([]byte, error) {
 	for _, ext := range []string{".jpg", ".jpeg", ".png", ".webp", ".avif"} {
-		data, err := readEpisodeThumbnail(filepath.Join(staging, "video"+ext))
+		data, err := readEpisodeThumbnail(workspace, "video"+ext)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
@@ -70,16 +69,17 @@ func loadEpisodeThumbnail(ctx context.Context, staging string) ([]byte, error) {
 		if _, err := jpeg.DecodeConfig(bytes.NewReader(data)); err == nil {
 			return data, nil
 		}
-		return convertEpisodeThumbnail(ctx, data)
+		return convertEpisodeThumbnail(ctx, workdir, data)
 	}
 	return nil, nil
 }
 
-func convertEpisodeThumbnail(ctx context.Context, data []byte) ([]byte, error) {
+func convertEpisodeThumbnail(ctx context.Context, workdir string, data []byte) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "ffmpeg", "-nostdin", "-loglevel", "error", "-protocol_whitelist", "pipe",
 		"-i", "pipe:0", "-frames:v", "1", "-c:v", "mjpeg", "-f", "image2pipe", "pipe:1")
+	configureDownloadWorkspace(cmd, workdir)
 	cmd.Stdin = bytes.NewReader(data)
 	output := limitedBuffer{limit: maxEpisodeThumbnailBytes}
 	cmd.Stdout = &output
@@ -95,19 +95,23 @@ func convertEpisodeThumbnail(ctx context.Context, data []byte) ([]byte, error) {
 	return output.buffer.Bytes(), nil
 }
 
-func readEpisodeThumbnail(filename string) ([]byte, error) {
-	info, err := os.Lstat(filename)
+func readEpisodeThumbnail(workspace *os.Root, filename string) ([]byte, error) {
+	info, err := workspace.Lstat(filename)
 	if err != nil {
 		return nil, err
 	}
 	if !info.Mode().IsRegular() || info.Size() > maxEpisodeThumbnailBytes {
 		return nil, errors.New("invalid episode thumbnail file")
 	}
-	file, err := os.Open(filename)
+	file, err := workspace.Open(filename)
 	if err != nil {
 		return nil, err
 	}
 	defer file.Close()
+	current, err := file.Stat()
+	if err != nil || !os.SameFile(info, current) {
+		return nil, errors.New("invalid episode thumbnail file")
+	}
 	data, err := io.ReadAll(io.LimitReader(file, maxEpisodeThumbnailBytes+1))
 	if err != nil {
 		return nil, err

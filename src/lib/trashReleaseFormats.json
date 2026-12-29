@@ -1,0 +1,7487 @@
+{
+	"revision": "51ee0123f6375f2fcf4d2eaf87441bcce6cf08ae",
+	"movies": {
+		"unwanted": [
+			{
+				"key": "3d",
+				"name": "3D",
+				"scores": {
+					"default": -10000,
+					"german": -35000,
+					"german-anime": -35000
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "(?<=\\b[12]\\d{3}\\b).*(\\b|_)(3d|[fh]?sbs|half[ ._-]ou)(\\b|_)"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\b(BluRay3D)\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\b(BD3D)\\b"
+						}
+					}
+				]
+			},
+			{
+				"key": "av1",
+				"name": "AV1",
+				"scores": {
+					"default": -10000,
+					"sqp-1-2160p": -10000,
+					"anime-radarr": -10000,
+					"german": -35000,
+					"german-anime": -35000
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": true,
+						"fields": {
+							"value": "\\bAV1\\b"
+						}
+					}
+				]
+			},
+			{
+				"key": "bad-dual-groups",
+				"name": "Bad Dual Groups",
+				"scores": {
+					"default": -10000,
+					"french-multi-vf": 0,
+					"french-multi-vo": 0,
+					"french-vostfr": 0,
+					"german": 0,
+					"german-anime": 0
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(alfaHD.*)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(BAT)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(BlackBit)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(BNd)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(C\\.A\\.A)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(C76)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Cory)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(CYPHER)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(EniaHD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(EXTREME)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(FF)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(FOXX)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(G4RiS)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(GUEIRA)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(LCD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(MGE\\b.*)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(MLH)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(N3G4N)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(OldT)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(ONLYMOViE)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(PD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(PTHome)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(RiPER)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(RK)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(SiGLA)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Tars)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(TM\\b)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(tokar86a)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(TURG)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(TvR)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(vnlls)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(WTV)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(XiQUEXiQUE)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Yatogam1)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(YusukeFLA)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(ZigZag)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(ZNM)$"
+						}
+					}
+				]
+			},
+			{
+				"key": "black-and-white-editions",
+				"name": "Black and White Editions",
+				"scores": {
+					"default": -10000,
+					"german": -35000,
+					"german-anime": -35000
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "(?<=\\b[12]\\d{3}\\b).*\\b((B(lack)?[ ._-]?(out|(and|[n&])?[ ._-]?(W(hite)?|Chrome))))\\b(?!$)"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "(?<=\\b[12]\\d{3}\\b).*\\b(Monochrome)\\b(?!$)"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "(?<=\\b[12]\\d{3}\\b).*\\b(Noir)\\b(?!$)"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "(?<=\\b[12]\\d{3}\\b).*\\b(Shush[ ._-]?Cut)\\b(?!$)"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "(?<=\\b[12]\\d{3}\\b).*\\b((No|Minus)[ ._-]?Colou?r)\\b(?!$)"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "(?<=\\b[12]\\d{3}\\b).*\\b(Gr[ae]y([ ._-]?(scale))?)\\b(?!$)"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "(?<=\\b[12]\\d{3}\\b).*\\b(Darkness?[ ._-]?(and|&)[ ._-]?(Light))\\b(?!$)"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": "^(Noir)$"
+						}
+					}
+				]
+			},
+			{
+				"key": "br-disk",
+				"name": "BR-DISK",
+				"scores": {
+					"default": -10000,
+					"german": -35000,
+					"german-anime": -35000
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": true,
+						"fields": {
+							"value": "^(?!.*\\b((?<!HD[._ -]|HD)DVD|BDRip|MKV|XviD|WMV|d3g|(BD)?REMUX|^(?=.*1080p)(?=.*HEVC)|[xh][-_. ]?26[45]|German.*[DM]L|((?<=\\d{4}).*German.*([DM]L)?)(?=.*\\b(AVC|HEVC|VC[-_. ]?1|MVC|MPEG[-_. ]?2)\\b))\\b)(((?=.*\\b(Blu[-_. ]?ray|BD|HD[-_. ]?DVD)\\b)(?=.*\\b(AVC|HEVC|VC[-_. ]?1|MVC|MPEG[-_. ]?2|BDMV|ISO)\\b))|^((?=.*\\b(((?=.*\\b((.*_)?COMPLETE.*|Dis[ck])\\b)(?=.*(Blu[-_. ]?ray|HD[-_. ]?DVD)))|3D[-_. ]?BD|BR[-_. ]?DISK|Full[-_. ]?Blu[-_. ]?ray|^((?=.*((BD|UHD)[-_. ]?(25|50|66|100|ISO)))))))).*"
+						}
+					}
+				]
+			},
+			{
+				"key": "extras",
+				"name": "Extras",
+				"scores": {
+					"default": -10000,
+					"german": -35000,
+					"german-anime": -35000
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": true,
+						"fields": {
+							"value": "(?<=\\b[12]\\d{3}\\b).*\\b(Extras|Bonus|Extended[ ._-]Clip)\\b"
+						}
+					}
+				]
+			},
+			{
+				"key": "french-lq",
+				"name": "FR LQ",
+				"scores": {
+					"default": -10000
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\b(Bandix|CZ\\d+|EXTREME|GA(Ï|I)A|HMiDiMADRiDi|Hush|KILLERMIX|LiBERTAD|LTa?TM|MONiCO|NEWCINE|R(PZ|ZP)|ShowFR|VERCLAM|ViKi47|Wawa-?(city|mania|porno)?|ZW)\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\b(ACOOL|AlioZ|ASPHiXiAS|AViTECH|AZAZE|Balibalo|BLABLASTREAM|DDLFRENCH(ORG)?|FERVEX|FReeZeR|GHOSTSPiRiT|GHZ|GLaDOS|GZR|HEVCBay|JiHeff|KR4K3N|Matmatha|MKVXTEAM|Monchat|NLX5|NOMAD|NORRIS|PiCKLES|PREUMS|qctimb3rlandqc|ReBoT|ROLLED|SCREEN|SHiFT|SKRiN|TicaDow|Tokushi|Tonyk|TOXIC|TUTUTE|UNiKORN|Zombie)\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\b((Cpasbien|CPB)|ANONA|AT|bigZT|Boheme|BOL|CINeHD|Cortex91|DOLL4R|Dread[ .-]?Team|Dropse|EZTV([ ._-]re)?|FGT|Firetown|FUN|HDMIDIMADRIDI|JetAnime|L-?O-?L|NewZT|NG|RARBG|STVFRV|SubZero|T9|Time2Watch|TIREXO|Torrent9|WebAnime|YIFY|YTS|ZONE|ZT)\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\b(AKLHD|ARKRiL|BossBaby|Champion9|Copycomic|CR4ZYTiME|EASPORTS|EliteT|FUNKKY|FZTeam|GOBO2S|HD2|LION|LMPS|LNA3d|MACK4|MeMyl|METALLIKA|MGD|Moorea81|Moviz|Muxman|Mystic|MZC|MZi?SYS|N3TFL1X|NoelMaison|nutella|OMERTA|Papaya|PIKACHU|PULSE|Q7|RELiC|SANCTUAIRE|SHARKS|SP3CTR|Spow|STR4NGE|TeamSuW|TORRiD|TSN999|TVPSLO|Upmix|VATFER|Wakanim|WaNeZt|WINCHESTER|WITA)\\b"
+						}
+					}
+				]
+			},
+			{
+				"key": "generated-dynamic-hdr",
+				"name": "Generated Dynamic HDR",
+				"scores": {
+					"default": -10000,
+					"german": 0,
+					"german-anime": 0
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(BiTOR)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(DepraveD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Flights)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(GuyZo|BR-GuyZo)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(SasukeducK)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(SumVision)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(tarunk9c)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(VD0N)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(VECTOR)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(VisionXpert)$"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\b(dv|dovi|dolby[ .]?v(ision)?)\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\bHDR10(\\+|P(lus)?\\b)"
+						}
+					}
+				]
+			},
+			{
+				"key": "line-mic-dubbed",
+				"name": "Line/Mic Dubbed",
+				"scores": {
+					"default": -10000,
+					"german": -35000,
+					"german-anime": -35000
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\b(LD|AC3LD|Line[ .-]?Dubbed)\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\b(MD|AC3MD|Mic[ .-]?Dubbed)\\b"
+						}
+					}
+				]
+			},
+			{
+				"key": "lq",
+				"name": "LQ",
+				"scores": {
+					"default": -10000,
+					"german": -35000,
+					"german-anime": -35000
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(126811)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\b(24xHD)\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(41RGB)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(4K4U)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(AOC)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(AROMA)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(aXXo)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(AZAZE)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(BARC0DE)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(BAUCKLEY)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(BdC)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(beAst)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(BTM)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(C1NEM4)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(C4K)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(CDDHD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(CHAOS)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(CHD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(CiNE)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(CLEANUP)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(COLLECTiVE)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(CREATiVE24)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(CrEwSaDe)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(CTFOH)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(d3g)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(DDR)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(DNL)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(DRX)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(E)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(EPiC)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(EuReKA)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(FaNGDiNG0)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Feranki1980)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(FGT)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(FMD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(FRDS)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(FS)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(FZHD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(GalaxyRG)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(GHD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(GPTHD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(HDHUB4U)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(10bit-)?HDS$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(HDT)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(HDTime)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(HDWinG)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(iNTENSO)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(iPlanet)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(iVy)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(jennaortega(UHD)?)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(JFF)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(KC)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(KiNGDOM)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(KIRA)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(L0SERNIGHT)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(LAMA)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Leffe)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Liber8)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(LiGaS)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(LUCY)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(MarkII)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(MeGusta)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Mesc)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(mHD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(mSD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(MTeam|MT)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(MySiLU)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(NhaNc3)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(nHD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(nikt0)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "NoGr(ou)?p"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(nSD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(OFT)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "Pahe(\\.(ph|in))?\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(PATOMiEL)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(PRODJi)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(PSA)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(PTNK)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(RARBG)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(RBB)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(RDN)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Rifftrax)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(RU4HD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(SANTi)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Scene)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(SHD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(ShieldBearer)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(STUTTERSHIT)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(SUNSCREEN)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(SyncUP)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(TBS)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(TEKNO3D)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Tigole)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(TIKO)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(VISIONPLUSHDR(-X|1000)?)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(WAF)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(WiKi)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(x0r)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(YIFY)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(YTS(.(MX|LT|AG))?)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Zeus)$"
+						}
+					}
+				]
+			},
+			{
+				"key": "lq-release-title",
+				"name": "LQ (Release Title)",
+				"scores": {
+					"default": -10000,
+					"german": -35000,
+					"german-anime": -35000
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\b(1XBET)\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\b(BEN[ ._-]THE[ ._-]MEN)\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "(-D3US|D3US-)"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "(?<!\\bweb[ ._-]?(dl|rip)?\\b.*)-(EVO)\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\b(Feranki1980)\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\b(GalaxyRG)\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(?!.*\\bMA\\b.*\\bWEB-?DL\\b).*\\b(HHWEB)\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "(?<!-)\\b(jennaortega(UHD)?)\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "(?<!\\bweb[ ._-]?(dl|rip)?\\b.*)-(PiRaTeS)\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\b(R&H)\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\b(READ(\\s|\\.)+NOTE)\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(?=.*\\b(CMv4)\\b).*\\b(SiCFoI)\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\b(SWTYBLZ)\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\b(TeeWee)\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\b(TEKNO3D)\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "(?<!\\b(remux).*?)\\b(unkn0wn)\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\b(Will1869)\\b"
+						}
+					}
+				]
+			},
+			{
+				"key": "no-rlsgroup",
+				"name": "No-RlsGroup",
+				"scores": {
+					"default": -10000,
+					"german": -35000
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": true,
+						"required": false,
+						"fields": {
+							"value": "."
+						}
+					}
+				]
+			},
+			{
+				"key": "obfuscated",
+				"name": "Obfuscated",
+				"scores": {
+					"default": -10000,
+					"german": -35000
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "-4P\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "-4Planet\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "-AsRequested\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "-BUYMORE\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "-Chamele0n\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "-GEROV\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "-iNC0GNiTO\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "-NZBGeek\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "-Obfuscated\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "-postbot\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "-Rakuv\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "(?<=\\b[12]\\d{3}\\b).*(Scrambled)\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "-WhiteRev\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "-xpost\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "-WRTEAM\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "-CAPTCHA\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "_nzb\\b"
+						}
+					}
+				]
+			},
+			{
+				"key": "retags",
+				"name": "Retags",
+				"scores": {
+					"default": -10000,
+					"german": -35000
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\[rartv\\]"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\[rarbg\\]"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\[eztvx?[ ._-]?(io|re|to)?\\]"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\[TGx\\]"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "[.]VAV\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "[.]heb\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\b(ORARBG)\\b"
+						}
+					}
+				]
+			},
+			{
+				"key": "scene",
+				"name": "Scene",
+				"scores": {
+					"default": -10000,
+					"french-multi-vf": 0,
+					"french-multi-vo": 0,
+					"french-vostfr": 0,
+					"german": 0,
+					"german-anime": 0
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": true,
+						"fields": {
+							"value": "^(?=.*(\\b\\d{3,4}p\\b).*([_. ]WEB[_. ])(?!DL)\\b)|\\b(-CAKES|-GGEZ|-GGWP|-GLHF|-GOSSIP|-NAISU|-KOGI|-PECULATE|-SLOT|-EDITH|-ETHEL|-ELEANOR|-B2B|-SPAMnEGGS|-FTP|-DiRT|-SYNCOPY|-BAE|-SuccessfulCrab|-NHTFS|-SURCODE|-B0MBARDIERS|-D3US|-BROTHERHOOD|-W4K|-STRiKES)"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": "\\b(INFLATE|DEFLATE)\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": "\\b(GERMAN)\\b"
+						}
+					}
+				]
+			},
+			{
+				"key": "sing-along-versions",
+				"name": "Sing-Along Versions",
+				"scores": {
+					"default": -10000,
+					"german": -35000,
+					"german-anime": -35000
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": true,
+						"fields": {
+							"value": "(?<=\\b[12]\\d{3}\\b).*\\b(Sing[-_. ]Along)\\b"
+						}
+					}
+				]
+			},
+			{
+				"key": "upscaled",
+				"name": "Upscaled",
+				"scores": {
+					"default": -10000,
+					"german": -35000,
+					"german-anime": -35000
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "(?<=\\b[12]\\d{3}\\b)(?=.*\\b(HEVC)\\b)(?=.*\\b(AI)\\b)"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\b(AIU(P|S|PS))\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\b(GuyZo|BR-GuyZo)\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\b((Upscale)?Re-?graded?)\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\b(RW)\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\b(The[ ._-]?Upscaler)\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "(?<=\\b[12]\\d{3}\\b).*\\b(AI[ ._-]?(Enhanced?|Remaster(ed)?)|UPS(UHD)?|Upscaled?([ ._-]?UHD)?|UpRez)\\b"
+						}
+					}
+				]
+			}
+		],
+		"repacks": [
+			{
+				"key": "repack-proper",
+				"name": "Repack/Proper",
+				"scores": {
+					"default": 5,
+					"anime-radarr": 1,
+					"french-anime-multi": 1,
+					"french-anime-vostfr": 1,
+					"sqp-4-ma-hybrid": 1
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": true,
+						"fields": {
+							"value": "\\b(Repack|Proper|Rerip)\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": "\\b((repack|proper)[23])\\b|\\bREAL\\.(REAL\\.)?(PROPER|REPACK)\\b"
+						}
+					}
+				]
+			},
+			{
+				"key": "repack2",
+				"name": "Repack2",
+				"scores": {
+					"default": 6,
+					"anime-radarr": 2,
+					"french-anime-multi": 2,
+					"french-anime-vostfr": 2,
+					"sqp-4-ma-hybrid": 2
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": true,
+						"fields": {
+							"value": "\\b((repack|proper)2)\\b|\\b(REAL\\.(PROPER|REPACK))\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": "\\b((repack|proper)3)\\b|\\bREAL\\.(REAL\\.)(PROPER|REPACK)\\b"
+						}
+					}
+				]
+			},
+			{
+				"key": "repack3",
+				"name": "Repack3",
+				"scores": {
+					"default": 7,
+					"anime-radarr": 3,
+					"french-anime-multi": 3,
+					"french-anime-vostfr": 3,
+					"sqp-4-ma-hybrid": 3
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": true,
+						"fields": {
+							"value": "\\b((repack|proper)3)\\b|\\b(REAL\\.REAL\\.(PROPER|REPACK))\\b"
+						}
+					}
+				]
+			}
+		],
+		"goldenRule": [
+			{
+				"key": "x265-no-hdrdv",
+				"name": "x265 (no HDR/DV)",
+				"scores": {
+					"default": -10000,
+					"german": -35000,
+					"german-anime": -35000
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": true,
+						"fields": {
+							"value": "[xh][ ._-]?265|\\bHEVC(\\b|\\d)"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": "\\b(dv|dovi|dolby[ .]?v(ision)?|hdr(10(P(lus)?)?)?|pq)\\b"
+						}
+					},
+					{
+						"implementation": "ResolutionSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": 2160
+						}
+					}
+				]
+			},
+			{
+				"key": "x265-hd",
+				"name": "x265 (HD)",
+				"scores": {
+					"default": -10000,
+					"german": 0,
+					"german-anime": 0
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": true,
+						"fields": {
+							"value": "[xh][ ._-]?265|\\bHEVC(\\b|\\d)"
+						}
+					},
+					{
+						"implementation": "ResolutionSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": 2160
+						}
+					}
+				]
+			}
+		],
+		"tiers": [
+			{
+				"key": "french-hd-bluray-tier-01",
+				"category": "french-hd-bluray",
+				"tier": 1,
+				"name": "FR HD Bluray Tier 01",
+				"scores": {
+					"default": 1800,
+					"french-anime-multi": 1250,
+					"french-anime-vostfr": 1250,
+					"french-multi-vf": 1800,
+					"french-multi-vo": 1800,
+					"french-vostfr": 0
+				},
+				"specifications": [
+					{
+						"implementation": "SourceSpecification",
+						"negate": false,
+						"required": true,
+						"fields": {
+							"value": 9
+						}
+					},
+					{
+						"implementation": "QualityModifierSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": 5
+						}
+					},
+					{
+						"implementation": "ResolutionSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": 2160
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(BDHD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(FoX)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(FRATERNiTY)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(FrIeNdS)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(MAX)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Psaro)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(YODA)$"
+						}
+					}
+				]
+			},
+			{
+				"key": "french-hd-bluray-tier-02",
+				"category": "french-hd-bluray",
+				"tier": 2,
+				"name": "FR HD Bluray Tier 02",
+				"scores": {
+					"default": 1750,
+					"french-anime-multi": 1200,
+					"french-anime-vostfr": 1200,
+					"french-multi-vf": 1750,
+					"french-multi-vo": 1750,
+					"french-vostfr": 0
+				},
+				"specifications": [
+					{
+						"implementation": "SourceSpecification",
+						"negate": false,
+						"required": true,
+						"fields": {
+							"value": 9
+						}
+					},
+					{
+						"implementation": "QualityModifierSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": 5
+						}
+					},
+					{
+						"implementation": "ResolutionSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": 2160
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(HDForever)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(HeavyWeight)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(MARBLECAKE)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(MYSTERiON)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(NoNE)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(ONLY)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(ONLYMOViE)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(TkHD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(UTT)$"
+						}
+					}
+				]
+			},
+			{
+				"key": "french-remux-tier-01",
+				"category": "french-remux",
+				"tier": 1,
+				"name": "FR Remux Tier 01",
+				"scores": {
+					"default": 1950,
+					"french-multi-vf": 1950,
+					"french-multi-vo": 1950,
+					"french-vostfr": 0
+				},
+				"specifications": [
+					{
+						"implementation": "QualityModifierSpecification",
+						"negate": false,
+						"required": true,
+						"fields": {
+							"value": 5
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(BlackAngel)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Choco)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(HDForever)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(MAX)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(ONLY)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Psaro)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Sicario)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Tezcat74)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(TyrellCorp)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Zapax)$"
+						}
+					}
+				]
+			},
+			{
+				"key": "french-remux-tier-02",
+				"category": "french-remux",
+				"tier": 2,
+				"name": "FR Remux Tier 02",
+				"scores": {
+					"default": 1900,
+					"french-multi-vf": 1900,
+					"french-multi-vo": 1900,
+					"french-vostfr": 0
+				},
+				"specifications": [
+					{
+						"implementation": "QualityModifierSpecification",
+						"negate": false,
+						"required": true,
+						"fields": {
+							"value": 5
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(BDHD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(FtLi)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Goldenyann)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(HeavyWeight)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(KTM)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(MARBLECAKE)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(MUSTANG)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Obi)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(PEPiTE)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Q(UEBE)?C63)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(ROMKENT)$"
+						}
+					}
+				]
+			},
+			{
+				"key": "french-uhd-bluray-tier-01",
+				"category": "french-uhd-bluray",
+				"tier": 1,
+				"name": "FR UHD Bluray Tier 01",
+				"scores": {
+					"default": 1800,
+					"french-multi-vf": 1800,
+					"french-multi-vo": 1800,
+					"french-vostfr": 0
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(FLOP)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(FRATERNiTY)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(FoX)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Psaro)$"
+						}
+					},
+					{
+						"implementation": "ResolutionSpecification",
+						"negate": false,
+						"required": true,
+						"fields": {
+							"value": 2160
+						}
+					},
+					{
+						"implementation": "QualityModifierSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": 5
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": "\\bSDR\\b"
+						}
+					},
+					{
+						"implementation": "SourceSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": 7
+						}
+					},
+					{
+						"implementation": "SourceSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": 8
+						}
+					}
+				]
+			},
+			{
+				"key": "french-uhd-bluray-tier-02",
+				"category": "french-uhd-bluray",
+				"tier": 2,
+				"name": "FR UHD Bluray Tier 02",
+				"scores": {
+					"default": 1750,
+					"french-multi-vf": 1750,
+					"french-multi-vo": 1750,
+					"french-vostfr": 0
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(DUSTiN)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(FCK)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(FrIeNdS)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(QUALiTY)$"
+						}
+					},
+					{
+						"implementation": "ResolutionSpecification",
+						"negate": false,
+						"required": true,
+						"fields": {
+							"value": 2160
+						}
+					},
+					{
+						"implementation": "QualityModifierSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": 5
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": "\\bSDR\\b"
+						}
+					},
+					{
+						"implementation": "SourceSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": 7
+						}
+					},
+					{
+						"implementation": "SourceSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": 8
+						}
+					}
+				]
+			},
+			{
+				"key": "french-web-tier-01",
+				"category": "french-web",
+				"tier": 1,
+				"name": "FR WEB Tier 01",
+				"scores": {
+					"default": 1700,
+					"french-anime-multi": 1150,
+					"french-anime-vostfr": 1150,
+					"french-multi-vf": 1700,
+					"french-multi-vo": 1700,
+					"french-vostfr": 0
+				},
+				"specifications": [
+					{
+						"implementation": "SourceSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": 7
+						}
+					},
+					{
+						"implementation": "SourceSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": 8
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(BONBON)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(FCK)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(FW)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(FoX)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(FRATERNiTY)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(FrIeNdS)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(MOONLY)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(MTDK)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(PATOPESTO)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Psaro)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(RG)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(SUPPLY)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(TFA)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(TiNA)$"
+						}
+					}
+				]
+			},
+			{
+				"key": "french-web-tier-02",
+				"category": "french-web",
+				"tier": 2,
+				"name": "FR WEB Tier 02",
+				"scores": {
+					"default": 1650,
+					"french-anime-multi": 1100,
+					"french-anime-vostfr": 1100,
+					"french-multi-vf": 1650,
+					"french-multi-vo": 1650,
+					"french-vostfr": 0
+				},
+				"specifications": [
+					{
+						"implementation": "SourceSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": 7
+						}
+					},
+					{
+						"implementation": "SourceSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": 8
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(ALLDAYiN)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(ARK01)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(HeavyWeight)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(NEO)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(NoNe)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(ONLYMOViE)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(POTO)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Slay3R)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(TkHD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(WaCkS)$"
+						}
+					}
+				]
+			},
+			{
+				"key": "hd-bluray-tier-01",
+				"category": "hd-bluray",
+				"tier": 1,
+				"name": "HD Bluray Tier 01",
+				"scores": {
+					"default": 1800,
+					"sqp-1-1080p": 1100,
+					"sqp-1-web-1080p": 1100,
+					"sqp-1-2160p": 1100,
+					"sqp-1-web-2160p": 1100,
+					"french-multi-vf": 0,
+					"german-anime": 1050
+				},
+				"specifications": [
+					{
+						"implementation": "SourceSpecification",
+						"negate": false,
+						"required": true,
+						"fields": {
+							"value": 9
+						}
+					},
+					{
+						"implementation": "QualityModifierSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": 5
+						}
+					},
+					{
+						"implementation": "ResolutionSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": 2160
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(ATELiER)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(BBQ)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(BMF)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(c0kE)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Chotab)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(CRiSC)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(CtrlHD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(D-Z0N3)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Dariush)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(decibeL)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(DON)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(EbP)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(EDPH)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Geek)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(LolHD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(NCmt)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(PTer)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(TayTO)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(TDD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(TnP)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(VietHD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(ZQ)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(ZoroSenpai)$"
+						}
+					}
+				]
+			},
+			{
+				"key": "hd-bluray-tier-02",
+				"category": "hd-bluray",
+				"tier": 2,
+				"name": "HD Bluray Tier 02",
+				"scores": {
+					"default": 1750,
+					"sqp-1-1080p": 1050,
+					"sqp-1-web-1080p": 1050,
+					"sqp-1-2160p": 1050,
+					"sqp-1-web-2160p": 1050,
+					"french-multi-vf": 0,
+					"german-anime": 1000
+				},
+				"specifications": [
+					{
+						"implementation": "SourceSpecification",
+						"negate": false,
+						"required": true,
+						"fields": {
+							"value": 9
+						}
+					},
+					{
+						"implementation": "QualityModifierSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": 5
+						}
+					},
+					{
+						"implementation": "ResolutionSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": 2160
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(EA)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(HiDt)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(HiSD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(iFT)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(NTb)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(QOQ)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(SA89)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(sbR)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(SoLaR)$"
+						}
+					}
+				]
+			},
+			{
+				"key": "hd-bluray-tier-03",
+				"category": "hd-bluray",
+				"tier": 3,
+				"name": "HD Bluray Tier 03",
+				"scores": {
+					"default": 1700,
+					"sqp-1-1080p": 1000,
+					"sqp-1-web-1080p": 1000,
+					"sqp-1-2160p": 1000,
+					"sqp-1-web-2160p": 1000,
+					"french-multi-vf": 0,
+					"german-anime": 950
+				},
+				"specifications": [
+					{
+						"implementation": "SourceSpecification",
+						"negate": false,
+						"required": true,
+						"fields": {
+							"value": 9
+						}
+					},
+					{
+						"implementation": "QualityModifierSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": 5
+						}
+					},
+					{
+						"implementation": "ResolutionSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": 2160
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(BHDStudio)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(hallowed)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(HiFi)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(HONE)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(LoRD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(playHD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(SPHD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(W4NK3R)$"
+						}
+					}
+				]
+			},
+			{
+				"key": "remux-tier-01",
+				"category": "remux",
+				"tier": 1,
+				"name": "Remux Tier 01",
+				"scores": {
+					"default": 1950,
+					"anime-radarr": 975,
+					"french-multi-vf": 0
+				},
+				"specifications": [
+					{
+						"implementation": "QualityModifierSpecification",
+						"negate": false,
+						"required": true,
+						"fields": {
+							"value": 5
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(3L)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(ATELiER)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(BiZKiT)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(BLURANiUM)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(BMF)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(CiNEPHiLES)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(FraMeSToR)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(PiRAMiDHEAD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(PmP)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(WiLDCAT)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(ZQ)$"
+						}
+					}
+				]
+			},
+			{
+				"key": "remux-tier-02",
+				"category": "remux",
+				"tier": 2,
+				"name": "Remux Tier 02",
+				"scores": {
+					"default": 1900,
+					"anime-radarr": 950,
+					"french-multi-vf": 0
+				},
+				"specifications": [
+					{
+						"implementation": "QualityModifierSpecification",
+						"negate": false,
+						"required": true,
+						"fields": {
+							"value": 5
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(NCmt)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(playBD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(SiCFoI)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(SURFINBIRD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(TEPES)$"
+						}
+					}
+				]
+			},
+			{
+				"key": "remux-tier-03",
+				"category": "remux",
+				"tier": 3,
+				"name": "Remux Tier 03",
+				"scores": {
+					"default": 1850,
+					"anime-radarr": 925,
+					"french-multi-vf": 0
+				},
+				"specifications": [
+					{
+						"implementation": "QualityModifierSpecification",
+						"negate": false,
+						"required": true,
+						"fields": {
+							"value": 5
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(12GaugeShotgun)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(decibeL)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(EPSiLON)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(HiFi)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(iFT)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(KRaLiMaRKo)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(NTb)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(PTP)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(SumVision)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(TOA)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(TRiToN)$"
+						}
+					}
+				]
+			},
+			{
+				"key": "uhd-bluray-tier-01",
+				"category": "uhd-bluray",
+				"tier": 1,
+				"name": "UHD Bluray Tier 01",
+				"scores": {
+					"default": 1800,
+					"sqp-1-2160p": 1100,
+					"sqp-1-web-2160p": 1100,
+					"sqp-2": 2300,
+					"sqp-5": 2300,
+					"french-multi-vf": 0
+				},
+				"specifications": [
+					{
+						"implementation": "QualityModifierSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": 5
+						}
+					},
+					{
+						"implementation": "SourceSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": 7
+						}
+					},
+					{
+						"implementation": "SourceSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": 8
+						}
+					},
+					{
+						"implementation": "ResolutionSpecification",
+						"negate": false,
+						"required": true,
+						"fields": {
+							"value": 2160
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(ATELiER)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(CtrlHD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(MainFrame)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(DON)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(W4NK3R)$"
+						}
+					}
+				]
+			},
+			{
+				"key": "uhd-bluray-tier-02",
+				"category": "uhd-bluray",
+				"tier": 2,
+				"name": "UHD Bluray Tier 02",
+				"scores": {
+					"default": 1750,
+					"sqp-1-2160p": 1050,
+					"sqp-1-web-2160p": 1050,
+					"sqp-2": 2200,
+					"sqp-5": 2200,
+					"french-multi-vf": 0
+				},
+				"specifications": [
+					{
+						"implementation": "QualityModifierSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": 5
+						}
+					},
+					{
+						"implementation": "SourceSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": 7
+						}
+					},
+					{
+						"implementation": "SourceSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": 8
+						}
+					},
+					{
+						"implementation": "ResolutionSpecification",
+						"negate": false,
+						"required": true,
+						"fields": {
+							"value": 2160
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(HiDt)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(HQMUX)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(RandomBytes)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(SoLaR)$"
+						}
+					}
+				]
+			},
+			{
+				"key": "uhd-bluray-tier-03",
+				"category": "uhd-bluray",
+				"tier": 3,
+				"name": "UHD Bluray Tier 03",
+				"scores": {
+					"default": 1700,
+					"sqp-1-2160p": 1000,
+					"sqp-1-web-2160p": 1000,
+					"sqp-2": 2100,
+					"sqp-5": 2100,
+					"french-multi-vf": 0
+				},
+				"specifications": [
+					{
+						"implementation": "QualityModifierSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": 5
+						}
+					},
+					{
+						"implementation": "SourceSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": 7
+						}
+					},
+					{
+						"implementation": "SourceSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": 8
+						}
+					},
+					{
+						"implementation": "ResolutionSpecification",
+						"negate": false,
+						"required": true,
+						"fields": {
+							"value": 2160
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(BHDStudio)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(hallowed)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(HONE)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(PTer)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(SPHD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(WEBDV)$"
+						}
+					}
+				]
+			},
+			{
+				"key": "web-tier-01",
+				"category": "web",
+				"tier": 1,
+				"name": "WEB Tier 01",
+				"scores": {
+					"default": 1700,
+					"sqp-4-ma-hybrid": 30,
+					"french-multi-vf": 0,
+					"german-anime": 350
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(ABBIE)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(AJP69)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(APEX|PAXA|PEXA|XEPA)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(BLUTONiUM)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(BYNDR)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(CMRG)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(CRFW)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(CRUD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(FLUX)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(GNOME)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(HONE)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(KiNGS)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Kitsune)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(MADSKY)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(NOSiViD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(NTb)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(NTG)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(RAWR)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(SiC)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(TEPES)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(TheFarm)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(ZoroSenpai)$"
+						}
+					},
+					{
+						"implementation": "SourceSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": 7
+						}
+					},
+					{
+						"implementation": "SourceSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": 8
+						}
+					}
+				]
+			},
+			{
+				"key": "web-tier-02",
+				"category": "web",
+				"tier": 2,
+				"name": "WEB Tier 02",
+				"scores": {
+					"default": 1650,
+					"french-multi-vf": 0,
+					"sqp-4-ma-hybrid": 20,
+					"german-anime": 250
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(CHORTLE)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(dB)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Flights)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(MiU)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(monkee)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(MZABI)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(PHOENiX)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(playWEB)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(SbR)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(SMURF)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(TOMMY)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(XEBEC|4KBEC|CEBEX)$"
+						}
+					},
+					{
+						"implementation": "SourceSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": 7
+						}
+					},
+					{
+						"implementation": "SourceSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": 8
+						}
+					}
+				]
+			},
+			{
+				"key": "web-tier-03",
+				"category": "web",
+				"tier": 3,
+				"name": "WEB Tier 03",
+				"scores": {
+					"default": 1600,
+					"sqp-4-ma-hybrid": 10,
+					"french-multi-vf": 0,
+					"german-anime": 150
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(BLOOM)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Dooky)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(FIEND)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(GNOMiSSiON)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(NINJACENTRAL)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(NPMS)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(ROCCaT)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(SiGMA)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(SLiGNOME)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(SwAgLaNdEr)$"
+						}
+					},
+					{
+						"implementation": "SourceSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": 7
+						}
+					},
+					{
+						"implementation": "SourceSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": 8
+						}
+					}
+				]
+			},
+			{
+				"key": "french-scene",
+				"category": "french-scene",
+				"tier": 4,
+				"name": "FR Scene Groups",
+				"scores": {
+					"default": 1500,
+					"french-anime-multi": 1500,
+					"french-anime-vostfr": 1500,
+					"french-multi-vf": 1500,
+					"french-multi-vo": 1500,
+					"french-vostfr": 0
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(4FR)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(AiR3D|AiRDOCS|AiRFORCE|AiRLiNE|AiRTV|AKLHD|AMB3R|ANMWR|AVON|AYMO|AZR)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(BANKAi|BAWLS|BiPOLAR|BLACKPANTERS|BODIE|BOOLZ|BRiNK|BTT)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(CARAPiLS|CiELOS|CiNEMA|CMBHD|CoRa|COUAC|CRYPT0)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(D4KiD|DEAL|DiEBEX|DUPLI|DUSS)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(ENJOi|EUBDS)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(FHD|FiDELiO|FiDO|ForceBleue|FREAMON|FRENCHDEADPOOL2|FRiES|FUTiL|FWDHD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(GHOULS|GiMBAP|GLiMMER|Goatlove)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(HERC|HiggsBoson|HiRoSHiMa|HYBRiS|HyDe)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(JMT|JoKeR|JUSTICELEAGUE)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(KAZETV)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(L0SERNiGHT|LaoZi|LeON|LOFiDEL|LOST|LOWIMDB|LUCKY|LYPSG)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(MAGiCAL|MANGACiTY|MAXAGAZ|MaxiBeNoul|McNULTY|MELBA|MiND|MORELAND|MUNSTER|MUxHD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(NERDHD|NERO|NrZ|NTK)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(OBSTACLE|OohLaLa|OOKAMI)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(PANZeR|PATHECROUTE|Penrose|PiNKPANTERS|PKPTRS|PRiDEHD|PROPJOE|PURE|PUREWASTEOFBW)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(ROUGH|RUDE|Ryotox)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(SAFETY|SASHiMi|SEiGHT|SESKAPiLE|SHEEEiT|SHiNiGAMi(UHD)?|SiGeRiS|SILVIODANTE|SLEEPINGFOREST|SODAPOP|S4LVE|SPINE|SPOiLER|STRINGERBELL|Sunday26th|SUNRiSE)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(tFR|THENiGHTMAREiNHD|THiNK|THREESOME|TiMELiNE|TSuNaMi)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(UKDHD|UKDTV|ULSHD|Ulysse|(US)?UNSKiLLED|URY)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(VENUE|VFC|VoMiT)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Wednesday29th)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(ZEST|ZiRCON)$"
+						}
+					}
+				]
+			}
+		]
+	},
+	"shows": {
+		"unwanted": [
+			{
+				"key": "av1",
+				"name": "AV1",
+				"scores": {
+					"default": -10000,
+					"anime-sonarr": -10000,
+					"german": -35000,
+					"german-anime": -35000
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": true,
+						"fields": {
+							"value": "\\bAV1\\b"
+						}
+					}
+				]
+			},
+			{
+				"key": "bad-dual-groups",
+				"name": "Bad Dual Groups",
+				"scores": {
+					"default": -10000,
+					"french-multi-vf": 0,
+					"french-multi-vo": 0,
+					"german": 0,
+					"german-anime": 0
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(alfaHD.*)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(BAT)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(BiOMA)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(BlackBit)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(BNd)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(C\\.A\\.A)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(C76)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Cory)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(CYPHER)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(EniaHD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(EXTREME)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(FF)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(FOXX)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(G4RiS)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(GUEIRA)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(LCD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(MLH)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(N3G4N)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(OldT)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(PD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(PTHome)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(RiPER)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(RK)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(SiGLA)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Tars)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(tokar86a)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(TURG)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(vnlls)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(WTV)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(XiQUEXiQUE)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Yatogam1)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(YusukeFLA)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(ZigZag)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(ZNM)$"
+						}
+					}
+				]
+			},
+			{
+				"key": "br-disk",
+				"name": "BR-DISK",
+				"scores": {
+					"default": -10000,
+					"german": -35000,
+					"german-anime": -35000
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": true,
+						"fields": {
+							"value": "^(?!.*\\b((?<!HD[._ -]|HD)DVD|BDRip|MKV|XviD|WMV|d3g|(BD)?REMUX|^(?=.*1080p)(?=.*HEVC)|[xh][-_. ]?26[45]|German.*[DM]L|((?<=\\d{4}).*German.*([DM]L)?)(?=.*\\b(AVC|HEVC|VC[-_. ]?1|MVC|MPEG[-_. ]?2)\\b))\\b)(((?=.*\\b(Blu[-_. ]?ray|BD|HD[-_. ]?DVD)\\b)(?=.*\\b(AVC|HEVC|VC[-_. ]?1|MVC|MPEG[-_. ]?2|BDMV|ISO)\\b))|^((?=.*\\b(((?=.*\\b((.*_)?COMPLETE.*|Dis[ck])\\b)(?=.*(Blu[-_. ]?ray|HD[-_. ]?DVD)))|3D[-_. ]?BD|BR[-_. ]?DISK|Full[-_. ]?Blu[-_. ]?ray|^((?=.*((BD|UHD)[-_. ]?(25|50|66|100|ISO)))))))).*"
+						}
+					}
+				]
+			},
+			{
+				"key": "br-disk-btn",
+				"name": "BR-DISK (BTN)",
+				"scores": {
+					"default": -10000
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": true,
+						"fields": {
+							"value": "^(?!.*\\b((?<!HD[._ -]|HD)DVD|BDRip|MKV|XviD|WMV|d3g|(BD)?REMUX|^(?=.*1080p)(?=.*HEVC)|[x][-_. ]?26[45]|German.*[DM]L|((?<=\\d{4}).*German.*([DM]L)?)(?=.*\\b(AVC|HEVC|VC[-_. ]?1|MVC|MPEG[-_. ]?2)\\b))\\b)(((?=.*\\b(Blu[-_. ]?ray|BD|HD[-_. ]?DVD)\\b)(?=.*\\b(AVC|HEVC|VC[-_. ]?1|MVC|MPEG[-_. ]?2|BDMV|ISO|H[ ._-]?26[45])\\b))|^((?=.*\\b(((?=.*\\b((.*_)?COMPLETE.*|Dis[ck])\\b)(?=.*(Blu[-_. ]?ray|HD[-_. ]?DVD)))|3D[-_. ]?BD|BR[-_. ]?DISK|Full[-_. ]?Blu[-_. ]?ray|^((?=.*((BD|UHD)[-_. ]?(25|50|66|100|ISO)))))))).*"
+						}
+					}
+				]
+			},
+			{
+				"key": "bw",
+				"name": "BW",
+				"scores": {
+					"default": -10000,
+					"german": -35000,
+					"german-anime": -35000
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "(?<=\\bS\\d+(E\\d+)?\\b).*\\b((B(lack)?[ ._-]?(out|(and|[n&])?[ ._-]?(W(hite)?|Chrome))))\\b(?!$)"
+						}
+					}
+				]
+			},
+			{
+				"key": "extras",
+				"name": "Extras",
+				"scores": {
+					"default": -10000,
+					"german": -35000,
+					"german-anime": -35000
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": true,
+						"fields": {
+							"value": "(?<=\\bS\\d+\\b).*\\b(Extras|Bonus|Extended[ ._-]Clip)\\b"
+						}
+					}
+				]
+			},
+			{
+				"key": "french-lq",
+				"name": "FR LQ",
+				"scores": {
+					"default": -10000
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\b(Bandix|CZ\\d+|EXTREME|GA(Ï|I)A|HMiDiMADRiDi|Hush|KILLERMIX|LiBERTAD|LTa?TM|MONiCO|NEWCINE|R(PZ|ZP)|ShowFR|VERCLAM|ViKi47|Wawa-?(city|mania|porno)?|ZW)\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\b(ACOOL|AlioZ|ASPHiXiAS|AViTECH|AZAZE|Balibalo|BLABLASTREAM|DDLFRENCH(ORG)?|FERVEX|FReeZeR|GHOSTSPiRiT|GHZ|GLaDOS|GZR|HEVCBay|JiHeff|KR4K3N|Matmatha|MKVXTEAM|Monchat|NLX5|NOMAD|NORRIS|PiCKLES|PREUMS|qctimb3rlandqc|ReBoT|ROLLED|SCREEN|SHiFT|SKRiN|TicaDow|Tokushi|Tonyk|TOXIC|TUTUTE|UNiKORN|Zombie)\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\b((Cpasbien|CPB)|ANONA|AT|bigZT|Boheme|BOL|CINeHD|Cortex91|DOLL4R|Dread[ .-]?Team|Dropse|EZTV([ ._-]re)?|FGT|Firetown|FUN|HDMIDIMADRIDI|JetAnime|L-?O-?L|NewZT|NG|RARBG|STVFRV|SubZero|T9|Time2Watch|TIREXO|Torrent9|WebAnime|YIFY|YTS|ZONE|ZT)\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\b(AKLHD|ARKRiL|BossBaby|Champion9|Copycomic|CR4ZYTiME|EASPORTS|EliteT|FUNKKY|FZTeam|GOBO2S|HD2|LION|LMPS|LNA3d|MACK4|MeMyl|METALLIKA|MGD|Moorea81|Moviz|Muxman|Mystic|MZC|MZi?SYS|N3TFL1X|NoelMaison|nutella|OMERTA|Papaya|PIKACHU|PULSE|Q7|RELiC|SANCTUAIRE|SHARKS|SP3CTR|Spow|STR4NGE|TeamSuW|TORRiD|TSN999|TVPSLO|Upmix|VATFER|Wakanim|WaNeZt|WINCHESTER|WITA)\\b"
+						}
+					}
+				]
+			},
+			{
+				"key": "lq",
+				"name": "LQ",
+				"scores": {
+					"default": -10000,
+					"german": -35000,
+					"german-anime": -35000
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(126811)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(BRiNK)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(BTM)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(CHX)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(CTFOH)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(d3g)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(DepraveD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(EVO)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Feranki1980)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(FGT)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(FMD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(GHOSTS)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(HiQVE)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(iNTENSO)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(iVy)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(JFF)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(KC)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(MeGusta)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(nhanc3)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(OFT)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "Pahe(\\.(ph|in))?\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(PSA)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(SasukeducK)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(SHD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(ShieldBearer)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(TBS)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(TG)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(VIDEOHOLE)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(worldmkv)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(XLF)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Zero00)$"
+						}
+					}
+				]
+			},
+			{
+				"key": "lq-release-title",
+				"name": "LQ (Release Title)",
+				"scores": {
+					"default": -10000,
+					"german": -35000,
+					"german-anime": -35000
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\b(BEN[ ._-]THE[ ._-]MEN)\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "(?=.*?(\\b2160p\\b))(?=.*?(\\bBiTOR\\b))"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\b(CREATiVE24)\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\b(Feranki1980)\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\b(R&H)\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\b(TeeWee)\\b"
+						}
+					}
+				]
+			},
+			{
+				"key": "no-rlsgroup",
+				"name": "No-RlsGroup",
+				"scores": {
+					"default": -10000,
+					"german": -35000
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": true,
+						"required": false,
+						"fields": {
+							"value": "."
+						}
+					}
+				]
+			},
+			{
+				"key": "obfuscated",
+				"name": "Obfuscated",
+				"scores": {
+					"default": -10000,
+					"german": -35000
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "-4P\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "-4Planet\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "-AsRequested\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "-BUYMORE\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "-Chamele0n\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "-GEROV\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "-iNC0GNiTO\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "-NZBGeek\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "-Obfuscated\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "-postbot\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "-Rakuv\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "(?<=\\bS\\d+\\b).*(Scrambled)\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "-WhiteRev\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "-xpost\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "-WRTEAM\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "-CAPTCHA\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "_nzb\\b"
+						}
+					}
+				]
+			},
+			{
+				"key": "retags",
+				"name": "Retags",
+				"scores": {
+					"default": -10000,
+					"german": -35000
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "[.]heb\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\[eztvx?[ ._-]?(io|re|to)?\\]"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\[rarbg\\]"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\[rartv\\]"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\[TGx\\]"
+						}
+					}
+				]
+			},
+			{
+				"key": "scene",
+				"name": "Scene",
+				"scores": {
+					"default": -10000,
+					"french-multi-vf": 0,
+					"french-multi-vo": 0,
+					"german": 0,
+					"german-anime": 0
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": true,
+						"fields": {
+							"value": "^(?=.*(\\b\\d{3,4}p\\b).*([_. ]WEB[_. ])(?!DL)\\b)|\\b(-CAKES|-GGEZ|-GGWP|-GLHF|-GOSSIP|-NAISU|-KOGI|-PECULATE|-SLOT|-EDITH|-ETHEL|-ELEANOR|-B2B|-SPAMnEGGS|-FTP|-DiRT|-SYNCOPY|-BAE|-SuccessfulCrab|-NHTFS|-SURCODE|-B0MBARDIERS|-D3US|-BROTHERHOOD|-W4K|-STRiKES)"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": "\\b(INFLATE|DEFLATE[)\\]]?)$"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": "\\b(GERMAN)$"
+						}
+					}
+				]
+			},
+			{
+				"key": "upscaled",
+				"name": "Upscaled",
+				"scores": {
+					"default": -10000,
+					"german": -35000,
+					"german-anime": -35000
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "(?<=\\b\\d{3,4}p\\b)(?=.*\\b(HEVC)\\b)(?=.*\\b(AI)\\b)"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\b(AIU(P|S|PS))\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\b((Upscale)?Re-?graded?)\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\b(RW)\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "\\b(The[ ._-]?Upscaler)\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "(?<=\\b\\d{3,4}p\\b).*\\b(AI[ ._-]?(Enhanced?|Remaster(ed)?)|UPS(UHD)?|Upscaled?([ ._-]?UHD)?|UpRez)\\b"
+						}
+					}
+				]
+			}
+		],
+		"repacks": [
+			{
+				"key": "repack-proper",
+				"name": "Repack/Proper",
+				"scores": {
+					"default": 5,
+					"anime-sonarr": 1,
+					"french-anime-multi": 1,
+					"french-anime-vostfr": 1
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": true,
+						"fields": {
+							"value": "\\b(Repack|Proper|Rerip)\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": "\\b((repack|proper)[23])\\b|\\bREAL\\.(REAL\\.)?(PROPER|REPACK)\\b"
+						}
+					}
+				]
+			},
+			{
+				"key": "repack2",
+				"name": "Repack2",
+				"scores": {
+					"default": 6,
+					"anime-sonarr": 2,
+					"french-anime-multi": 2,
+					"french-anime-vostfr": 2
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": true,
+						"fields": {
+							"value": "\\b((repack|proper)2)\\b|\\b(REAL\\.(PROPER|REPACK))\\b"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": "\\b((repack|proper)3)\\b|\\bREAL\\.(REAL\\.)(PROPER|REPACK)\\b"
+						}
+					}
+				]
+			},
+			{
+				"key": "repack3",
+				"name": "Repack3",
+				"scores": {
+					"default": 7,
+					"anime-sonarr": 3,
+					"french-anime-multi": 3,
+					"french-anime-vostfr": 3
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": true,
+						"fields": {
+							"value": "\\b((repack|proper)3)\\b|\\b(REAL\\.REAL\\.(PROPER|REPACK))\\b"
+						}
+					}
+				]
+			}
+		],
+		"goldenRule": [
+			{
+				"key": "x265-no-hdrdv",
+				"name": "x265 (no HDR/DV)",
+				"scores": {
+					"default": -10000,
+					"german": -35000,
+					"german-anime": -35000
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": true,
+						"fields": {
+							"value": "[xh][ ._-]?265|\\bHEVC(\\b|\\d)"
+						}
+					},
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": "\\b(dv|dovi|dolby[ .]?v(ision)?|hdr(10(P(lus)?)?)?|pq)\\b"
+						}
+					},
+					{
+						"implementation": "ResolutionSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": 2160
+						}
+					}
+				]
+			},
+			{
+				"key": "x265-hd",
+				"name": "x265 (HD)",
+				"scores": {
+					"default": -10000,
+					"german": 0,
+					"german-anime": 0
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseTitleSpecification",
+						"negate": false,
+						"required": true,
+						"fields": {
+							"value": "[xh][ ._-]?265|\\bHEVC(\\b|\\d)"
+						}
+					},
+					{
+						"implementation": "ResolutionSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": 2160
+						}
+					}
+				]
+			}
+		],
+		"tiers": [
+			{
+				"key": "french-hd-bluray-tier-01",
+				"category": "french-hd-bluray",
+				"tier": 1,
+				"name": "FR HD Bluray Tier 01",
+				"scores": {
+					"default": 1800,
+					"french-anime-multi": 1250,
+					"french-anime-vostfr": 1250,
+					"french-multi-vf": 1800,
+					"french-multi-vo": 1800,
+					"french-vostfr": 0
+				},
+				"specifications": [
+					{
+						"implementation": "SourceSpecification",
+						"negate": false,
+						"required": true,
+						"fields": {
+							"value": 6
+						}
+					},
+					{
+						"implementation": "SourceSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": 7
+						}
+					},
+					{
+						"implementation": "ResolutionSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": 2160
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(ARK01)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(BONBON)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(FRATERNiTY)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(FTMVHD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(HeavyWeight)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Psaro)$"
+						}
+					}
+				]
+			},
+			{
+				"key": "french-remux-tier-01",
+				"category": "french-remux",
+				"tier": 1,
+				"name": "FR Remux Tier 01",
+				"scores": {
+					"default": 1900,
+					"french-anime-multi": 1300,
+					"french-anime-vostfr": 1300,
+					"french-multi-vf": 1900,
+					"french-multi-vo": 1900,
+					"french-vostfr": 0
+				},
+				"specifications": [
+					{
+						"implementation": "SourceSpecification",
+						"negate": false,
+						"required": true,
+						"fields": {
+							"value": 7
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(FtLi)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Goldenyann)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(HDForever)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(HeavyWeight)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(ONLY)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Psaro)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(TyrellCorp)$"
+						}
+					}
+				]
+			},
+			{
+				"key": "french-web-tier-01",
+				"category": "french-web",
+				"tier": 1,
+				"name": "FR WEB Tier 01",
+				"scores": {
+					"default": 1700,
+					"french-anime-multi": 1200,
+					"french-anime-vostfr": 1200,
+					"french-multi-vf": 1700,
+					"french-multi-vo": 1700,
+					"french-vostfr": 0
+				},
+				"specifications": [
+					{
+						"implementation": "SourceSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": 3
+						}
+					},
+					{
+						"implementation": "SourceSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": 4
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(BONBON)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(FCK)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(FW)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(FRATERNiTY)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(MTDK)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(NoLo)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(PATOPESTO)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Psaro)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(SUPPLY)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(TFA)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(TiNA)$"
+						}
+					}
+				]
+			},
+			{
+				"key": "french-web-tier-02",
+				"category": "french-web",
+				"tier": 2,
+				"name": "FR WEB Tier 02",
+				"scores": {
+					"default": 1650,
+					"french-anime-multi": 1150,
+					"french-anime-vostfr": 1150,
+					"french-multi-vf": 1650,
+					"french-multi-vo": 1650,
+					"french-vostfr": 0
+				},
+				"specifications": [
+					{
+						"implementation": "SourceSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": 3
+						}
+					},
+					{
+						"implementation": "SourceSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": 4
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(COLL3CTiF)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(FiND)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(FrIeNdS)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(HeavyWeight)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(NoNe)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(pERsO)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(POTO)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(RG)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(RiPiT)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(TAT)$"
+						}
+					}
+				]
+			},
+			{
+				"key": "french-web-tier-03",
+				"category": "french-web",
+				"tier": 3,
+				"name": "FR WEB Tier 03",
+				"scores": {
+					"default": 1600,
+					"french-anime-multi": 1100,
+					"french-anime-vostfr": 1100,
+					"french-multi-vf": 1600,
+					"french-multi-vo": 1600,
+					"french-vostfr": 0
+				},
+				"specifications": [
+					{
+						"implementation": "SourceSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": 3
+						}
+					},
+					{
+						"implementation": "SourceSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": 4
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(ARK01)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(BraD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(dRuIdE)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(FTMVHD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(LAZARUS)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(MYSTERiON)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Scaph)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(WaCkS)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(WQM)$"
+						}
+					}
+				]
+			},
+			{
+				"key": "hd-bluray-tier-01",
+				"category": "hd-bluray",
+				"tier": 1,
+				"name": "HD Bluray Tier 01",
+				"scores": {
+					"default": 1800,
+					"french-multi-vf": 0,
+					"german-anime": 1050
+				},
+				"specifications": [
+					{
+						"implementation": "SourceSpecification",
+						"negate": false,
+						"required": true,
+						"fields": {
+							"value": 6
+						}
+					},
+					{
+						"implementation": "SourceSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": 7
+						}
+					},
+					{
+						"implementation": "ResolutionSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": 2160
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Chotab)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(CtrlHD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(DON)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(EbP)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(NTb)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(PTer)$"
+						}
+					}
+				]
+			},
+			{
+				"key": "hd-bluray-tier-02",
+				"category": "hd-bluray",
+				"tier": 2,
+				"name": "HD Bluray Tier 02",
+				"scores": {
+					"default": 1750,
+					"french-multi-vf": 0,
+					"german-anime": 1000
+				},
+				"specifications": [
+					{
+						"implementation": "SourceSpecification",
+						"negate": false,
+						"required": true,
+						"fields": {
+							"value": 6
+						}
+					},
+					{
+						"implementation": "SourceSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": 7
+						}
+					},
+					{
+						"implementation": "ResolutionSpecification",
+						"negate": true,
+						"required": true,
+						"fields": {
+							"value": 2160
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(SA89)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(sbR)$"
+						}
+					}
+				]
+			},
+			{
+				"key": "remux-tier-01",
+				"category": "remux",
+				"tier": 1,
+				"name": "Remux Tier 01",
+				"scores": {
+					"default": 1900,
+					"anime-sonarr": 975,
+					"french-multi-vf": 0
+				},
+				"specifications": [
+					{
+						"implementation": "SourceSpecification",
+						"negate": false,
+						"required": true,
+						"fields": {
+							"value": 7
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(BLURANiUM)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(BMF)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(FraMeSToR)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(PmP)$"
+						}
+					}
+				]
+			},
+			{
+				"key": "remux-tier-02",
+				"category": "remux",
+				"tier": 2,
+				"name": "Remux Tier 02",
+				"scores": {
+					"default": 1850,
+					"anime-sonarr": 950,
+					"french-multi-vf": 0
+				},
+				"specifications": [
+					{
+						"implementation": "SourceSpecification",
+						"negate": false,
+						"required": true,
+						"fields": {
+							"value": 7
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(12GaugeShotgun)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(decibeL)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(EPSiLON)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(HiFi)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(KRaLiMaRKo)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(playBD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(PTer)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(SiCFoI)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(TRiToN)$"
+						}
+					}
+				]
+			},
+			{
+				"key": "web-tier-01",
+				"category": "web",
+				"tier": 1,
+				"name": "WEB Tier 01",
+				"scores": {
+					"default": 1700,
+					"french-multi-vf": 0,
+					"german-anime": 350
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(ABBiE)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(AJP69)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(APEX|PAXA|PEXA|XEPA)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(CasStudio)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(CRFW)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(CtrlHD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(FLUX)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(HONE)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(KiNGS)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Kitsune)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(MADSKY)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(monkee)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(NOSiViD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(NTb)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(NTG)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(QOQ)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(RAWR)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(RTN)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(SiC)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(T6D)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(TOMMY)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(ViSUM)$"
+						}
+					},
+					{
+						"implementation": "SourceSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": 3
+						}
+					},
+					{
+						"implementation": "SourceSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": 4
+						}
+					}
+				]
+			},
+			{
+				"key": "web-tier-02",
+				"category": "web",
+				"tier": 2,
+				"name": "WEB Tier 02",
+				"scores": {
+					"default": 1650,
+					"french-multi-vf": 0,
+					"german-anime": 250
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(3cTWeB)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(BLUTONiUM)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(BTW)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(BYNDR)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Chotab)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Cinefeel)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(CiT)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(CMRG)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Coo7)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(dB)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(DEEP)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(END)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(ETHiCS)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(FC)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Flights)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(GNOME)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(iJP)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(iKA)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(iT00NZ)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(JETIX)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(KHN)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(KiMCHI)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(LAZY)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(MiU)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(MZABI)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(NPMS)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(NYH)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(orbitron)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(PHOENiX)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(playWEB)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(PSiG)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(ROCCaT)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(RTFM)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(SA89)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(SbR)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(SDCC)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(SIGMA)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(SMURF)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(SPiRiT)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(TEPES)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(TVSmash)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(WELP)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(XEBEC|4KBEC|CEBEX)$"
+						}
+					},
+					{
+						"implementation": "SourceSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": 3
+						}
+					},
+					{
+						"implementation": "SourceSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": 4
+						}
+					}
+				]
+			},
+			{
+				"key": "web-tier-03",
+				"category": "web",
+				"tier": 3,
+				"name": "WEB Tier 03",
+				"scores": {
+					"default": 1600,
+					"french-multi-vf": 0,
+					"german-anime": 150
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(BLOOM)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Dooky)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(DRACULA)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(NINJACENTRAL)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(SLiGNOME)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(SwAgLaNdEr)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(T4H)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(ViSiON)$"
+						}
+					},
+					{
+						"implementation": "SourceSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": 3
+						}
+					},
+					{
+						"implementation": "SourceSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": 4
+						}
+					}
+				]
+			},
+			{
+				"key": "web-scene",
+				"category": "web-scene",
+				"tier": 4,
+				"name": "WEB Scene",
+				"scores": {
+					"default": 1600,
+					"french-multi-vf": 0
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(DEFLATE)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(INFLATE)$"
+						}
+					}
+				]
+			},
+			{
+				"key": "french-scene",
+				"category": "french-scene",
+				"tier": 4,
+				"name": "FR Scene Groups",
+				"scores": {
+					"default": 1500,
+					"french-anime-multi": 1500,
+					"french-anime-vostfr": 1500,
+					"french-multi-vf": 1500,
+					"french-multi-vo": 1500,
+					"french-vostfr": 0
+				},
+				"specifications": [
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(4FR)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(AiR3D|AiRDOCS|AiRFORCE|AiRLiNE|AiRTV|AMB3R|ANMWR|AVON|AYMO|AZR)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(BANKAi|BAWLS|BiPOLAR|BLACKPANTERS|BODIE|BOOLZ|BRiNK|BTT)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(CARAPiLS|CiELOS|CiNEMA|CMBHD|CoRa|COUAC|CRYPT0)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(D4KiD|DEAL|DiEBEX|DUPLI|DUSS)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(ENJOi|EUBDS)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(FHD|FiDELiO|FiDO|ForceBleue|FREAMON|FRENCHDEADPOOL2|FRiES|FUTiL|FWDHD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(GHOULS|GiMBAP|GLiMMER|Goatlove)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(HERC|HiggsBoson|HiRoSHiMa|HYBRiS|HyDe)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(JMT|JoKeR|JUSTICELEAGUE)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(KAZETV)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(L0SERNiGHT|LaoZi|LeON|LOFiDEL|LOST|LOWIMDB|LUCKY|LYPSG)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(MAGiCAL|MANGACiTY|MAXAGAZ|MaxiBeNoul|McNULTY|MELBA|MiND|MORELAND|MUNSTER|MUxHD)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(N0Z00M|NERDHD|NERO|NrZ|NTK)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(OBSTACLE|OohLaLa|OOKAMI)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(PANZeR|PATHECROUTE|Penrose|PHoQUE|PiNKPANTERS|PKPTRS|PRiDEHD|PROPJOE|PURE|PUREWASTEOFBW)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(ROUGH|RUDE|Ryotox)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(SAFETY|SASHiMi|SEiGHT|SESKAPiLE|SharpHD|SHEEEiT|SHiNiGAMi(UHD)?|SiGeRiS|SILVIODANTE|SLEEPINGFOREST|SODAPOP|S4LVE|SPINE|SPOiLER|STRINGERBELL|Sunday26th|SUNRiSE)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(tFR|THENiGHTMAREiNHD|THiNK|THREESOME|TiMELiNE|TSuNaMi)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(UKDHD|UKDTV|ULSHD|Ulysse|(US)?UNSKiLLED|URY|USURY)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(VENUE|VFC|VoMiT)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(Wednesday29th)$"
+						}
+					},
+					{
+						"implementation": "ReleaseGroupSpecification",
+						"negate": false,
+						"required": false,
+						"fields": {
+							"value": "^(ZEST|ZiRCON)$"
+						}
+					}
+				]
+			}
+		]
+	}
+}

@@ -41,6 +41,16 @@ done
 [ "$seen_no_playlist" = true ]
 [ "$seen_no_config" = true ]
 [ "$seen_date_template" = true ]
+workspace=$(pwd -P)
+media_root=$(cd "$QWB_TEST_YOUTUBE_ROOT" && pwd -P)
+[ "${workspace%/*}" = "$media_root/.qwb-download-staging" ]
+[ "$TMPDIR" = "$workspace" ]
+[ "$TMP" = "$workspace" ]
+[ "$TEMP" = "$workspace" ]
+[ "$DENO_DIR" = "$workspace/.deno" ]
+mkdir -p "$DENO_DIR"
+printf 'scratch\n' > "$TMPDIR/fragment.part"
+printf 'cache\n' > "$DENO_DIR/cache"
 printf '%s\n' 'QWB_PROGRESS 240 800 NA'
 while [ ! -f "$QWB_TEST_DOWNLOAD_GATE" ]; do sleep 0.02; done
 printf '%s\n' 'QWB_POSTPROCESS'
@@ -50,6 +60,12 @@ printf '%s\n' 'QWB_DATE "20231231"'
 printf '%s\n' 'QWB_INDEX 7' 'QWB_TIMESTAMP 1704033000'
 `
 	root, handler, source := downloadFixture(t, builder)
+	t.Setenv("QWB_TEST_YOUTUBE_ROOT", root)
+	t.Setenv("TMPDIR", filepath.Join(root, "unavailable-process-temp"))
+	stagingRoot := filepath.Join(root, ".qwb-download-staging")
+	if _, err := os.Lstat(stagingRoot); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("verification created a download staging directory: %v", err)
+	}
 	settings := defaultDownloadSettings()
 	settings.Container = "mp4"
 	request[any](t, handler, http.MethodPut, "/download-settings", map[string]any{"settings": settings}, http.StatusOK)
@@ -62,6 +78,14 @@ printf '%s\n' 'QWB_INDEX 7' 'QWB_TIMESTAMP 1704033000'
 	job = waitForDownload(t, handler, job.ID, func(job DownloadJob) bool { return job.Progress != nil })
 	if job.Status != "running" || *job.Progress != 28.5 {
 		t.Fatalf("unexpected progress: %+v", job)
+	}
+	workspaces, err := os.ReadDir(stagingRoot)
+	if err != nil || len(workspaces) != 1 || !workspaces[0].IsDir() {
+		t.Fatalf("expected a single active workspace: %v, %v", workspaces, err)
+	}
+	workspace, err := workspaces[0].Info()
+	if err != nil || workspace.Mode().Perm()&0o077 != 0 {
+		t.Fatalf("workspace is not private: %v, %v", workspace, err)
 	}
 	duplicate := request[DownloadJob](t, handler, http.MethodPost, destination, nil, http.StatusAccepted)
 	if duplicate.ID != job.ID {
@@ -79,6 +103,9 @@ printf '%s\n' 'QWB_INDEX 7' 'QWB_TIMESTAMP 1704033000'
 	job = waitForDownload(t, handler, job.ID, func(job DownloadJob) bool { return job.Status == "succeeded" })
 	if job.Progress == nil || *job.Progress != 100 {
 		t.Fatalf("missing final progress: %+v", job)
+	}
+	if entries, err := os.ReadDir(stagingRoot); err != nil || len(entries) != 0 {
+		t.Fatalf("staging files left behind after publication: %v, %v", entries, err)
 	}
 	season := filepath.Join(root, "Example", "Season.2023")
 	files, err := filepath.Glob(filepath.Join(season, "*.mp4"))
@@ -114,6 +141,51 @@ printf '%s\n' 'QWB_INDEX 7' 'QWB_TIMESTAMP 1704033000'
 		t.Fatalf("rescan lost the ID or renamed file: %+v", videos)
 	}
 	request[map[string]string](t, handler, http.MethodPost, destination, nil, http.StatusConflict)
+}
+
+func TestDownloadRejectsSymlinkStagingRoot(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a shell fixture and symlinks")
+	}
+	root, handler, source := downloadFixture(t, `#!/bin/sh
+set -eu
+printf 'unexpected download\n' > "$QWB_TEST_STAGE_MARKER"
+exit 1
+`)
+	outside := t.TempDir()
+	marker := filepath.Join(outside, "started")
+	t.Setenv("QWB_TEST_STAGE_MARKER", marker)
+	if err := os.Symlink(outside, filepath.Join(root, ".qwb-download-staging")); err != nil {
+		t.Fatal(err)
+	}
+	job := request[DownloadJob](t, handler, http.MethodPost, sourcePath(source.ID)+"/videos/"+sampleID+"/download", nil, http.StatusAccepted)
+	job = waitForDownload(t, handler, job.ID, func(job DownloadJob) bool { return job.Status == "failed" })
+	if !strings.Contains(job.Error, ".qwb-download-staging") || !strings.Contains(strings.ToLower(job.Error), "symbolic link") {
+		t.Fatalf("expected a staging symlink diagnostic, got %+v", job)
+	}
+	if entries, err := os.ReadDir(outside); err != nil || len(entries) != 0 {
+		t.Fatalf("symlink target changed or yt-dlp ran: %v, %v", entries, err)
+	}
+}
+
+func TestDownloadStagingOutOfSpaceCleansUpWithoutRetry(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a shell fixture")
+	}
+	root, handler, source := downloadFixture(t, `#!/bin/sh
+set -eu
+printf 'partial video\n' > video.part
+printf '%s\n' 'ERROR: unable to write video.part: No space left on device' >&2
+exit 1
+`)
+	job := request[DownloadJob](t, handler, http.MethodPost, sourcePath(source.ID)+"/videos/"+sampleID+"/download", nil, http.StatusAccepted)
+	job = waitForDownload(t, handler, job.ID, func(job DownloadJob) bool { return job.Status == "failed" })
+	if !strings.Contains(job.Error, ".qwb-download-staging") || !strings.Contains(strings.ToLower(job.Error), "space") || job.RetryAt != nil {
+		t.Fatalf("expected a staging-space failure without a retry, got %+v", job)
+	}
+	if entries, err := os.ReadDir(filepath.Join(root, ".qwb-download-staging")); err != nil || len(entries) != 0 {
+		t.Fatalf("staging files left behind after failure: %v, %v", entries, err)
+	}
 }
 
 func TestDownloadWithNoDateUsesUndatedFolder(t *testing.T) {

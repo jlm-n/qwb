@@ -38,7 +38,15 @@ A provider ID search requests up to 100 releases per UNIT3D page. QWB retries an
 
 QWB displays the TMDB ID reported by UNIT3D or C411 in a sortable **TMDB** column. Select an ID in a row or enter it in **Filters** to keep only releases with that exact ID. Use **Columns** to choose which columns are visible. QWB remembers the selection per table, and the TMDB filter is available when its column is hidden.
 
-Sort by **Priority** to compare releases on a 100-point scale. Select a score to see its breakdown. QWB assigns up to 36 points for the TRaSH release-group tier, 20 for the source, 20 for video codec and HDR formats, 12 for potential cross-seeds, and 12 for French and English subtitles. The TRaSH data comes from the numbered Radarr and Sonarr WEB, Blu-ray and Remux groups, including the French variants. QWB uses the Radarr tiers for movies and the Sonarr tiers for episodes, seasons and shows. When the media kind is unknown, it uses tiers the two profiles agree on. [TRaSH Guides snapshot source](https://github.com/TRaSH-Guides/Guides/tree/51ee0123f6375f2fcf4d2eaf87441bcce6cf08ae/docs/json)
+Sort by **Priority** to compare releases on a 100-point scale. Select a score to see its breakdown. QWB assigns up to 36 points for the TRaSH release-group tier, 20 for the source, 20 for video codec and HDR formats, 12 for potential cross-seeds, and 12 for French and English subtitles.
+
+QWB evaluates the HQ WEB, Blu-ray and Remux conditions, including the French groups, Sonarr WEB Scene, and FR Scene Groups. WEB Scene contributes 20 points and FR Scene Groups 19. The selected media type determines whether to use Radarr or Sonarr. For an unspecified type, a season or episode marker selects Sonarr. If the title provides no media type, QWB keeps a tier from either profile and takes the lower rank when both apply. The score breakdown shows the source profile. [TRaSH Guides snapshot source](https://github.com/TRaSH-Guides/Guides/tree/51ee0123f6375f2fcf4d2eaf87441bcce6cf08ae/docs/json)
+
+- **Unwanted formats** reduce priority. A TRaSH score of −10,000 becomes −100 QWB points. When the media type is unknown, unwanted rules must match in both profiles.
+- **Repack/Proper**, **Repack2**, and **Repack3** contribute +5, +6, and +7. Only the highest matching bonus applies.
+- **Golden Rule** uses the x265 (no HDR/DV) variant. This lowers priority for 720p or 1080p x265/HEVC releases without HDR or Dolby Vision. QWB exempts remuxes and full discs.
+
+The display is bounded to 0–100. Sorting uses the score before that limit, so repacks can still rank above an otherwise equivalent release at 100. When the breakdown shows an unwanted format, **Add stopped** remains available. [Radarr format groups](https://trash-guides.info/Guide-Sync/radarr-cf-groups/) · [Sonarr format groups](https://trash-guides.info/Guide-Sync/sonarr-cf-groups/) · [Golden Rule](https://trash-guides.info/Misc/x265-4k/)
 
 Each other loaded tracker with a size and resolution match contributes 4 cross-seed points, up to three trackers. A reported French or English subtitle track contributes 6 points per language. The score updates when you load more results or fetch subtitle data with **MediaInfo**.
 
